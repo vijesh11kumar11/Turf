@@ -5,6 +5,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../types/navigation';
+import { API_BASE_URL } from '../config/env';
 
 type LoginScreenNavProp = NativeStackNavigationProp<RootStackParamList, 'Login'>;
 type LoginScreenRouteProp = RouteProp<RootStackParamList, 'Login'>;
@@ -21,7 +22,7 @@ const LoginScreen = () => {
     if (role === 'owner' && !gst) return Alert.alert('Error', 'GST is required for Turf Owner');
 
     try {
-      await axios.post('http://localhost:5000/auth/send-otp', {
+      await axios.post(`${API_BASE_URL}/auth/send-otp`, {
         phone,
         gst: role === 'owner' ? gst : undefined,
       });

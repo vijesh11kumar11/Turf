@@ -6,6 +6,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types/navigation';
 import { RouteProp } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { API_BASE_URL } from '../config/env';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Otp'>;
 type RouteProps = RouteProp<RootStackParamList, 'Otp'>;
@@ -23,7 +24,7 @@ const OtpScreen = () => {
     }
 
     try {
-      const res = await axios.post('http://localhost:5000/auth/verify-otp', {
+      const res = await axios.post(`${API_BASE_URL}/auth/verify-otp`, {
         phone,
         otp,
         role,

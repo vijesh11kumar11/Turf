@@ -94,10 +94,28 @@ football-turf/
 
 ### Running the Frontend
 
-- **Web**: `npm run web` - Opens at http://localhost:8081
+- **Web**: `npm run web` - Opens at http://localhost:8081 (by default)
 - **Android**: `npm run android` - Requires Android emulator or device
 - **iOS**: `npm run ios` - Requires macOS and iOS simulator
 - **Expo Go**: Scan QR code with Expo Go app for physical device testing
+
+### Environment Configuration
+
+The frontend uses environment variables for configuration. Copy `.env.example` to `.env` and update the values:
+
+```bash
+cd frontend
+cp .env.example .env
+```
+
+Update the API URL in `.env`:
+```
+EXPO_PUBLIC_API_BASE_URL=http://your-backend-url:5000
+EXPO_PUBLIC_API_TIMEOUT=10000
+EXPO_PUBLIC_NODE_ENV=development
+```
+
+For production deployment, update `.env.production` with your production API URL.
 
 ### Available Scripts
 
