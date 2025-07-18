@@ -42,10 +42,7 @@ const OtpScreen = () => {
           routes: [{ name: 'OwnerDetails', params: { phone, role, gst } }],
         });
       } else {
-        navigation.reset({
-          index: 0,
-          routes: [{ name: 'Welcome' }],
-        });
+        
       }
     } catch (err) {
       const error = err as Error;

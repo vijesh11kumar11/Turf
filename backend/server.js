@@ -49,9 +49,24 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-app.use(cors());
+// CORS configuration for file uploads
+app.use(cors({
+  origin: ['http://localhost:19006', 'http://localhost:3000', 'http://localhost:8081'],
+  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}));
+
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// Serve static files
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// Logging middleware
+app.use((req, res, next) => {
+  console.log(`${req.method} ${req.path}`, req.body);
+  next();
+});
 
 // Routes
 app.use('/auth', require('./routes/auth'));

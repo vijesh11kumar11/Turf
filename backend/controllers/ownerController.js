@@ -4,33 +4,64 @@ const fs = require('fs');
 
 exports.profileSetup = async (req, res) => {
   try {
+    console.log('--- Profile Setup Debug ---');
+    console.log('Request body:', req.body);
+    console.log('Request files:', req.files);
+    console.log('User:', req.user);
+    console.log('---------------------------');
+
     const { username, turfName, email, password, address } = req.body;
 
-    if (!req.files?.gstDoc || !req.files?.landDoc) {
-      return res.status(400).json({ error: 'Documents missing' });
+    // Validate required fields
+    if (!username || !turfName || !email || !password || !address) {
+      return res.status(400).json({ error: 'All fields are required' });
     }
 
-    const gstDocPath = req.files.gstDoc[0].path;
-    const landDocPath = req.files.landDoc[0].path;
+    // Check for files - handle both formats
+    const gstDocFile = req.files?.gstDoc?.[0] || req.files?.gstDoc;
+    const landDocFile = req.files?.landDoc?.[0] || req.files?.landDoc;
+
+    console.log('GST Doc File:', gstDocFile);
+    console.log('Land Doc File:', landDocFile);
+
+    if (!gstDocFile || !landDocFile) {
+      return res.status(400).json({ error: 'Both GST and Land documents are required' });
+    }
 
     const phone = req.user?.phone || req.body.phone; // fallback for no-auth
 
-    const updatedOwner = await Owner.findOneAndUpdate(
-      { phone },
-      {
-        username,
-        turfName,
-        email,
-        password,
-        address,
-        gstDoc: gstDocPath,
-        landDoc: landDocPath,
-        verificationStatus: 'pending',
-      },
-      { new: true, upsert: true }
-    );
+    // Find or create owner
+    let owner = await Owner.findOne({ phone });
+    if (!owner) {
+      return res.status(404).json({ error: 'Owner not found' });
+    }
 
-    res.json({ success: true, message: 'Owner details saved', owner: updatedOwner });
+    // Update owner details
+    owner.username = username;
+    owner.turfName = turfName;
+    owner.email = email;
+    owner.password = password; // Note: Should be hashed in production
+    owner.address = address;
+    owner.gstDocUrl = `/uploads/${gstDocFile.filename}`;
+    owner.landDocUrl = `/uploads/${landDocFile.filename}`;
+    owner.verificationStatus = 'pending';
+    owner.verified = false;
+
+    await owner.save();
+
+    res.json({ 
+      success: true, 
+      message: 'Profile submitted for verification',
+      gstDocName: gstDocFile.originalname,
+      landDocName: landDocFile.originalname,
+      owner: {
+        username: owner.username,
+        turfName: owner.turfName,
+        email: owner.email,
+        address: owner.address,
+        verificationStatus: owner.verificationStatus
+      }
+    });
   } catch (err) {
     console.error('Error saving owner details:', err);
     res.status(500).json({ error: 'Internal server error' });
