@@ -11,6 +11,11 @@ const ownerSchema = new mongoose.Schema({
   landDocUrl: { type: String, required: true },
   verified: { type: Boolean, default: false },
   role: { type: String, default: 'owner' },
+
+  // 👇 Add these new fields
+  turf: { type: mongoose.Schema.Types.ObjectId, ref: 'Turf' }, // Link to turf details
+  followers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+  following: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Owner' }],
 }, { timestamps: true });
 
 module.exports = mongoose.model('Owner', ownerSchema);

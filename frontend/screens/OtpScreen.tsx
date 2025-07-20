@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 import { View, TextInput, Button, StyleSheet, Alert, Text } from 'react-native';
 import axios from 'axios';
@@ -43,11 +44,14 @@ const OtpScreen = () => {
           routes: [{ name: 'OwnerDetails', params: { phone, role, gst } }],
         });
       } else {
-        
+        // ✅ Navigate to Welcome for normal user
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'Welcome' }],
+        });
       }
-    } catch (err) {
-      const error = err as Error;
-      Alert.alert('Invalid OTP', error.message || 'Please try again');
+    } catch (err: any) {
+      Alert.alert('Invalid OTP', err.response?.data?.error || 'Please try again');
     }
   };
 

@@ -145,7 +145,7 @@ const OwnerDetailsScreen = () => {
       // ✅ Now navigate to Welcome
       navigation.reset({
         index: 0,
-        routes: [{ name: 'Welcome' }],
+       routes: [{ name: 'TurfProfileView' }],
       });
     } catch (err: any) {
       console.error('Upload error:', err.response?.data || err.message);

@@ -59,7 +59,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { RootStackParamList } from './types/navigation';
-
+import TurfProfileViewScreen from './screens/TurfProfileViewScreen'; 
 import RoleSelectScreen from './screens/RoleSelectScreen';
 import LoginScreen from './screens/LoginScreen';
 import OtpScreen from './screens/OtpScreen';
@@ -103,6 +103,7 @@ const AuthGate = () => {
         <Stack.Screen name="Otp" component={OtpScreen} />
         <Stack.Screen name="Welcome" component={WelcomeScreen} />
         <Stack.Screen name="OwnerDetails" component={OwnerDetailsScreen} /> 
+        <Stack.Screen name="TurfProfileView" component={TurfProfileViewScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );
