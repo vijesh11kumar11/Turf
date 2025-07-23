@@ -134,19 +134,28 @@ const OwnerDetailsScreen = () => {
 
     try {
       const res = await axios.post(`${API_BASE_URL}/owner/profile-setup`, formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-          Authorization: `Bearer ${token}`,
-        },
-      });
+  headers: {
+    'Content-Type': 'multipart/form-data',
+    Authorization: `Bearer ${token}`,
+  },
+});
 
-      Alert.alert('Success', 'Profile submitted for verification');
+const ownerId = res.data.ownerId; // ✅ must be returned from backend
 
-      // ✅ Now navigate to Welcome
-      navigation.reset({
-        index: 0,
-       routes: [{ name: 'TurfProfileView' }],
-      });
+if (!ownerId) {
+  Alert.alert('Error', 'Owner ID missing from server response');
+  return;
+}
+
+Alert.alert('Success', 'Profile submitted for verification');
+
+// ✅ Pass ownerId in route params
+navigation.reset({
+  index: 0,
+  routes: [{ name: 'TurfProfileView', params: { ownerId: res.data.ownerId } }],
+});
+
+
     } catch (err: any) {
       console.error('Upload error:', err.response?.data || err.message);
       Alert.alert('Error', err.response?.data?.error || 'Submission failed');

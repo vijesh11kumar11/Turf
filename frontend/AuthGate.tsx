@@ -1,58 +1,3 @@
-// import React, { useEffect, useState } from 'react';
-// import { ActivityIndicator, View } from 'react-native';
-// import AsyncStorage from '@react-native-async-storage/async-storage';
-// import { NavigationContainer } from '@react-navigation/native';
-// import { createNativeStackNavigator } from '@react-navigation/native-stack';
-// import { RootStackParamList } from './types/navigation';
-
-// import RoleSelectScreen from './screens/RoleSelectScreen';
-// import LoginScreen from './screens/LoginScreen';
-// import OtpScreen from './screens/OtpScreen';
-// import WelcomeScreen from './screens/WelcomeScreen';
-
-// const Stack = createNativeStackNavigator<RootStackParamList>();
-
-// const AuthGate = () => {
-//   const [initialRoute, setInitialRoute] = useState<string | null>(null);
-
-//   useEffect(() => {
-//     const checkLogin = async () => {
-//   const token = await AsyncStorage.getItem('authToken');
-//   const phone = await AsyncStorage.getItem('userPhone');
-//   const role = await AsyncStorage.getItem('userRole');
-
-//   if (token && phone && role) {
-//     setInitialRoute('Welcome'); // ✅ must be a valid key of RootStackParamList
-//   } else {
-//     setInitialRoute('RoleSelect');
-//   }
-// };
-
-
-//     checkLogin();
-//   }, []);
-
-//   if (!initialRoute) {
-//     return (
-//       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-//         <ActivityIndicator size="large" />
-//       </View>
-//     );
-//   }
-
-//   return (
-//     <NavigationContainer>
-//      <Stack.Navigator initialRouteName={initialRoute as keyof RootStackParamList}>
-//         <Stack.Screen name="RoleSelect" component={RoleSelectScreen} />
-//         <Stack.Screen name="Login" component={LoginScreen} />
-//         <Stack.Screen name="Otp" component={OtpScreen} />
-//         <Stack.Screen name="Welcome" component={WelcomeScreen} />
-//       </Stack.Navigator>
-//     </NavigationContainer>
-//   );
-// };
-
-// export default AuthGate;
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -78,7 +23,7 @@ const AuthGate = () => {
       const role = await AsyncStorage.getItem('userRole');
 
       if (token && phone && role) {
-        setInitialRoute('Welcome');
+        setInitialRoute('TurfProfileView');
       } else {
         setInitialRoute('RoleSelect');
       }

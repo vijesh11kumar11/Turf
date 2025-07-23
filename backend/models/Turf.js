@@ -6,6 +6,7 @@ const TurfSchema = new mongoose.Schema({
   location: String,
   timings: String,
   facilities: [String],
+  bio: String, // ✅ new field
   images: [String], // post images
   isVerified: { type: Boolean, default: false },
 }, { timestamps: true });
