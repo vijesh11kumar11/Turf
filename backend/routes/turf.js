@@ -1,43 +1,3 @@
-// const express = require('express');
-// const router = express.Router();
-// const Turf = require('../models/Turf');
-// const Owner = require('../models/Owner');
-
-// // GET /turf/:ownerId/profile
-// router.get('/:ownerId/profile', async (req, res) => {
-//   try {
-//     const { ownerId } = req.params;
-
-//     const owner = await Owner.findById(ownerId)
-//       .populate('turf') // Optional, if you link turf in future
-//       .lean();
-
-//     if (!owner) {
-//       return res.status(404).json({ error: 'Owner not found' });
-//     }
-
-//     // Mock profile data for now (no posts/follow yet)
-//     const profile = {
-//       turfName: owner.turfName,
-//       logo: '', // You can later add turf.logo or profile pic here
-//       location: owner.address,
-//       timings: '9AM - 9PM', // default/mock
-//       facilities: ['5v5', 'Drinking Water'], // mock
-//       isVerified: owner.verified,
-//       followers: owner.followers?.length || 0, 
-//       following: owner.following?.length || 0,
-//       posts: [], // later add if needed
-//       isOwnProfile: true,
-//     };
-
-//     res.json(profile);
-//   } catch (err) {
-//     console.error('Profile fetch error:', err);
-//     res.status(500).json({ error: 'Server error' });
-//   }
-// });
-
-// module.exports = router;
 const express = require('express');
 const router = express.Router();
 
@@ -97,6 +57,52 @@ router.get('/:ownerId/profile', async (req, res) => {
 });
 
 // PATCH /turf/:ownerId/update ✅
+// router.patch('/:ownerId/update', logoUpload.single('logo'), async (req, res) => {
+//   try {
+//     const { ownerId } = req.params;
+//     const { turfName, location, timings, facilities, bio } = req.body;
+
+//     const owner = await Owner.findById(ownerId);
+//     if (!owner) return res.status(404).json({ error: 'Owner not found' });
+
+//     // Create turf if doesn't exist yet
+//     let turf = await Turf.findById(owner.turf);
+//     if (!turf) {
+//       turf = new Turf({ turfName: owner.turfName });
+//     }
+
+//     if (turfName) turf.turfName = turfName;
+//     if (location) turf.location = location;
+//     if (timings) turf.timings = timings;
+//     if (bio) turf.bio = bio;
+
+//     if (facilities) {
+//       try {
+//         turf.facilities = JSON.parse(facilities); // Expecting array in JSON string
+//       } catch {
+//         turf.facilities = facilities.split(',').map(f => f.trim());
+//       }
+//     }
+
+//     if (req.file) {
+//       turf.logo = `/uploads/${req.file.filename}`;
+//     }
+
+//     await turf.save();
+
+//     // Link turf to owner if not linked
+//     if (!owner.turf) {
+//       owner.turf = turf._id;
+//       await owner.save();
+//     }
+
+//     res.json({ success: true, turf });
+//   } catch (err) {
+//     console.error('Turf update error:', err);
+//     res.status(500).json({ error: 'Server error' });
+//   }
+// });
+// PATCH /turf/:ownerId/update ✅
 router.patch('/:ownerId/update', logoUpload.single('logo'), async (req, res) => {
   try {
     const { ownerId } = req.params;
@@ -136,7 +142,7 @@ router.patch('/:ownerId/update', logoUpload.single('logo'), async (req, res) => 
       await owner.save();
     }
 
-    res.json({ success: true, turf });
+    res.json({ success: true, turf }); // Ensure logo field is included in response
   } catch (err) {
     console.error('Turf update error:', err);
     res.status(500).json({ error: 'Server error' });

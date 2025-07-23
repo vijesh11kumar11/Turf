@@ -446,35 +446,67 @@ const TurfProfileViewScreen = () => {
     }
   };
 
-  const pickImage = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      quality: 0.8,
-    });
+  // const pickImage = async () => {
+  //   const result = await ImagePicker.launchImageLibraryAsync({
+  //     mediaTypes: ['images'],
+  //     allowsEditing: true,
+  //     quality: 0.8,
+  //   });
 
-    if (!result.canceled && result.assets.length > 0) {
-      const selected = result.assets[0];
-      const formData = new FormData();
-      formData.append('logo', {
-        uri: selected.uri,
-        name: 'logo.jpg',
-        type: 'image/jpeg',
-      } as any);
+  //   if (!result.canceled && result.assets.length > 0) {
+  //     const selected = result.assets[0];
+  //     const formData = new FormData();
+  //     formData.append('logo', {
+  //       uri: selected.uri,
+  //       name: 'logo.jpg',
+  //       type: 'image/jpeg',
+  //     } as any);
 
-      try {
-        setUpdating(true);
-        await axios.patch(`${API_BASE_URL}/turf/${ownerId}/update`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        fetchProfile();
-      } catch (error) {
-        Alert.alert('Upload failed', 'Error updating profile image.');
-      } finally {
-        setUpdating(false);
-      }
+  //     try {
+  //       setUpdating(true);
+  //       await axios.patch(`${API_BASE_URL}/turf/${ownerId}/update`, formData, {
+  //         headers: { 'Content-Type': 'multipart/form-data' },
+  //       });
+  //       fetchProfile();
+  //     } catch (error) {
+  //       Alert.alert('Upload failed', 'Error updating profile image.');
+  //     } finally {
+  //       setUpdating(false);
+  //     }
+  //   }
+  // };
+const pickImage = async () => {
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ImagePicker.MediaTypeOptions.Images, // Corrected here
+    allowsEditing: true,
+    quality: 0.8,
+  });
+
+  if (!result.canceled && result.assets.length > 0) {
+    const selected = result.assets[0];
+
+    // Create a Blob from the image URI
+    const uri = selected.uri;
+    const response = await fetch(uri);
+    const blob = await response.blob();
+
+    // Create FormData with the Blob
+    const formData = new FormData();
+    formData.append('logo', blob, 'logo.jpg');
+
+    try {
+      setUpdating(true);
+      await axios.patch(`${API_BASE_URL}/turf/${ownerId}/update`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      fetchProfile(); // Refresh the profile after updating
+    } catch (error) {
+      Alert.alert('Upload failed', 'Error updating profile image.');
+    } finally {
+      setUpdating(false);
     }
-  };
+  }
+};
 
   const updateBio = async () => {
     try {
@@ -521,14 +553,7 @@ const TurfProfileViewScreen = () => {
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity onPress={pickImage}>
-          {/* <Image
-            source={
-              profile.logo
-                ? { uri: profile.logo }
-                : require('../assets/default-logo.png')
-            }
-            style={styles.logo}
-          /> */}
+        
           <Image
   source={
     profile.logo
