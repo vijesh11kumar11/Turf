@@ -7,6 +7,8 @@ const mongoose = require('mongoose'); // ✅ Required for ObjectId validation
 
 const Turf = require('../models/Turf');
 const Owner = require('../models/Owner');
+const postController = require('../controllers/postController');
+const authenticate = require('../middleware/authenticate');
 
 // Setup logo image upload (jpeg/png only)
 const logoStorage = multer.diskStorage({
@@ -20,6 +22,44 @@ const logoUpload = multer({
   fileFilter: (req, file, cb) => {
     if (file.mimetype.startsWith('image/')) cb(null, true);
     else cb(new Error('Only image files allowed'), false);
+  },
+});
+
+// Setup post media upload (images and videos)
+const postStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    console.log('📁 Multer destination called for file:', file.originalname);
+    cb(null, 'uploads/');
+  },
+  filename: (req, file, cb) => {
+    console.log('📝 Multer filename called for file:', file.originalname);
+    const ext = path.extname(file.originalname);
+    const name = path.basename(file.originalname, ext).replace(/\s+/g, '_').replace(/[^\w\-]/g, '');
+    const filename = `post-${name}-${Date.now()}${ext}`;
+    console.log('📝 Generated filename:', filename);
+    cb(null, filename);
+  },
+});
+
+const postUpload = multer({
+  storage: postStorage,
+  fileFilter: (req, file, cb) => {
+    console.log('🔍 Multer fileFilter called:', {
+      fieldname: file.fieldname,
+      originalname: file.originalname,
+      mimetype: file.mimetype
+    });
+    
+    if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) {
+      console.log('✅ File type accepted');
+      cb(null, true);
+    } else {
+      console.log('❌ File type rejected');
+      cb(new Error('Only image and video files allowed'), false);
+    }
+  },
+  limits: {
+    fileSize: 50 * 1024 * 1024, // 50MB limit for videos
   },
 });
 
@@ -148,5 +188,27 @@ router.patch('/:ownerId/update', logoUpload.single('logo'), async (req, res) => 
     res.status(500).json({ error: 'Server error' });
   }
 });
+
+// POST /turf/upload-post - Upload a new post
+router.post('/upload-post', 
+  (req, res, next) => {
+    console.log('🚀 POST /turf/upload-post called');
+    console.log('Headers:', req.headers);
+    console.log('Content-Type:', req.get('Content-Type'));
+    next();
+  },
+  authenticate, 
+  postUpload.single('media'), 
+  postController.uploadPost
+);
+
+// GET /turf/:ownerId/posts - Get posts for a specific turf/owner
+router.get('/:ownerId/posts', postController.getTurfPosts);
+
+// DELETE /turf/posts/:postId - Delete a post
+router.delete('/posts/:postId', authenticate, postController.deletePost);
+
+// POST /turf/posts/:postId/like - Like/Unlike a post
+router.post('/posts/:postId/like', authenticate, postController.toggleLike);
 
 module.exports = router;

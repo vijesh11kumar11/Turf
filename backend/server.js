@@ -30,11 +30,13 @@ app.use((req, res, next) => {
   next();
 });
 
-const followRoutes = require('./routes/follow');
-app.use('/follow', followRoutes); // mounted as /follow/:ownerId/follow
 // Routes
 app.use('/auth', require('./routes/auth'));
 app.use('/owner', require('./routes/owner'));
+app.use('/turf', require('./routes/turf'));
+
+const followRoutes = require('./routes/follow');
+app.use('/follow', followRoutes); // mounted as /follow/:ownerId/follow
 
 // Health
 app.get('/health', (_, res) => res.json({ status: 'OK' }));

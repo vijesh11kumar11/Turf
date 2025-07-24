@@ -6,4 +6,5 @@ export type RootStackParamList = {
   Welcome: undefined;
   OwnerDetails: { phone: string; role: 'owner'; gst?: string };
   TurfProfileView: { ownerId: string }; // ✅ updated
+  PostUpload: undefined; // ✅ new route for post upload
 };
