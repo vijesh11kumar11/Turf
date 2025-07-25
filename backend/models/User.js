@@ -1,12 +1,66 @@
 const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs'); // For password hashing
 
 const UserSchema = new mongoose.Schema({
-  phone: { type: String, required: true, unique: true },
-  role: { type: String, default: 'user' },
+  userId: { 
+    type: String, 
+    required: true, 
+    unique: true 
+  }, // Unique user ID (Infinest ID) for each user
+  phone: { 
+    type: String, 
+    required: true, 
+    index: true // Multiple userIds can share the same phone number
+  }, // Phone number can be shared by multiple users
+  username: { 
+    type: String, 
+    required: true,
+    unique: true, // Ensure that username is unique
+  }, // Username (Instagram-like ID)
+  email: { 
+    type: String, 
+    required: true, 
+    unique: true 
+  }, // Email address
+  password: { 
+    type: String, 
+    required: true 
+  }, // Hashed password
+  role: { 
+    type: String, 
+    default: 'user' 
+  }, // Role (user, owner, etc.)
+  
+  followers: [{ 
+    type: mongoose.Schema.Types.ObjectId, 
+    ref: 'User' 
+  }], // Followers of the user
+  following: [{ 
+    type: mongoose.Schema.Types.ObjectId, 
+    ref: 'Owner' 
+  }], // Turf owners that the user is following
 
-  // 👇 Add these
-  followers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
-  following: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Owner' }],
 }, { timestamps: true });
+
+// Hash password before saving it to the database
+UserSchema.pre('save', async function(next) {
+  if (this.isModified('password')) {
+    this.password = await bcrypt.hash(this.password, 10); // Hashing the password
+  }
+  next();
+});
+
+// Method to compare entered password with hashed password
+UserSchema.methods.comparePassword = async function(password) {
+  return await bcrypt.compare(password, this.password);
+};
+
+// Method to find user by either phone or username
+UserSchema.statics.findByPhoneOrUsername = async function(phoneOrUsername) {
+  const user = await this.findOne({
+    $or: [{ phone: phoneOrUsername }, { username: phoneOrUsername }]
+  });
+  return user;
+};
 
 module.exports = mongoose.model('User', UserSchema);

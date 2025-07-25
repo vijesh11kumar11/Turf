@@ -81,7 +81,12 @@ const AuthGate = () => {
       const role = await AsyncStorage.getItem('userRole');
 
       if (token && phone && role) {
-        setInitialRoute('TurfProfileView'); // Go to profile view if user is logged in
+        // Route based on user role
+        if (role === 'owner') {
+          setInitialRoute('TurfProfileView'); // Owners go to profile view
+        } else {
+          setInitialRoute('Welcome'); // Regular users go to welcome screen
+        }
       } else {
         setInitialRoute('RoleSelect'); // Otherwise, start with role selection
       }

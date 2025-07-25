@@ -16,7 +16,7 @@ const OtpScreen = () => {
   const [otp, setOtp] = useState('');
   const navigation = useNavigation<NavigationProp>();
   const route = useRoute<RouteProps>();
-  const { phone, role, gst } = route.params;
+  const { phone, role, gst, username, email, password, confirmPassword } = route.params;
 
   const handleVerifyOtp = async () => {
     if (!otp) {
@@ -28,6 +28,10 @@ const OtpScreen = () => {
       const res = await axios.post(`${API_BASE_URL}/auth/verify-otp`, {
         phone,
         otp,
+        username,
+        email,
+        password,
+        confirmPassword,
         role,
         gst: role === 'owner' ? gst : undefined,
       });
