@@ -30,6 +30,9 @@ const UserSchema = new mongoose.Schema({
     type: String, 
     default: 'user' 
   }, // Role (user, owner, etc.)
+
+  bio: { type: String, default: '' }, // Bio field
+  profilePhoto: { type: String, default: '/uploads/default-profile.jpg' },
   
   followers: [{ 
     type: mongoose.Schema.Types.ObjectId, 

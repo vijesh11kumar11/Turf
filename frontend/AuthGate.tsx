@@ -1,60 +1,4 @@
-// import React, { useEffect, useState } from 'react';
-// import { ActivityIndicator, View } from 'react-native';
-// import AsyncStorage from '@react-native-async-storage/async-storage';
-// import { NavigationContainer } from '@react-navigation/native';
-// import { createNativeStackNavigator } from '@react-navigation/native-stack';
-// import { RootStackParamList } from './types/navigation';
-// import TurfProfileViewScreen from './screens/TurfProfileViewScreen'; 
-// import RoleSelectScreen from './screens/RoleSelectScreen';
-// import LoginScreen from './screens/LoginScreen';
-// import OtpScreen from './screens/OtpScreen';
-// import WelcomeScreen from './screens/WelcomeScreen';
-// import OwnerDetailsScreen from './screens/OwnerDetailsScreen'; // ✅ Add this
 
-// const Stack = createNativeStackNavigator<RootStackParamList>();
-
-// const AuthGate = () => {
-//   const [initialRoute, setInitialRoute] = useState<string | null>(null);
-
-//   useEffect(() => {
-//     const checkLogin = async () => {
-//       const token = await AsyncStorage.getItem('authToken');
-//       const phone = await AsyncStorage.getItem('userPhone');
-//       const role = await AsyncStorage.getItem('userRole');
-
-//       if (token && phone && role) {
-//         setInitialRoute('TurfProfileView');
-//       } else {
-//         setInitialRoute('RoleSelect');
-//       }
-//     };
-
-//     checkLogin();
-//   }, []);
-
-//   if (!initialRoute) {
-//     return (
-//       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-//         <ActivityIndicator size="large" />
-//       </View>
-//     );
-//   }
-
-//   return (
-//     <NavigationContainer>
-//       <Stack.Navigator initialRouteName={initialRoute as keyof RootStackParamList}>
-//         <Stack.Screen name="RoleSelect" component={RoleSelectScreen} />
-//         <Stack.Screen name="Login" component={LoginScreen} />
-//         <Stack.Screen name="Otp" component={OtpScreen} />
-//         <Stack.Screen name="Welcome" component={WelcomeScreen} />
-//         <Stack.Screen name="OwnerDetails" component={OwnerDetailsScreen} /> 
-//         <Stack.Screen name="TurfProfileView" component={TurfProfileViewScreen} />
-//       </Stack.Navigator>
-//     </NavigationContainer>
-//   );
-// };
-
-// export default AuthGate;
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -68,34 +12,62 @@ import WelcomeScreen from './screens/WelcomeScreen';
 import OwnerDetailsScreen from './screens/OwnerDetailsScreen'; // Import OwnerDetailsScreen
 import TurfProfileViewScreen from './screens/TurfProfileViewScreen'; // Import TurfProfileViewScreen
 import PostUploadScreen from './screens/PostUploadScreen'; // Import PostUploadScreen
+import ProfileScreen from './screens/ProfileScreen'; // Import the Profile Screen
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 const AuthGate = () => {
   const [initialRoute, setInitialRoute] = useState<string | null>(null);
+  const [isReady, setIsReady] = useState(false);
+  const [initialState, setInitialState] = useState();
 
   useEffect(() => {
-    const checkLogin = async () => {
-      const token = await AsyncStorage.getItem('authToken');
-      const phone = await AsyncStorage.getItem('userPhone');
-      const role = await AsyncStorage.getItem('userRole');
+    const restoreState = async () => {
+      try {
+        const token = await AsyncStorage.getItem('authToken');
+        const phone = await AsyncStorage.getItem('userPhone');
+        const role = await AsyncStorage.getItem('userRole');
+        const currentScreen = await AsyncStorage.getItem('currentScreen'); // ✅ Simple approach
 
-      if (token && phone && role) {
-        // Route based on user role
-        if (role === 'owner') {
-          setInitialRoute('TurfProfileView'); // Owners go to profile view
+        console.log('AuthGate - Checking login status...');
+        console.log('AuthGate - Token:', token ? 'exists' : 'null');
+        console.log('AuthGate - Phone:', phone);
+        console.log('AuthGate - Role:', role);
+        console.log('AuthGate - Current Screen:', currentScreen);
+
+        if (token && phone && role) {
+          // If user is authenticated, restore to the last screen they were on
+          if (currentScreen) {
+            console.log('AuthGate - Restoring to screen:', currentScreen);
+            setInitialRoute(currentScreen);
+          } else {
+            // Route based on user role if no saved screen
+            if (role === 'owner') {
+              console.log('AuthGate - Routing owner to TurfProfileView');
+              setInitialRoute('TurfProfileView'); // Owners go to turf profile view
+            } else {
+              console.log('AuthGate - Routing user to Welcome');
+              setInitialRoute('Welcome'); // Regular users go to welcome screen
+            }
+          }
         } else {
-          setInitialRoute('Welcome'); // Regular users go to welcome screen
+          console.log('AuthGate - No valid auth, routing to RoleSelect');
+          setInitialRoute('RoleSelect'); // Otherwise, start with role selection
+          // Clear any saved screen if not authenticated
+          await AsyncStorage.removeItem('currentScreen');
         }
-      } else {
-        setInitialRoute('RoleSelect'); // Otherwise, start with role selection
+      } catch (error) {
+        console.error('AuthGate - Error restoring state:', error);
+        setInitialRoute('RoleSelect');
+      } finally {
+        setIsReady(true);
       }
     };
 
-    checkLogin();
+    restoreState();
   }, []);
 
-  if (!initialRoute) {
+  if (!isReady) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
         <ActivityIndicator size="large" />
@@ -104,12 +76,35 @@ const AuthGate = () => {
   }
 
   return (
-    <NavigationContainer>
-      <Stack.Navigator initialRouteName={initialRoute as keyof RootStackParamList}>
+    <NavigationContainer
+      onStateChange={(state) => {
+        // Save current screen whenever navigation changes
+        const saveCurrentScreen = async () => {
+          try {
+            const token = await AsyncStorage.getItem('authToken');
+            if (token && state) {
+              const currentRouteName = state.routes[state.index]?.name;
+              if (currentRouteName) {
+                console.log('AuthGate - Saving current screen:', currentRouteName);
+                await AsyncStorage.setItem('currentScreen', currentRouteName);
+              }
+            }
+          } catch (error) {
+            console.error('AuthGate - Error saving current screen:', error);
+          }
+        };
+        saveCurrentScreen();
+      }}
+    >
+      <Stack.Navigator 
+        initialRouteName={initialRoute as keyof RootStackParamList} 
+        screenOptions={{ headerShown: false }}
+      >
         <Stack.Screen name="RoleSelect" component={RoleSelectScreen} />
         <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="Otp" component={OtpScreen} />
         <Stack.Screen name="Welcome" component={WelcomeScreen} />
+        <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="OwnerDetails" component={OwnerDetailsScreen} />
         <Stack.Screen name="TurfProfileView" component={TurfProfileViewScreen} />
         <Stack.Screen name="PostUpload" component={PostUploadScreen} />
@@ -119,3 +114,4 @@ const AuthGate = () => {
 };
 
 export default AuthGate;
+

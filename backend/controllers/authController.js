@@ -107,7 +107,14 @@ exports.login = async (req, res) => {
     // Generate JWT token
     const token = jwt.sign({ userId: user.userId, role: 'user' }, process.env.JWT_SECRET, { expiresIn: '7d' });
 
-    res.json({ token, user: { username: user.username, phone: user.phone } });
+    res.json({ 
+      token, 
+      user: { 
+        username: user.username, 
+        phone: user.phone, 
+        role: 'user' // ✅ Include role in response
+      } 
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Server error' });

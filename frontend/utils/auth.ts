@@ -12,5 +12,14 @@ export const checkLogin = async () => {
 };
 
 export const logout = async () => {
-  await AsyncStorage.clear();
+  // Clear only authentication-related data, keep profile data for potential re-login
+  await AsyncStorage.removeItem('authToken');
+  await AsyncStorage.removeItem('userPhone');
+  await AsyncStorage.removeItem('userRole');
+  await AsyncStorage.removeItem('username');
+  await AsyncStorage.removeItem('currentScreen');
+  
+  // Optional: If you want to clear profile data too, uncomment these:
+  // await AsyncStorage.removeItem('bio');
+  // await AsyncStorage.removeItem('profilePhoto');
 };

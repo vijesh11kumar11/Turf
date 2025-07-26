@@ -37,6 +37,8 @@ import OtpScreen from '../screens/OtpScreen';
 import WelcomeScreen from '../screens/WelcomeScreen';
 import OwnerDetailsScreen from '../screens/OwnerDetailsScreen'; // Import OwnerDetailsScreen
 import TurfProfileViewScreen from '../screens/TurfProfileViewScreen'; // Import TurfProfileViewScreen
+import ProfileScreen from '../screens/ProfileScreen';
+import PostUploadScreen from '../screens/PostUploadScreen'; // Add missing PostUploadScreen import
 
 const Stack = createNativeStackNavigator();
 
@@ -50,6 +52,8 @@ const AppNavigator = () => {
         <Stack.Screen name="Welcome" component={WelcomeScreen} />
         <Stack.Screen name="TurfProfileView" component={TurfProfileViewScreen} />
         <Stack.Screen name="OwnerDetails" component={OwnerDetailsScreen} />
+        <Stack.Screen name="Profile" component={ProfileScreen} />
+        <Stack.Screen name="PostUpload" component={PostUploadScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

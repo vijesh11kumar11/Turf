@@ -22,18 +22,27 @@ const storage = multer.diskStorage({
   filename: (req, file, cb) => cb(null, generateFilename(file.fieldname, file.originalname)),
 });
 
-// Accept only PDF files
+// Accept image files for profile photos
 const fileFilter = (req, file, cb) => {
-  if (file.mimetype === 'application/pdf') {
+  console.log('File filter check:', {
+    fieldname: file.fieldname,
+    originalname: file.originalname,
+    mimetype: file.mimetype,
+    encoding: file.encoding
+  });
+  
+  if (file.mimetype.startsWith('image/')) {
+    console.log('✅ File accepted as image');
     cb(null, true);
   } else {
-    cb(new Error('Only PDF files are allowed'), false);
+    console.log('❌ File rejected - not an image. MIME type:', file.mimetype);
+    cb(new Error('Only image files are allowed'), false);
   }
 };
 
-// Set file size limit: 5MB per file (optional)
+// Set file size limit: 2MB per file for images
 const limits = {
-  fileSize: 5 * 1024 * 1024, // 5 MB
+  fileSize: 2 * 1024 * 1024, // 2 MB
 };
 
 // Multer upload instance

@@ -11,7 +11,7 @@ const PORT = process.env.PORT || 5000;
 
 // CORS configuration for file uploads
 app.use(cors({
-  origin: ['http://localhost:19006', 'http://localhost:3000', 'http://localhost:8081'],
+  origin: ['http://localhost:19006', 'http://localhost:3000', 'http://localhost:8081', 'http://localhost:8082'], // ✅ Added 8082
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'], // ✅ Added PATCH
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
@@ -32,6 +32,7 @@ app.use((req, res, next) => {
 
 // Routes
 app.use('/auth', require('./routes/auth'));
+app.use('/user', require('./routes/user')); // ✅ Use user.js instead of userRoutes.js
 app.use('/owner', require('./routes/owner'));
 app.use('/turf', require('./routes/turf'));
 

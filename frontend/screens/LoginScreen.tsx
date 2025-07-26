@@ -95,7 +95,49 @@ const handleSendOtp = async () => {
 
       const response = await axios.post(`${API_BASE_URL}/auth/login`, loginData);
       const token = response.data.token;
+      const userInfo = response.data.user; // Get user info from response
+      
+      // Save all authentication data
       await AsyncStorage.setItem('authToken', token);
+      await AsyncStorage.setItem('userPhone', userInfo.phone);
+      await AsyncStorage.setItem('userRole', userInfo.role);
+      await AsyncStorage.setItem('username', userInfo.username);
+      
+      console.log('LoginScreen - Saved auth data:', {
+        token: token ? 'exists' : 'null',
+        phone: userInfo.phone,
+        role: userInfo.role,
+        username: userInfo.username
+      });
+      
+      // Fetch additional profile data (bio, profile photo)
+      try {
+        const profileResponse = await axios.get(`${API_BASE_URL}/user/profile`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        
+        if (profileResponse.data.success) {
+          const { bio, profilePhoto } = profileResponse.data.user;
+          
+          // Save profile data to AsyncStorage
+          await AsyncStorage.setItem('bio', bio || '');
+          if (profilePhoto) {
+            const fullPhotoUrl = profilePhoto.startsWith('http') 
+              ? profilePhoto 
+              : `${API_BASE_URL}${profilePhoto}`;
+            await AsyncStorage.setItem('profilePhoto', fullPhotoUrl);
+          }
+          
+          console.log('LoginScreen - Fetched and saved profile data:', {
+            bio: bio || 'empty',
+            profilePhoto: profilePhoto || 'empty'
+          });
+        }
+      } catch (profileErr: any) {
+        console.log('LoginScreen - Could not fetch profile data (user might not have set up profile yet):', profileErr.response?.data?.error || profileErr.message);
+        // Don't block login if profile fetch fails
+      }
+      
       navigation.reset({ index: 0, routes: [{ name: 'Welcome' }] });
     } catch (err: any) { // Explicitly declare error as 'any' to avoid TypeScript error
       Alert.alert('Error', err.response?.data?.error || 'Failed to login');
