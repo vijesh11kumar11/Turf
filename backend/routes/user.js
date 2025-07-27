@@ -1,13 +1,17 @@
 const express = require('express');
 const router = express.Router();
 const userController = require('../controllers/userController');
-const { verifyToken } = require('../middleware/auth'); // ✅ Import verifyToken correctly
+const { verifyToken } = require('../middleware/auth');
 const upload = require('../middleware/upload');
 
-// Route to get user profile
-router.get('/profile', verifyToken, userController.getProfile);
+// ✅ ADD THIS import (local route)
+const userPostRoutes = require('./Userpost');
 
-// Route to update user profile (bio and profile photo)
+// ✅ Existing profile routes
+router.get('/profile', verifyToken, userController.getProfile);
 router.patch('/update-profile', verifyToken, upload.single('profilePhoto'), userController.updateProfile);
+
+// ✅ NEST the /user-post routes here under /user
+router.use('/post', userPostRoutes); // Now /user/post/upload, /user/post/my-posts, etc.
 
 module.exports = router;

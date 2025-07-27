@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, Button, StyleSheet, Image, Alert, TouchableOpacity } from 'react-native';
+import { View, Text, TextInput, Button, StyleSheet, Image, Alert, TouchableOpacity, ScrollView } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -7,6 +7,8 @@ import { API_BASE_URL } from '../config/env';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types/navigation';
+import PostUploadModal from './PostUploadModal';
+import PostGrid from './PostGrid';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Profile'>;
 
@@ -17,6 +19,7 @@ const ProfileScreen = () => {
   const [profilePhoto, setProfilePhoto] = useState('');
   const [newProfilePhoto, setNewProfilePhoto] = useState<any>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [showPostUpload, setShowPostUpload] = useState(false);
 
   // Fetch the profile data from AsyncStorage
   useEffect(() => {
@@ -154,7 +157,7 @@ const ProfileScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <ScrollView style={styles.container}>
       {/* Navigation buttons */}
       <View style={styles.navigationButtons}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
@@ -201,7 +204,27 @@ const ProfileScreen = () => {
         onPress={handleUpdateProfile}
         disabled={isUploading}
       />
-    </View>
+
+      {/* Post Upload Section */}
+      <View style={styles.postSection}>
+        <TouchableOpacity 
+          onPress={() => setShowPostUpload(!showPostUpload)} 
+          style={styles.postToggleButton}
+        >
+          <Text style={styles.postToggleText}>
+            {showPostUpload ? '− Hide Post Upload' : '+ Add New Post'}
+          </Text>
+        </TouchableOpacity>
+        
+        {showPostUpload && <PostUploadModal />}
+      </View>
+
+      {/* Posts Grid */}
+      <View style={styles.postsGridSection}>
+        <Text style={styles.postsTitle}>My Posts</Text>
+        <PostGrid />
+      </View>
+    </ScrollView>
   );
 };
 
@@ -263,6 +286,32 @@ const styles = StyleSheet.create({
   changePhotoText: { color: '#fff', textAlign: 'center' },
   input: { borderWidth: 1, borderColor: '#ccc', padding: 10, marginBottom: 10, borderRadius: 5, minHeight: 80, textAlignVertical: 'top' },
   bioCounter: { fontSize: 12, color: '#666', textAlign: 'right', marginBottom: 20 },
+  postSection: {
+    marginTop: 30,
+    marginBottom: 20,
+  },
+  postToggleButton: {
+    backgroundColor: '#FF6B6B',
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 10,
+  },
+  postToggleText: {
+    color: '#fff',
+    textAlign: 'center',
+    fontWeight: 'bold',
+    fontSize: 16,
+  },
+  postsGridSection: {
+    marginTop: 20,
+    marginBottom: 20,
+  },
+  postsTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 10,
+    textAlign: 'center',
+  },
 });
 
 export default ProfileScreen;

@@ -4,7 +4,7 @@ const multer = require('multer');
 const { verifyToken } = require('../middleware/auth');
 const userController = require('../controllers/userController');
 
-// Multer setup for handling profile photo upload
+// Multer setup for handling profile photo uploa]d
 const upload = multer({
   dest: 'uploads/',
   fileFilter: (req, file, cb) => {
