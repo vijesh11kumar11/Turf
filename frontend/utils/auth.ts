@@ -1,25 +1,78 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from "@react-native-async-storage/async-storage"
 
 export const checkLogin = async () => {
-  const token = await AsyncStorage.getItem('authToken');
-  const phone = await AsyncStorage.getItem('userPhone');
-  const role = await AsyncStorage.getItem('userRole');
-
+  const token = await AsyncStorage.getItem("authToken")
+  const phone = await AsyncStorage.getItem("userPhone")
+  const role = await AsyncStorage.getItem("userRole")
   if (token && phone && role) {
-    return { token, phone, role };
+    return { token, phone, role }
   }
-  return null;
-};
+  return null
+}
 
 export const logout = async () => {
-  // Clear only authentication-related data, keep profile data for potential re-login
-  await AsyncStorage.removeItem('authToken');
-  await AsyncStorage.removeItem('userPhone');
-  await AsyncStorage.removeItem('userRole');
-  await AsyncStorage.removeItem('username');
-  await AsyncStorage.removeItem('currentScreen');
-  
-  // Optional: If you want to clear profile data too, uncomment these:
-  // await AsyncStorage.removeItem('bio');
-  // await AsyncStorage.removeItem('profilePhoto');
-};
+  try {
+    // Clear ALL authentication and user-related data
+    await AsyncStorage.multiRemove([
+      "authToken", 
+      "userPhone", 
+      "userRole", 
+      "username", 
+      "currentScreen",
+      "bio",
+      "profilePhoto"
+    ])
+
+    console.log("Auth - User logged out successfully, all data cleared")
+  } catch (error) {
+    console.error("Error during logout:", error)
+  }
+}
+
+export const clearWelcomeFlag = async () => {
+  try {
+    await AsyncStorage.removeItem("hasSeenWelcome")
+    console.log("Auth - Welcome flag cleared")
+  } catch (error) {
+    console.error("Error clearing welcome flag:", error)
+  }
+}
+
+export const setWelcomeSeen = async () => {
+  try {
+    await AsyncStorage.setItem("hasSeenWelcome", "true")
+    console.log("Auth - Welcome flag set")
+  } catch (error) {
+    console.error("Error setting welcome flag:", error)
+  }
+}
+
+export const hasSeenWelcome = async () => {
+  try {
+    const seen = await AsyncStorage.getItem("hasSeenWelcome")
+    return seen === "true"
+  } catch (error) {
+    console.error("Error checking welcome flag:", error)
+    return false
+  }
+}
+
+export const getAuthStatus = async () => {
+  try {
+    const loginData = await checkLogin()
+    const welcomeSeen = await hasSeenWelcome()
+
+    return {
+      isLoggedIn: !!loginData,
+      hasSeenWelcome: welcomeSeen,
+      userData: loginData,
+    }
+  } catch (error) {
+    console.error("Error getting auth status:", error)
+    return {
+      isLoggedIn: false,
+      hasSeenWelcome: false,
+      userData: null,
+    }
+  }
+}

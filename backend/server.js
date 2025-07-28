@@ -11,16 +11,24 @@ const PORT = process.env.PORT || 5000;
 
 // CORS configuration for file uploads
 app.use(cors({
-  origin: ['http://localhost:19006', 'http://localhost:3000', 'http://localhost:8081', 'http://localhost:8082'], // ✅ Added 8082
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'], // ✅ Added PATCH
+  origin: [
+    'http://localhost:19006', 
+    'http://localhost:3000', 
+    'http://localhost:8081', 
+    'http://localhost:8082',
+    'http://10.157.178.60:19006', // Add IP-based origins for mobile development
+    'http://10.157.178.60:3000',
+    'http://10.157.178.60:8081',
+    'http://10.157.178.60:8082'
+  ],
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
 
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-const turfRoutes = require('./routes/turf');
-app.use('/turf', turfRoutes);
+
 // Serve static files
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 

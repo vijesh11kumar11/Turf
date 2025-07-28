@@ -1,62 +1,95 @@
-// import React from 'react';
-// import { NavigationContainer } from '@react-navigation/native';
-// import { createNativeStackNavigator } from '@react-navigation/native-stack';
-// import RoleSelectScreen from '../screens/RoleSelectScreen';
-// import LoginScreen from '../screens/LoginScreen';
-// import OtpScreen from '../screens/OtpScreen';
-// import WelcomeScreen from '../screens/WelcomeScreen';
-// import { RootStackParamList } from '../types/navigation';
-// import OwnerDetailsScreen from '../screens/OwnerDetailsScreen'; // ✅ Import it
-// import TurfProfileViewScreen from '../screens/TurfProfileViewScreen'; // ✅ Import it
-// const Stack = createNativeStackNavigator<RootStackParamList>();
+import { useEffect, useState } from "react"
+import { NavigationContainer } from "@react-navigation/native"
+import { createNativeStackNavigator } from "@react-navigation/native-stack"
+import type { RootStackParamList } from "../types/navigation"
+import { getAuthStatus } from "../utils/auth"
 
-// const AppNavigator = () => {
-//   return (
-//     <NavigationContainer>
+// Import all screens
+import SafeWelcomeScreen from "../screens/WelcomeScreen"
+import FixedRoleSelectScreen from "../screens/RoleSelectScreen"
+import SafeLoginScreen from "../screens/LoginScreen"
+import SafeProfileScreen from "../screens/ProfileScreen"
+import InstagramLikePostUpload from "../screens/NewPostUploadScreen"
+import OtpScreen from "../screens/OtpScreen"
+import OwnerDetailsScreen from "../screens/OwnerDetailsScreen"
+import TurfProfileViewScreen from "../screens/TurfProfileViewScreen"
 
-// <Stack.Navigator initialRouteName="RoleSelect" screenOptions={{ headerShown: false }}>
-//   <Stack.Screen name="RoleSelect" component={RoleSelectScreen} />
-//   <Stack.Screen name="Login" component={LoginScreen} />
-//   <Stack.Screen name="Otp" component={OtpScreen} />
-//   <Stack.Screen name="Welcome" component={WelcomeScreen} />
-// <Stack.Screen name="TurfProfileView" component={TurfProfileViewScreen} />
-//   <Stack.Screen name="OwnerDetails" component={OwnerDetailsScreen} /> {/* ✅ Don't comment like this inside the tag */}
-// </Stack.Navigator>
-
-//     </NavigationContainer>
-//   );
-// };
-
-// export default AppNavigator;
-import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import RoleSelectScreen from '../screens/RoleSelectScreen';
-import LoginScreen from '../screens/LoginScreen';
-import OtpScreen from '../screens/OtpScreen';
-import WelcomeScreen from '../screens/WelcomeScreen';
-import OwnerDetailsScreen from '../screens/OwnerDetailsScreen'; // Import OwnerDetailsScreen
-import TurfProfileViewScreen from '../screens/TurfProfileViewScreen'; // Import TurfProfileViewScreen
-import ProfileScreen from '../screens/ProfileScreen';
-import PostUploadScreen from '../screens/PostUploadScreen'; // Add missing PostUploadScreen import
-
-const Stack = createNativeStackNavigator();
+const Stack = createNativeStackNavigator<RootStackParamList>()
 
 const AppNavigator = () => {
+  const [isLoading, setIsLoading] = useState(true)
+  const [initialRoute, setInitialRoute] = useState<keyof RootStackParamList>("AnimatedWelcome")
+
+  useEffect(() => {
+    checkInitialRoute()
+  }, [])
+
+  const checkInitialRoute = async () => {
+    try {
+      const authStatus = await getAuthStatus()
+
+      console.log("Navigation - Auth status:", authStatus)
+
+      if (authStatus.isLoggedIn) {
+        // User is logged in, go to main welcome screen
+        setInitialRoute("Welcome")
+      } else if (authStatus.hasSeenWelcome) {
+        // User has seen welcome animation, go to role select
+        setInitialRoute("RoleSelect")
+      } else {
+        // First time user, show welcome animation
+        setInitialRoute("AnimatedWelcome")
+      }
+    } catch (error) {
+      console.error("Error checking initial route:", error)
+      setInitialRoute("AnimatedWelcome")
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  if (isLoading) {
+    return null // You can add a loading screen here
+  }
+
   return (
     <NavigationContainer>
-      <Stack.Navigator initialRouteName="RoleSelect" screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="RoleSelect" component={RoleSelectScreen} />
-        <Stack.Screen name="Login" component={LoginScreen} />
+      <Stack.Navigator
+        initialRouteName={initialRoute}
+        screenOptions={{
+          headerShown: false,
+          animation: "slide_from_right",
+        }}
+      >
+        {/* Welcome Animation Screen */}
+        <Stack.Screen name="AnimatedWelcome" component={SafeWelcomeScreen} options={{ gestureEnabled: false }} />
+
+        {/* Role Selection Screen */}
+        <Stack.Screen name="RoleSelect" component={FixedRoleSelectScreen} options={{ gestureEnabled: false }} />
+
+        {/* Login Screen */}
+        <Stack.Screen name="Login" component={SafeLoginScreen} />
+
+        {/* OTP Screen */}
         <Stack.Screen name="Otp" component={OtpScreen} />
-        <Stack.Screen name="Welcome" component={WelcomeScreen} />
-        <Stack.Screen name="TurfProfileView" component={TurfProfileViewScreen} />
+
+        {/* Owner Details Screen */}
         <Stack.Screen name="OwnerDetails" component={OwnerDetailsScreen} />
-        <Stack.Screen name="Profile" component={ProfileScreen} />
-        <Stack.Screen name="PostUpload" component={PostUploadScreen} />
+
+        {/* Turf Profile View Screen */}
+        <Stack.Screen name="TurfProfileView" component={TurfProfileViewScreen} />
+
+        {/* Main Welcome Screen (after login) */}
+        <Stack.Screen name="Welcome" component={SafeWelcomeScreen} options={{ gestureEnabled: false }} />
+
+        {/* Profile Screen */}
+        <Stack.Screen name="Profile" component={SafeProfileScreen} />
+
+        {/* Post Upload Screen */}
+        <Stack.Screen name="PostUpload" component={InstagramLikePostUpload} />
       </Stack.Navigator>
     </NavigationContainer>
-  );
-};
+  )
+}
 
-export default AppNavigator;
+export default AppNavigator

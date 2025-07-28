@@ -1,317 +1,844 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, Button, StyleSheet, Image, Alert, TouchableOpacity, ScrollView } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
-import axios from 'axios';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
-import { useNavigation } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../types/navigation';
-import PostUploadModal from './PostUploadModal';
-import PostGrid from './PostGrid';
+"use client"
 
-type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Profile'>;
+import { useEffect, useState } from "react"
+import {
+  View,
+  Text,
+  TextInput,
+  StyleSheet,
+  Image,
+  Alert,
+  TouchableOpacity,
+  ScrollView,
+  Dimensions,
+  StatusBar,
+  FlatList,
+  Modal,
+  RefreshControl,
+} from "react-native"
+import * as ImagePicker from "expo-image-picker"
+import axios from "axios"
+import AsyncStorage from "@react-native-async-storage/async-storage"
+import { API_BASE_URL } from "../config/env"
+import { useNavigation } from "@react-navigation/native"
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack"
+import type { RootStackParamList } from "../types/navigation"
+import PostViewerModal from "../components/PostViewerModal"
 
-const ProfileScreen = () => {
-  const navigation = useNavigation<NavigationProp>();
-  const [username, setUsername] = useState('');
-  const [bio, setBio] = useState('');
-  const [profilePhoto, setProfilePhoto] = useState('');
-  const [newProfilePhoto, setNewProfilePhoto] = useState<any>(null);
-  const [isUploading, setIsUploading] = useState(false);
-  const [showPostUpload, setShowPostUpload] = useState(false);
+const { width, height } = Dimensions.get("window")
+const isTablet = width > 768
+const isDesktop = width > 1024
+const ITEM_SIZE = isDesktop ? (width - 120) / 4 : isTablet ? (width - 80) / 3 : (width - 60) / 3
 
-  // Fetch the profile data from AsyncStorage
+type NavigationProp = NativeStackNavigationProp<RootStackParamList, "Profile">
+
+interface Post {
+  _id: string
+  imageUrl: string
+  caption: string
+  likesCount?: number
+  createdAt: string
+  username?: string
+}
+
+const EnhancedProfileScreen = () => {
+  const navigation = useNavigation<NavigationProp>()
+  const [username, setUsername] = useState("")
+  const [bio, setBio] = useState("")
+  const [profilePhoto, setProfilePhoto] = useState("")
+  const [newProfilePhoto, setNewProfilePhoto] = useState<any>(null)
+  const [isUploading, setIsUploading] = useState(false)
+  const [posts, setPosts] = useState<Post[]>([])
+  const [isEditingProfile, setIsEditingProfile] = useState(false)
+  const [activeTab, setActiveTab] = useState<"posts" | "reels">("posts")
+  const [modalVisible, setModalVisible] = useState(false)
+  const [selectedPostIndex, setSelectedPostIndex] = useState(0)
+  const [profileImageModalVisible, setProfileImageModalVisible] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+
   useEffect(() => {
-    const fetchProfileData = async () => {
-      try {
-        const storedUsername = await AsyncStorage.getItem('username');
-        const storedBio = await AsyncStorage.getItem('bio');
-        const storedProfilePhoto = await AsyncStorage.getItem('profilePhoto');
+    fetchProfileData()
+    fetchPosts()
+  }, [])
 
-        console.log('ProfileScreen - Loading stored data:');
-        console.log('Username:', storedUsername);
-        console.log('Bio:', storedBio);
-        console.log('Profile Photo:', storedProfilePhoto);
+  // Add focus listener to refresh posts when returning to this screen
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('focus', () => {
+      // Refresh posts when screen comes into focus (e.g., returning from PostUpload)
+      fetchPosts()
+    })
 
-        setUsername(storedUsername || '');
-        setBio(storedBio || '');
-        // Use stored photo or fallback to SVG placeholder
-        setProfilePhoto(storedProfilePhoto || 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEyMCIgdmlld0JveD0iMCAwIDEyMCAxMjAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxyZWN0IHdpZHRoPSIxMjAiIGhlaWdodD0iMTIwIiBmaWxsPSIjRjBGMEYwIi8+CjxjaXJjbGUgY3g9IjYwIiBjeT0iNDUiIHI9IjIwIiBmaWxsPSIjQ0NDIi8+CjxwYXRoIGQ9Ik0yMCA5NUMyMCA4MCAzNSA3MCA2MCA3MEM4NSA3MCAxMDAgODAgMTAwIDk1IiBzdHJva2U9IiNDQ0MiIHN0cm9rZS13aWR0aD0iNCIgZmlsbD0ibm9uZSIvPgo8L3N2Zz4=');
-      } catch (error) {
-        console.error('Error loading profile data:', error);
+    return unsubscribe
+  }, [navigation])
+
+  const fetchProfileData = async () => {
+    try {
+      const storedUsername = await AsyncStorage.getItem("username")
+      const storedBio = await AsyncStorage.getItem("bio")
+      const storedProfilePhoto = await AsyncStorage.getItem("profilePhoto")
+
+      console.log("ProfileScreen - Loading stored data:", {
+        username: storedUsername,
+        bio: storedBio,
+        profilePhoto: storedProfilePhoto,
+      })
+
+      setUsername(storedUsername || "")
+      setBio(storedBio || "")
+      setProfilePhoto(storedProfilePhoto || "")
+    } catch (error) {
+      console.error("Error loading profile data:", error)
+    }
+  }
+
+  const fetchPosts = async () => {
+    try {
+      const token = await AsyncStorage.getItem("authToken")
+      const storedUsername = await AsyncStorage.getItem("username")
+
+      console.log("Fetching posts with token:", token ? "present" : "missing")
+
+      if (!token) {
+        console.log("No token found, cannot fetch posts")
+        setPosts([])
+        return
       }
-    };
 
-    fetchProfileData();
-  }, []);
+      const response = await axios.get(`${API_BASE_URL}/user/post/my-posts`, {
+        headers: { 
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+      })
 
-  // Handle profile photo selection (using ImagePicker)
+      console.log("Posts fetch response:", response.data)
+
+      const postsData = response.data.posts ? response.data.posts.map((post: any) => ({
+        ...post,
+        username: storedUsername,
+        createdAt: post.createdAt || new Date().toISOString(),
+      })) : []
+
+      setPosts(postsData)
+    } catch (error: any) {
+      console.error("Error fetching posts:", error.response?.data || error.message)
+      
+      // If we get a 401 or 404 error, it means the user token is invalid
+      // Clear the stored auth data and redirect to login
+      if (error.response?.status === 401 || error.response?.status === 404) {
+        console.log("Invalid token detected, clearing auth data")
+        await AsyncStorage.multiRemove(['authToken', 'username', 'bio', 'profilePhoto'])
+        Alert.alert(
+          "Session Expired", 
+          "Please log in again to continue.",
+          [{ text: "OK", onPress: () => navigation.navigate("Welcome") }]
+        )
+        return
+      }
+      
+      setPosts([])
+    }
+  }
+
   const pickProfilePhoto = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
+      mediaTypes: ["images"],
       allowsEditing: true,
+      aspect: [1, 1],
       quality: 0.8,
-    });
+    })
 
     if (!result.canceled && result.assets.length > 0) {
-      const selected = result.assets[0];
-      setNewProfilePhoto(selected);
-      // DON'T immediately update the UI - wait for successful upload
-      Alert.alert('Photo Selected', 'Photo selected! Click "Update Profile" to save changes.');
+      const selected = result.assets[0]
+      setNewProfilePhoto(selected)
+      Alert.alert("Photo Selected", 'Photo selected! Click "Save Changes" to update your profile.')
     }
-  };
+  }
 
-  // Handle profile update (bio and profile photo)
+  const handleProfileImagePress = () => {
+    if (isEditingProfile) {
+      pickProfilePhoto()
+    } else {
+      setProfileImageModalVisible(true)
+    }
+  }
+
   const handleUpdateProfile = async () => {
-    // Allow empty bio - no validation needed
     try {
-      setIsUploading(true);
+      setIsUploading(true)
 
-      const token = await AsyncStorage.getItem('authToken');
+      const token = await AsyncStorage.getItem("authToken")
       if (!token) {
-        return Alert.alert('Error', 'Please log in first');
+        return Alert.alert("Error", "Please log in first")
       }
 
-      const formData = new FormData();
-      formData.append('bio', bio || ''); // Allow empty bio
+      const formData = new FormData()
+      formData.append("bio", bio || "")
 
-      // If new profile photo is selected, append it to form data
       if (newProfilePhoto) {
-        // For React Native Web, we need to create a File object
         try {
-          const response = await fetch(newProfilePhoto.uri);
-          const blob = await response.blob();
-          const fileName = newProfilePhoto.fileName || newProfilePhoto.uri.split('/').pop() || 'profile.jpg';
-          
-          // Use the blob's type (detected from actual file) instead of relying on ImagePicker
-          const fileType = blob.type || 'image/jpeg';
-          const file = new File([blob], fileName, { type: fileType });
-          
-          formData.append('profilePhoto', file);
-          console.log('Adding profile photo to FormData:', {
+          const response = await fetch(newProfilePhoto.uri)
+          const blob = await response.blob()
+          const fileName = newProfilePhoto.fileName || newProfilePhoto.uri.split("/").pop() || "profile.jpg"
+          const fileType = blob.type || "image/jpeg"
+          const file = new File([blob], fileName, { type: fileType })
+
+          formData.append("profilePhoto", file)
+          console.log("Adding profile photo to FormData:", {
             fileName: fileName,
-            pickerType: newProfilePhoto.type,
-            blobType: blob.type,
-            finalType: fileType,
-            size: blob.size
-          });
+            fileType: fileType,
+            size: blob.size,
+          })
         } catch (fileError) {
-          console.error('Error creating file for upload:', fileError);
-          Alert.alert('Error', 'Failed to prepare image for upload');
-          return;
+          console.error("Error creating file for upload:", fileError)
+          Alert.alert("Error", "Failed to prepare image for upload")
+          return
         }
       }
 
       const res = await axios.patch(`${API_BASE_URL}/user/update-profile`, formData, {
         headers: {
-          'Content-Type': 'multipart/form-data',
+          "Content-Type": "multipart/form-data",
           Authorization: `Bearer ${token}`,
         },
-      });
+      })
 
-      console.log('Profile update response:', res.data);
-      console.log('Response success:', res.data.success);
-      console.log('Response user:', res.data.user);
-      console.log('Response user profilePhoto:', res.data.user?.profilePhoto);
-      console.log('Response user bio:', res.data.user?.bio);
+      console.log("Profile update response:", res.data)
 
-      const { profilePhoto: updatedProfilePhoto, bio: updatedBio } = res.data.user;
+      const { profilePhoto: updatedProfilePhoto, bio: updatedBio } = res.data.user
 
-      // Update bio immediately
-      setBio(updatedBio || '');
-      await AsyncStorage.setItem('bio', updatedBio || '');
-      
-      // Handle profile photo update
+      setBio(updatedBio || "")
+      await AsyncStorage.setItem("bio", updatedBio || "")
+
       if (updatedProfilePhoto) {
-        // Make sure to save the full URL for the profile photo
-        const fullPhotoUrl = updatedProfilePhoto.startsWith('http') 
-          ? updatedProfilePhoto 
-          : `${API_BASE_URL}${updatedProfilePhoto}`;
-        
-        console.log('Saving profile photo URL:', fullPhotoUrl);
-        await AsyncStorage.setItem('profilePhoto', fullPhotoUrl);
-        setProfilePhoto(fullPhotoUrl); // Update the local state immediately
-        setNewProfilePhoto(null); // Clear the new photo state IMMEDIATELY after setting the new URL
+        const fullPhotoUrl = updatedProfilePhoto.startsWith("http")
+          ? updatedProfilePhoto
+          : `${API_BASE_URL}${updatedProfilePhoto}`
+
+        console.log("Saving profile photo URL:", fullPhotoUrl)
+        await AsyncStorage.setItem("profilePhoto", fullPhotoUrl)
+        setProfilePhoto(fullPhotoUrl)
+        setNewProfilePhoto(null)
       } else {
-        // If no new photo was uploaded, just clear the newProfilePhoto state
-        setNewProfilePhoto(null);
+        setNewProfilePhoto(null)
       }
 
-      console.log('Profile data saved to AsyncStorage');
-      Alert.alert('Success', 'Profile updated successfully!');
+      setIsEditingProfile(false)
+      Alert.alert("Success", "Profile updated successfully!")
     } catch (err: any) {
-      console.error('Error updating profile:', err);
-      console.error('Error response:', err.response?.data);
-      
-      // If there was an error and we had selected a new photo, revert the UI
-      if (newProfilePhoto) {
-        const storedPhoto = await AsyncStorage.getItem('profilePhoto');
-        setProfilePhoto(storedPhoto || 'https://via.placeholder.com/120');
-      }
-      
-      Alert.alert('Error', err.response?.data?.error || 'Failed to update profile');
+      console.error("Error updating profile:", err)
+      Alert.alert("Error", err.response?.data?.error || "Failed to update profile")
     } finally {
-      setIsUploading(false);
+      setIsUploading(false)
     }
-  };
+  }
+
+  const handleGoBack = () => {
+    if (navigation.canGoBack()) {
+      navigation.goBack()
+    } else {
+      navigation.navigate("Welcome")
+    }
+  }
+
+  const handlePostPress = (index: number) => {
+    setSelectedPostIndex(index)
+    setModalVisible(true)
+  }
+
+  const onRefresh = async () => {
+    setRefreshing(true)
+    try {
+      await Promise.all([fetchProfileData(), fetchPosts()])
+    } catch (error) {
+      console.error("Error refreshing data:", error)
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
+  const renderPost = ({ item, index }: { item: Post; index: number }) => (
+    <TouchableOpacity
+      style={[styles.postItem, { width: ITEM_SIZE, height: ITEM_SIZE }]}
+      onPress={() => handlePostPress(index)}
+    >
+      <Image source={{ uri: `${API_BASE_URL}${item.imageUrl}` }} style={styles.postImage} />
+      <View style={styles.postOverlay}>
+        <Text style={styles.likesText}>♥ {item.likesCount || 0}</Text>
+      </View>
+    </TouchableOpacity>
+  )
+
+  const containerStyle = isDesktop
+    ? styles.desktopContainer
+    : isTablet
+      ? styles.tabletContainer
+      : styles.mobileContainer
 
   return (
-    <ScrollView style={styles.container}>
-      {/* Navigation buttons */}
-      <View style={styles.navigationButtons}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-          <Text style={styles.buttonText}>← Back</Text>
-        </TouchableOpacity>
-        <TouchableOpacity onPress={() => navigation.navigate('Welcome')} style={styles.homeButton}>
-          <Text style={styles.buttonText}>🏠 Home</Text>
-        </TouchableOpacity>
-      </View>
+    <>
+      <ScrollView 
+        style={styles.container} 
+        contentContainerStyle={containerStyle}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={['#3498db']} // Android
+            tintColor="#3498db" // iOS
+            title="Pull to refresh" // iOS
+            titleColor="#3498db" // iOS
+          />
+        }
+      >
+        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
 
-      <Text style={styles.title}>Edit Profile</Text>
+        {/* Header */}
+        <View style={[styles.header, isDesktop && styles.desktopHeader, !isDesktop && styles.mobileHeader]}>
+          {isDesktop && (
+            <TouchableOpacity onPress={handleGoBack} style={styles.backButton}>
+              <Text style={styles.backButtonText}>← Back</Text>
+            </TouchableOpacity>
+          )}
+          <Text style={[styles.headerTitle, isDesktop && styles.desktopHeaderTitle, !isDesktop && styles.mobileHeaderTitle]}>{username || "Profile"}</Text>
+          {isDesktop && <View style={{ width: 60 }} />}
+        </View>
 
-      {/* Show profile photo in circular format */}
-      <View style={styles.profileImageContainer}>
-        <Image 
-          source={{ uri: newProfilePhoto ? newProfilePhoto.uri : (profilePhoto || 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEyMCIgdmlld0JveD0iMCAwIDEyMCAxMjAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxyZWN0IHdpZHRoPSIxMjAiIGhlaWdodD0iMTIwIiBmaWxsPSIjRjBGMEYwIi8+CjxjaXJjbGUgY3g9IjYwIiBjeT0iNDUiIHI9IjIwIiBmaWxsPSIjQ0NDIi8+CjxwYXRoIGQ9Ik0yMCA5NUMyMCA4MCAzNSA3MCA2MCA3MEM4NSA3MCAxMDAgODAgMTAwIDk1IiBzdHJva2U9IiNDQ0MiIHN0cm9rZS13aWR0aD0iNCIgZmlsbD0ibm9uZSIvPgo8L3N2Zz4=') }} 
-          style={styles.profileImage} 
-        />
-        {newProfilePhoto && (
-          <View style={styles.newPhotoIndicator}>
-            <Text style={styles.newPhotoText}>New photo selected!</Text>
+        {/* Profile Section */}
+        <View style={[styles.profileSection, isDesktop && styles.desktopProfileSection]}>
+          <TouchableOpacity onPress={handleProfileImagePress} style={styles.profileImageContainer}>
+            {newProfilePhoto ? (
+              <Image source={{ uri: newProfilePhoto.uri }} style={styles.profileImage} />
+            ) : profilePhoto ? (
+              <Image source={{ uri: profilePhoto }} style={styles.profileImage} />
+            ) : (
+              <View style={styles.defaultProfileImage}>
+                <Text style={styles.defaultProfileText}>{username?.[0]?.toUpperCase() || "U"}</Text>
+              </View>
+            )}
+            {isEditingProfile && (
+              <View style={styles.editPhotoOverlay}>
+                <Text style={styles.editPhotoText}>📷</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+
+          <View style={styles.profileInfo}>
+            <View style={styles.statsContainer}>
+              <View style={styles.statItem}>
+                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>{posts.length}</Text>
+                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Posts</Text>
+              </View>
+              <TouchableOpacity style={styles.statItem}>
+                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>1.2K</Text>
+                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Followers</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.statItem}>
+                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>567</Text>
+                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Following</Text>
+              </TouchableOpacity>
+            </View>
           </View>
-        )}
-      </View>
+        </View>
 
-      <TouchableOpacity onPress={pickProfilePhoto} style={styles.changePhotoButton}>
-        <Text style={styles.changePhotoText}>
-          {newProfilePhoto ? 'Change Selected Photo' : 'Change Profile Photo'}
-        </Text>
-      </TouchableOpacity>
+        {/* Bio Section */}
+        <View style={[styles.bioSection, isDesktop && styles.desktopBioSection]}>
+          <Text style={[styles.displayName, isDesktop && styles.desktopDisplayName]}>{username}</Text>
+          {isEditingProfile ? (
+            <TextInput
+              style={[styles.bioInput, isDesktop && styles.desktopBioInput]}
+              value={bio}
+              onChangeText={setBio}
+              placeholder="Write something about yourself..."
+              multiline
+              maxLength={200}
+            />
+          ) : (
+            <Text style={[styles.bioText, isDesktop && styles.desktopBioText]}>{bio || "No bio yet"}</Text>
+          )}
+          <Text style={styles.bioCounter}>{bio.length}/200</Text>
+        </View>
 
-      <TextInput
-        style={styles.input}
-        value={bio}
-        onChangeText={setBio}
-        placeholder="Write something about yourself (optional)"
-        multiline
-        maxLength={200}
+        {/* Action Buttons */}
+        <View style={[styles.actionButtons, isDesktop && styles.desktopActionButtons]}>
+          {isEditingProfile ? (
+            <View style={styles.actionButtonsRow}>
+              <TouchableOpacity
+                style={styles.actionButton}
+                onPress={() => {
+                  setIsEditingProfile(false)
+                  setNewProfilePhoto(null)
+                  fetchProfileData() // Reset to original data
+                }}
+              >
+                <Text style={styles.actionButtonText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.saveButton, isUploading && styles.buttonDisabled]}
+                onPress={handleUpdateProfile}
+                disabled={isUploading}
+              >
+                <Text style={styles.saveButtonText}>{isUploading ? "Saving..." : "Save Changes"}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.actionButtonsRow}>
+              <TouchableOpacity style={styles.actionButton} onPress={() => setIsEditingProfile(true)}>
+                <Text style={styles.actionButtonText}>Edit Profile</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.addPostButton} onPress={() => navigation.navigate("PostUpload")}>
+                <Text style={styles.addPostButtonText}>+ Add Post</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+
+        {/* Tab Navigation */}
+        <View style={styles.tabContainer}>
+          <TouchableOpacity
+            style={[styles.tab, activeTab === "posts" && styles.activeTab]}
+            onPress={() => setActiveTab("posts")}
+          >
+            <Text style={[styles.tabIcon, activeTab === "posts" && styles.activeTabIcon]}>⊞</Text>
+            <Text style={[styles.tabText, activeTab === "posts" && styles.activeTabText]}>Posts</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.tab, activeTab === "reels" && styles.activeTab]}
+            onPress={() => setActiveTab("reels")}
+          >
+            <Text style={[styles.tabIcon, activeTab === "reels" && styles.activeTabIcon]}>▶</Text>
+            <Text style={[styles.tabText, activeTab === "reels" && styles.activeTabText]}>Reels</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Posts Grid */}
+        <View style={styles.postsContainer}>
+          {posts.length > 0 ? (
+            <FlatList
+              data={posts}
+              renderItem={renderPost}
+              keyExtractor={(item) => item._id}
+              numColumns={isDesktop ? 4 : isTablet ? 3 : 3}
+              scrollEnabled={false}
+              contentContainerStyle={styles.postsGrid}
+            />
+          ) : (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyIcon}>📷</Text>
+              <Text style={[styles.emptyTitle, isDesktop && styles.desktopEmptyTitle]}>No Posts Yet</Text>
+              <Text style={[styles.emptySubtitle, isDesktop && styles.desktopEmptySubtitle]}>
+                Share your first sports moment!
+              </Text>
+              <TouchableOpacity style={styles.emptyButton} onPress={() => navigation.navigate("PostUpload")}>
+                <Text style={styles.emptyButtonText}>Create Post</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      {/* Post Viewer Modal */}
+      <PostViewerModal
+        visible={modalVisible}
+        posts={posts}
+        initialIndex={selectedPostIndex}
+        onClose={() => setModalVisible(false)}
       />
-      <Text style={styles.bioCounter}>{bio.length}/200 characters</Text>
 
-      <Button
-        title={isUploading ? 'Updating Profile...' : 'Update Profile'}
-        onPress={handleUpdateProfile}
-        disabled={isUploading}
-      />
-
-      {/* Post Upload Section */}
-      <View style={styles.postSection}>
-        <TouchableOpacity 
-          onPress={() => setShowPostUpload(!showPostUpload)} 
-          style={styles.postToggleButton}
+      {/* Profile Image Modal */}
+      <Modal
+        visible={profileImageModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setProfileImageModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setProfileImageModalVisible(false)}
         >
-          <Text style={styles.postToggleText}>
-            {showPostUpload ? '− Hide Post Upload' : '+ Add New Post'}
-          </Text>
+          <View style={styles.profileImageModalContainer}>
+            {profilePhoto ? (
+              <Image source={{ uri: profilePhoto }} style={styles.modalProfileImage} />
+            ) : (
+              <View style={styles.modalDefaultProfileImage}>
+                <Text style={styles.modalDefaultProfileText}>{username?.[0]?.toUpperCase() || "U"}</Text>
+              </View>
+            )}
+            <Text style={styles.modalUsername}>{username}</Text>
+          </View>
         </TouchableOpacity>
-        
-        {showPostUpload && <PostUploadModal />}
-      </View>
-
-      {/* Posts Grid */}
-      <View style={styles.postsGridSection}>
-        <Text style={styles.postsTitle}>My Posts</Text>
-        <PostGrid />
-      </View>
-    </ScrollView>
-  );
-};
+      </Modal>
+    </>
+  )
+}
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, backgroundColor: '#fff' },
-  navigationButtons: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 20,
+  container: {
+    flex: 1,
+    backgroundColor: "#ffffff",
+  },
+  mobileContainer: {
+    padding: 16,
+    paddingTop: 50, // Added padding for mobile to avoid taskbar congestion
+  },
+  tabletContainer: {
+    padding: 24,
+  },
+  desktopContainer: {
+    padding: 40,
+    maxWidth: 1200,
+    alignSelf: "center",
+  },
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 24,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: "#efefef",
+  },
+  mobileHeader: {
+    justifyContent: "center",
+  },
+  desktopHeader: {
+    marginBottom: 32,
   },
   backButton: {
-    backgroundColor: '#6c757d',
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    borderRadius: 5,
-  },
-  homeButton: {
-    backgroundColor: '#28a745',
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    borderRadius: 5,
-  },
-  buttonText: {
-    color: '#fff',
-    fontWeight: 'bold',
-  },
-  title: { fontSize: 24, fontWeight: 'bold', textAlign: 'center', marginBottom: 20 },
-  profileImageContainer: { 
-    alignSelf: 'center', 
-    marginBottom: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 5,
-  },
-  profileImage: { 
-    width: 120, 
-    height: 120, 
-    borderRadius: 60, 
-    borderWidth: 2, 
-    borderColor: '#007AFF' 
-  },
-  newPhotoIndicator: {
-    position: 'absolute',
-    bottom: -10,
-    alignSelf: 'center',
-    backgroundColor: '#4CAF50',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  newPhotoText: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  changePhotoButton: { marginBottom: 20, backgroundColor: '#007AFF', padding: 10, borderRadius: 5 },
-  changePhotoText: { color: '#fff', textAlign: 'center' },
-  input: { borderWidth: 1, borderColor: '#ccc', padding: 10, marginBottom: 10, borderRadius: 5, minHeight: 80, textAlignVertical: 'top' },
-  bioCounter: { fontSize: 12, color: '#666', textAlign: 'right', marginBottom: 20 },
-  postSection: {
-    marginTop: 30,
-    marginBottom: 20,
-  },
-  postToggleButton: {
-    backgroundColor: '#FF6B6B',
-    padding: 12,
+    padding: 8,
+    backgroundColor: "#f8f9fa",
     borderRadius: 8,
-    marginBottom: 10,
   },
-  postToggleText: {
-    color: '#fff',
-    textAlign: 'center',
-    fontWeight: 'bold',
+  backButtonText: {
+    fontSize: 16,
+    color: "#3498db",
+    fontWeight: "600",
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: "bold",
+    color: "#262626",
+  },
+  mobileHeaderTitle: {
+    textAlign: "center",
+    flex: 1,
+  },
+  desktopHeaderTitle: {
+    fontSize: 24,
+  },
+  editButton: {
+    padding: 8,
+    backgroundColor: "#3498db",
+    borderRadius: 8,
+  },
+  editButtonText: {
+    fontSize: 14,
+    color: "#ffffff",
+    fontWeight: "600",
+  },
+  profileSection: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 24,
+  },
+  desktopProfileSection: {
+    marginBottom: 32,
+  },
+  profileImageContainer: {
+    position: "relative",
+    marginRight: 24,
+  },
+  profileImage: {
+    width: 86,
+    height: 86,
+    borderRadius: 43,
+    borderWidth: 2,
+    borderColor: "#3498db",
+  },
+  defaultProfileImage: {
+    width: 86,
+    height: 86,
+    borderRadius: 43,
+    backgroundColor: "#3498db",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  defaultProfileText: {
+    fontSize: 32,
+    color: "#ffffff",
+    fontWeight: "bold",
+  },
+  editPhotoOverlay: {
+    position: "absolute",
+    bottom: 0,
+    right: 0,
+    backgroundColor: "#3498db",
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  editPhotoText: {
+    fontSize: 14,
+  },
+  profileInfo: {
+    flex: 1,
+  },
+  statsContainer: {
+    flexDirection: "row",
+    justifyContent: "space-around",
+  },
+  statItem: {
+    alignItems: "center",
+  },
+  statNumber: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: "#262626",
+  },
+  desktopStatNumber: {
+    fontSize: 22,
+  },
+  statLabel: {
+    fontSize: 13,
+    color: "#8e8e8e",
+    marginTop: 2,
+  },
+  desktopStatLabel: {
+    fontSize: 15,
+  },
+  bioSection: {
+    marginBottom: 24,
+  },
+  desktopBioSection: {
+    marginBottom: 32,
+  },
+  displayName: {
+    fontSize: 16,
+    fontWeight: "bold",
+    color: "#262626",
+    marginBottom: 8,
+  },
+  desktopDisplayName: {
+    fontSize: 18,
+  },
+  bioText: {
+    fontSize: 14,
+    color: "#262626",
+    lineHeight: 20,
+  },
+  desktopBioText: {
     fontSize: 16,
   },
-  postsGridSection: {
-    marginTop: 20,
-    marginBottom: 20,
+  bioInput: {
+    borderWidth: 1,
+    borderColor: "#dbdbdb",
+    borderRadius: 8,
+    padding: 12,
+    fontSize: 14,
+    minHeight: 80,
+    textAlignVertical: "top",
   },
-  postsTitle: {
+  desktopBioInput: {
+    fontSize: 16,
+  },
+  bioCounter: {
+    fontSize: 12,
+    color: "#8e8e8e",
+    textAlign: "right",
+    marginTop: 4,
+  },
+  actionButtons: {
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 24,
+  },
+  actionButtonsRow: {
+    flexDirection: "row",
+    gap: 8,
+    flex: 1,
+  },
+  desktopActionButtons: {
+    marginBottom: 32,
+  },
+  actionButton: {
+    flex: 1,
+    backgroundColor: "#f0f0f0",
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: "center",
+    minWidth: 0,
+  },
+  actionButtonText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#262626",
+  },
+  addPostButton: {
+    backgroundColor: "#3498db",
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: "center",
+  },
+  addPostButtonText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#ffffff",
+  },
+  saveButton: {
+    flex: 2,
+    backgroundColor: "#2ecc71",
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: "center",
+  },
+  saveButtonText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#ffffff",
+  },
+  buttonDisabled: {
+    backgroundColor: "#bdc3c7",
+  },
+  tabContainer: {
+    flexDirection: "row",
+    borderBottomWidth: 1,
+    borderBottomColor: "#efefef",
+    marginBottom: 16,
+  },
+  tab: {
+    flex: 1,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    paddingVertical: 12,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+  },
+  activeTab: {
+    borderBottomColor: "#262626",
+  },
+  tabIcon: {
     fontSize: 18,
-    fontWeight: 'bold',
-    marginBottom: 10,
-    textAlign: 'center',
+    color: "#8e8e8e",
+    marginRight: 8,
   },
-});
+  activeTabIcon: {
+    color: "#262626",
+  },
+  tabText: {
+    fontSize: 14,
+    color: "#8e8e8e",
+  },
+  activeTabText: {
+    color: "#262626",
+    fontWeight: "600",
+  },
+  postsContainer: {
+    flex: 1,
+  },
+  postsGrid: {
+    gap: 2,
+  },
+  postItem: {
+    position: "relative",
+    margin: 1,
+  },
+  postImage: {
+    width: "100%",
+    height: "100%",
+    borderRadius: 4,
+  },
+  postOverlay: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    backgroundColor: "rgba(0, 0, 0, 0.7)",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  likesText: {
+    color: "white",
+    fontSize: 12,
+    fontWeight: "bold",
+  },
+  emptyState: {
+    alignItems: "center",
+    paddingVertical: 60,
+  },
+  emptyIcon: {
+    fontSize: 64,
+    marginBottom: 16,
+  },
+  emptyTitle: {
+    fontSize: 22,
+    fontWeight: "bold",
+    color: "#262626",
+    marginBottom: 8,
+  },
+  desktopEmptyTitle: {
+    fontSize: 26,
+  },
+  emptySubtitle: {
+    fontSize: 16,
+    color: "#8e8e8e",
+    marginBottom: 24,
+  },
+  desktopEmptySubtitle: {
+    fontSize: 18,
+  },
+  emptyButton: {
+    backgroundColor: "#3498db",
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  emptyButtonText: {
+    color: "white",
+    fontSize: 16,
+    fontWeight: "600",
+  },
+  // Profile Image Modal Styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.9)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  profileImageModalContainer: {
+    alignItems: "center",
+    padding: 20,
+  },
+  modalProfileImage: {
+    width: 300,
+    height: 300,
+    borderRadius: 150,
+    borderWidth: 3,
+    borderColor: "#3498db",
+  },
+  modalDefaultProfileImage: {
+    width: 300,
+    height: 300,
+    borderRadius: 150,
+    backgroundColor: "#3498db",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  modalDefaultProfileText: {
+    fontSize: 120,
+    color: "#ffffff",
+    fontWeight: "bold",
+  },
+  modalUsername: {
+    color: "white",
+    fontSize: 24,
+    fontWeight: "bold",
+    marginTop: 20,
+  },
+})
 
-export default ProfileScreen;
+export default EnhancedProfileScreen

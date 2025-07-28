@@ -1,4 +1,7 @@
-import React, { useState } from 'react';
+"use client"
+
+import type React from "react"
+import { useState, useRef, useEffect } from "react"
 import {
   View,
   Text,
@@ -7,310 +10,612 @@ import {
   TouchableOpacity,
   Image,
   Alert,
-} from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
-import axios from 'axios';
-import { API_BASE_URL } from '../config/env';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+  Dimensions,
+  StatusBar,
+  ScrollView,
+  Platform,
+  SafeAreaView,
+  ActivityIndicator,
+  Animated,
+} from "react-native"
+import { LinearGradient } from "expo-linear-gradient"
+import * as ImagePicker from "expo-image-picker"
+import axios from "axios"
+import { API_BASE_URL } from "../config/env"
+import AsyncStorage from "@react-native-async-storage/async-storage"
 
-type MediaAsset = {
-  uri: string;
-  type: string;
-  width?: number;
-  height?: number;
-};
+const { width, height } = Dimensions.get("window")
+const isTablet = width > 768
+const isDesktop = width > 1024
 
 interface PostUploadScreenProps {
-  navigation: any;
-  route: any;
+  navigation: any
+  route: any
 }
 
 const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }) => {
-  const [description, setDescription] = useState('');
-  const [media, setMedia] = useState<MediaAsset | null>(null);
-  const [isUploading, setIsUploading] = useState(false);
-  const [contentType, setContentType] = useState<'post' | 'reel'>('post');
+  const [description, setDescription] = useState("")
+  const [media, setMedia] = useState<any>(null)
+  const [isUploading, setIsUploading] = useState(false)
+  const [contentType, setContentType] = useState<"post" | "reel">("post")
+  
+  // Animation values for mobile
+  const fadeAnim = useRef(new Animated.Value(0)).current
+  const slideAnim = useRef(new Animated.Value(30)).current
 
-  // Function to pick an image
+  useEffect(() => {
+    requestPermissions()
+    
+    // Start animations on mobile
+    if (!isDesktop) {
+      Animated.parallel([
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 400,
+          useNativeDriver: true,
+        }),
+        Animated.timing(slideAnim, {
+          toValue: 0,
+          duration: 400,
+          useNativeDriver: true,
+        }),
+      ]).start()
+    }
+  }, [])
+
+  const requestPermissions = async () => {
+    if (Platform.OS !== 'web') {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync()
+      if (status !== 'granted') {
+        Alert.alert('Permission needed', 'Please grant camera roll permissions to upload photos.')
+      }
+    }
+  }
+
   const pickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ["images"],
       allowsEditing: true,
+      aspect: [1, 1],
       quality: 0.8,
-    });
+    })
     if (!result.canceled && result.assets.length > 0) {
-      const asset = result.assets[0];
-      setMedia({
-        uri: asset.uri,
-        type: asset.type || 'image',
-        width: asset.width,
-        height: asset.height,
-      });
+      setMedia(result.assets[0])
     }
-  };
+  }
 
-  // Function to pick a video
-  const pickVideo = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+  const takePhoto = async () => {
+    if (Platform.OS !== 'web') {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync()
+      if (status !== 'granted') {
+        Alert.alert('Permission needed', 'Please grant camera permissions to take photos.')
+        return
+      }
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ["images"],
       allowsEditing: true,
+      aspect: [1, 1],
       quality: 0.8,
-    });
+    })
     if (!result.canceled && result.assets.length > 0) {
-      const asset = result.assets[0];
-      setMedia({
-        uri: asset.uri,
-        type: asset.type || 'video',
-        width: asset.width,
-        height: asset.height,
-      });
+      setMedia(result.assets[0])
     }
-  };
+  }
 
-  // Function to handle post upload
+  const showMediaOptions = () => {
+    if (Platform.OS === 'web') {
+      pickImage() // Web only supports gallery
+    } else {
+      Alert.alert(
+        "Select Media",
+        "Choose how you'd like to add media",
+        [
+          { text: "Camera", onPress: takePhoto },
+          { text: "Gallery", onPress: pickImage },
+          { text: "Cancel", style: "cancel" }
+        ]
+      )
+    }
+  }
+
   const handleUploadPost = async () => {
     if (!media) {
-      Alert.alert('Error', 'Please select an image or video.');
-      return;
+      Alert.alert("Error", "Please select an image.")
+      return
     }
 
     if (!description.trim()) {
-      Alert.alert('Error', 'Please enter a description.');
-      return;
+      Alert.alert("Error", "Please enter a caption.")
+      return
     }
 
     try {
-      setIsUploading(true);
-      
-      // Get auth token
-      const token = await AsyncStorage.getItem('authToken');
+      setIsUploading(true)
+
+      const token = await AsyncStorage.getItem("authToken")
+      const userRole = await AsyncStorage.getItem("userRole")
+      const username = await AsyncStorage.getItem("username")
+
       if (!token) {
-        Alert.alert('Error', 'Please login first.');
-        return;
+        Alert.alert("Error", "Please login first.")
+        return
       }
 
-      const formData = new FormData();
-      formData.append('description', description);
+      const formData = new FormData()
+      formData.append("description", description)
+      formData.append("caption", description)
 
-      // Handle file upload differently for web vs mobile
-      if (media.uri.startsWith('data:')) {
-        // Web environment - convert data URI to blob
-        const response = await fetch(media.uri);
-        const blob = await response.blob();
-        
-        // Create a File object instead of just a blob to preserve filename
-        const fileExtension = media.type === 'image' ? 'jpg' : 'mp4';
-        const fileName = `media_${Date.now()}.${fileExtension}`;
-        
-        // Create a File object for better compatibility
-        const file = new File([blob], fileName, { 
-          type: media.type === 'image' ? 'image/jpeg' : 'video/mp4' 
-        });
-        
-        formData.append('media', file);
-        console.log('📎 Appended file object:', { name: file.name, type: file.type, size: file.size });
-      } else {
-        // Mobile environment - use the standard format
-        formData.append('media', {
-          uri: media.uri,
-          name: media.uri.split('/').pop() || 'media',
-          type: media.type === 'image' ? 'image/jpeg' : 'video/mp4',
-        } as any);
-        console.log('📎 Appended mobile file object');
+      if (username) {
+        formData.append("username", username)
+      }
+      if (userRole) {
+        formData.append("userRole", userRole)
       }
 
-      console.log('--- Upload Debug ---');
-      console.log('Description:', description);
-      console.log('Media type:', media.type);
-      console.log('Media URI type:', media.uri.startsWith('data:') ? 'data URI' : 'file URI');
+      if (media.uri) {
+        const fileName = `post_${Date.now()}.jpg`
+        const mimeType = "image/jpeg"
 
-      const response = await axios.post(`${API_BASE_URL}/turf/upload-post`, formData, {
-        headers: { 
-          'Content-Type': 'multipart/form-data',
-          'Authorization': `Bearer ${token}`,
+        if (Platform.OS === 'web') {
+          const response = await fetch(media.uri)
+          const blob = await response.blob()
+          const file = new File([blob], fileName, { type: mimeType })
+          formData.append("image", file)
+        } else {
+          formData.append("image", {
+            uri: media.uri,
+            name: fileName,
+            type: mimeType,
+          } as any)
+        }
+      }
+
+      const response = await axios.post(`${API_BASE_URL}/user/post/upload`, formData, {
+        headers: {
+          "Content-Type": "multipart/form-data",
+          Authorization: `Bearer ${token}`,
         },
-        timeout: 30000, // 30 second timeout for large files
-      });
+        timeout: 30000,
+      })
 
-      Alert.alert('Success', 'Post uploaded successfully!');
-      navigation.goBack(); // Go back to profile screen
+      Alert.alert("Success", "Post uploaded successfully!")
+      navigation.goBack()
     } catch (err: any) {
-      console.error('Upload error:', err.response?.data || err.message);
-      Alert.alert('Error', err.response?.data?.error || 'Failed to upload post.');
+      console.error("Upload error:", err.response?.data || err.message)
+      const errorMessage = err.response?.data?.error || err.response?.data?.message || "Failed to upload post."
+      Alert.alert("Upload Error", errorMessage)
     } finally {
-      setIsUploading(false);
+      setIsUploading(false)
     }
-  };
+  }
+
+  // Render method
+  const renderContent = () => {
+    if (isDesktop) {
+      return (
+        <View style={styles.desktopContainer}>
+          <View style={styles.desktopContent}>
+            <View style={styles.desktopMediaSection}>
+              {media ? (
+                <Image source={{ uri: media.uri }} style={styles.desktopMediaPreview} />
+              ) : (
+                <TouchableOpacity style={styles.desktopMediaPlaceholder} onPress={showMediaOptions}>
+                  <Text style={styles.desktopMediaIcon}>📷</Text>
+                  <Text style={styles.desktopMediaText}>Add Photo</Text>
+                </TouchableOpacity>
+              )}
+              {media && (
+                <TouchableOpacity style={styles.desktopChangeButton} onPress={showMediaOptions}>
+                  <Text style={styles.desktopChangeText}>Change</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            
+            <View style={styles.desktopFormSection}>
+              <TextInput
+                style={styles.desktopCaptionInput}
+                placeholder="Write a caption..."
+                placeholderTextColor="#8e8e93"
+                value={description}
+                onChangeText={setDescription}
+                multiline
+                maxLength={2200}
+              />
+              <Text style={styles.desktopCharacterCount}>{description.length}/2,200</Text>
+              
+              <View style={styles.desktopOptions}>
+                <TouchableOpacity style={styles.desktopOptionItem}>
+                  <Text style={styles.desktopOptionIcon}>�</Text>
+                  <Text style={styles.desktopOptionText}>Add location</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.desktopOptionItem}>
+                  <Text style={styles.desktopOptionIcon}>👥</Text>
+                  <Text style={styles.desktopOptionText}>Tag people</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </View>
+      )
+    }
+
+    return (
+      <Animated.View
+        style={[
+          styles.mobileContent,
+          {
+            opacity: fadeAnim,
+            transform: [{ translateY: slideAnim }],
+          },
+        ]}
+      >
+        <ScrollView showsVerticalScrollIndicator={false} style={styles.scrollView}>
+          {/* Media Section */}
+          {media ? (
+            <View style={styles.mediaPreview}>
+              <Image source={{ uri: media.uri }} style={styles.previewImage} />
+              <TouchableOpacity style={styles.changeMediaButton} onPress={showMediaOptions}>
+                <Text style={styles.changeMediaText}>Change</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <TouchableOpacity style={styles.mediaSelector} onPress={showMediaOptions}>
+              <Text style={styles.mediaSelectorIcon}>📷</Text>
+              <Text style={styles.mediaSelectorText}>Tap to add photo</Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Caption Input */}
+          <View style={styles.captionContainer}>
+            <TextInput
+              style={styles.captionInput}
+              placeholder="Write a caption..."
+              placeholderTextColor="#8e8e93"
+              value={description}
+              onChangeText={setDescription}
+              multiline
+              maxLength={2200}
+            />
+            <Text style={styles.characterCount}>{description.length}/2,200</Text>
+          </View>
+
+          {/* Options */}
+          <View style={styles.optionsContainer}>
+            <TouchableOpacity style={styles.optionItem}>
+              <Text style={styles.optionIcon}>📍</Text>
+              <Text style={styles.optionText}>Add location</Text>
+              <Text style={styles.optionArrow}>›</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.optionItem}>
+              <Text style={styles.optionIcon}>👥</Text>
+              <Text style={styles.optionText}>Tag people</Text>
+              <Text style={styles.optionArrow}>›</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </Animated.View>
+    )
+  }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Upload Content</Text>
-      
-      {/* Content Type Selector */}
-      <View style={styles.typeSelector}>
-        <TouchableOpacity
-          style={[styles.typeButton, contentType === 'post' && styles.activeType]}
-          onPress={() => setContentType('post')}
-        >
-          <Text style={[styles.typeText, contentType === 'post' && styles.activeTypeText]}>
-            📷 Post
-          </Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity
-          style={[styles.typeButton, contentType === 'reel' && styles.activeType]}
-          onPress={() => setContentType('reel')}
-        >
-          <Text style={[styles.typeText, contentType === 'reel' && styles.activeTypeText]}>
-            🎥 Reel
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <TextInput
-        style={styles.input}
-        placeholder={`Enter ${contentType} description`}
-        value={description}
-        onChangeText={setDescription}
-        multiline
+    <SafeAreaView style={styles.container}>
+      <StatusBar 
+        barStyle={isDesktop ? "dark-content" : "light-content"} 
+        backgroundColor={isDesktop ? "#ffffff" : "#000000"} 
       />
-
-      <View style={styles.mediaButtons}>
-        {contentType === 'post' ? (
-          <TouchableOpacity style={styles.button} onPress={pickImage}>
-            <Text style={styles.buttonText}>📷 Pick Image</Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity style={styles.button} onPress={pickVideo}>
-            <Text style={styles.buttonText}>🎥 Pick Video</Text>
+      
+      {/* Header */}
+      <View style={[styles.header, isDesktop && styles.desktopHeader]}>
+        {!isDesktop && (
+          <TouchableOpacity onPress={() => navigation.goBack()}>
+            <Text style={styles.backButton}>✕</Text>
           </TouchableOpacity>
         )}
+        <Text style={[styles.title, isDesktop && styles.desktopTitle]}>
+          {isDesktop ? "Create new post" : "New post"}
+        </Text>
+        <TouchableOpacity
+          onPress={handleUploadPost}
+          disabled={isUploading || !media || !description.trim()}
+          style={[
+            styles.shareButton, 
+            isDesktop && styles.desktopShareButton,
+            (!media || isUploading || !description.trim()) && styles.shareButtonDisabled
+          ]}
+        >
+          {isUploading ? (
+            <ActivityIndicator size="small" color="#ffffff" />
+          ) : (
+            <Text style={[
+              styles.shareButtonText, 
+              isDesktop && styles.desktopShareButtonText,
+              (!media || !description.trim()) && styles.shareButtonTextDisabled
+            ]}>
+              Share
+            </Text>
+          )}
+        </TouchableOpacity>
       </View>
 
-      {media && (
-        <View style={styles.mediaPreview}>
-          <Image
-            source={{ uri: media.uri }}
-            style={styles.previewImage}
-          />
-          <Text style={styles.mediaInfo}>
-            {media.type === 'image' ? '📷 Image' : '🎥 Video'} selected
-          </Text>
-        </View>
-      )}
-
-      <TouchableOpacity
-        style={[styles.uploadButton, isUploading && styles.uploadingButton]}
-        onPress={handleUploadPost}
-        disabled={isUploading || !media}
-      >
-        <Text style={styles.uploadButtonText}>
-          {isUploading ? 'Uploading...' : `Upload ${contentType === 'post' ? 'Post' : 'Reel'}`}
-        </Text>
-      </TouchableOpacity>
-    </View>
-  );
-};
-
-export default PostUploadScreen;
+      {renderContent()}
+    </SafeAreaView>
+  )
+}
 
 const styles = StyleSheet.create({
-  container: { 
-    flex: 1, 
-    padding: 20, 
-    backgroundColor: '#fff'
+  container: {
+    flex: 1,
+    backgroundColor: isDesktop ? "#ffffff" : "#000000",
+  },
+  
+  // Header Styles
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: isDesktop ? 1 : 0,
+    borderBottomColor: "#efefef",
+    backgroundColor: isDesktop ? "#ffffff" : "#000000",
+  },
+  desktopHeader: {
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+  },
+  backButton: {
+    fontSize: 24,
+    color: "#ffffff",
+    fontWeight: "300",
   },
   title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    textAlign: 'center',
-    marginBottom: 20,
-    color: '#333',
+    fontSize: 18,
+    fontWeight: "600",
+    color: isDesktop ? "#262626" : "#ffffff",
   },
-  typeSelector: {
-    flexDirection: 'row',
-    marginBottom: 20,
-    borderRadius: 8,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: '#ddd',
+  desktopTitle: {
+    fontSize: 20,
+    color: "#262626",
   },
-  typeButton: {
-    flex: 1,
-    paddingVertical: 12,
+  shareButton: {
+    backgroundColor: "#0095f6",
     paddingHorizontal: 16,
-    backgroundColor: '#f8f9fa',
-    alignItems: 'center',
+    paddingVertical: 8,
+    borderRadius: 6,
+    minWidth: 60,
+    alignItems: "center",
   },
-  activeType: {
-    backgroundColor: '#007AFF',
-  },
-  typeText: {
-    fontSize: 16,
-    color: '#666',
-    fontWeight: '500',
-  },
-  activeTypeText: {
-    color: 'white',
-    fontWeight: 'bold',
-  },
-  input: { 
-    borderWidth: 1, 
-    borderColor: '#ddd',
-    padding: 15, 
-    marginBottom: 20,
+  desktopShareButton: {
+    backgroundColor: "#0095f6",
+    paddingHorizontal: 20,
+    paddingVertical: 10,
     borderRadius: 8,
-    backgroundColor: '#f8f9fa',
-    minHeight: 80,
-    textAlignVertical: 'top',
   },
-  mediaButtons: {
-    marginBottom: 20,
+  shareButtonDisabled: {
+    backgroundColor: "rgba(0, 149, 246, 0.3)",
   },
-  button: { 
-    backgroundColor: '#007AFF', 
-    padding: 15, 
-    borderRadius: 8, 
-    marginBottom: 10,
-    alignItems: 'center',
+  shareButtonText: {
+    color: "#ffffff",
+    fontWeight: "600",
+    fontSize: 14,
   },
-  buttonText: {
-    color: 'white',
+  desktopShareButtonText: {
     fontSize: 16,
-    fontWeight: '600',
   },
+  shareButtonTextDisabled: {
+    opacity: 0.6,
+  },
+
+  // Mobile Content
+  mobileContent: {
+    flex: 1,
+  },
+  scrollView: {
+    flex: 1,
+  },
+
+  // Desktop Layout
+  desktopContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#fafafa",
+  },
+  desktopContent: {
+    flexDirection: "row",
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    overflow: "hidden",
+    maxWidth: 900,
+    width: "90%",
+    minHeight: 500,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    elevation: 5,
+  },
+  desktopMediaSection: {
+    flex: 1,
+    backgroundColor: "#000000",
+    position: "relative",
+  },
+  desktopMediaPreview: {
+    width: "100%",
+    height: "100%",
+    resizeMode: "cover",
+  },
+  desktopMediaPlaceholder: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#f8f9fa",
+  },
+  desktopMediaIcon: {
+    fontSize: 48,
+    marginBottom: 16,
+    opacity: 0.6,
+  },
+  desktopMediaText: {
+    fontSize: 16,
+    color: "#8e8e93",
+    fontWeight: "500",
+  },
+  desktopChangeButton: {
+    position: "absolute",
+    top: 16,
+    right: 16,
+    backgroundColor: "rgba(0, 0, 0, 0.8)",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+  },
+  desktopChangeText: {
+    color: "#ffffff",
+    fontSize: 14,
+    fontWeight: "500",
+  },
+  desktopFormSection: {
+    width: 340,
+    padding: 24,
+  },
+  desktopCaptionInput: {
+    fontSize: 16,
+    color: "#262626",
+    lineHeight: 24,
+    minHeight: 120,
+    textAlignVertical: "top",
+    borderWidth: 0,
+    outlineWidth: 0,
+  },
+  desktopCharacterCount: {
+    textAlign: "right",
+    color: "#8e8e93",
+    fontSize: 12,
+    marginTop: 8,
+  },
+  desktopOptions: {
+    marginTop: 32,
+  },
+  desktopOptionItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#efefef",
+  },
+  desktopOptionIcon: {
+    fontSize: 16,
+    marginRight: 12,
+  },
+  desktopOptionText: {
+    fontSize: 16,
+    color: "#262626",
+  },
+
+  // Media Styles
   mediaPreview: {
-    alignItems: 'center',
-    marginBottom: 20,
-    padding: 10,
-    borderRadius: 8,
-    backgroundColor: '#f8f9fa',
+    margin: 16,
+    borderRadius: 12,
+    overflow: "hidden",
+    backgroundColor: "#1c1c1e",
+    position: "relative",
   },
   previewImage: {
-    width: 200,
-    height: 200,
-    borderRadius: 8,
-    marginBottom: 10,
+    width: "100%",
+    height: isTablet ? 400 : 300,
+    backgroundColor: "#000000",
   },
-  mediaInfo: {
-    fontSize: 14,
-    color: '#666',
-    fontWeight: '500',
+  changeMediaButton: {
+    position: "absolute",
+    top: 12,
+    right: 12,
+    backgroundColor: "rgba(0, 0, 0, 0.8)",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
   },
-  uploadButton: {
-    backgroundColor: '#28a745',
-    padding: 15,
-    borderRadius: 8,
-    alignItems: 'center',
-    marginTop: 20,
+  changeMediaText: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "500",
   },
-  uploadingButton: {
-    backgroundColor: '#6c757d',
+  mediaSelector: {
+    margin: 16,
+    height: isTablet ? 400 : 300,
+    backgroundColor: "#1c1c1e",
+    borderRadius: 12,
+    justifyContent: "center",
+    alignItems: "center",
+    borderWidth: 2,
+    borderColor: "#2c2c2e",
+    borderStyle: "dashed",
   },
-  uploadButtonText: {
-    color: 'white',
-    fontSize: 18,
-    fontWeight: 'bold',
+  mediaSelectorIcon: {
+    fontSize: 48,
+    marginBottom: 12,
+    opacity: 0.6,
   },
-});
+  mediaSelectorText: {
+    fontSize: 16,
+    color: "#8e8e93",
+    fontWeight: "500",
+  },
 
+  // Caption Styles
+  captionContainer: {
+    margin: 16,
+    marginTop: 0,
+  },
+  captionInput: {
+    backgroundColor: "#1c1c1e",
+    borderRadius: 12,
+    padding: 16,
+    color: "#ffffff",
+    fontSize: 16,
+    minHeight: 100,
+    textAlignVertical: "top",
+    borderWidth: 1,
+    borderColor: "#2c2c2e",
+  },
+  characterCount: {
+    textAlign: "right",
+    color: "#8e8e93",
+    fontSize: 12,
+    marginTop: 8,
+  },
+
+  // Options Styles
+  optionsContainer: {
+    margin: 16,
+    marginTop: 8,
+  },
+  optionItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+    backgroundColor: "#1c1c1e",
+    borderRadius: 12,
+    marginBottom: 8,
+  },
+  optionIcon: {
+    fontSize: 18,
+    marginRight: 12,
+  },
+  optionText: {
+    flex: 1,
+    fontSize: 16,
+    color: "#ffffff",
+    fontWeight: "500",
+  },
+  optionArrow: {
+    fontSize: 18,
+    color: "#8e8e93",
+    fontWeight: "300",
+  },
+})
+
+export default PostUploadScreen

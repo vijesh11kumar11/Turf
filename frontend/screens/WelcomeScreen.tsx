@@ -1,191 +1,363 @@
-// import React from 'react';
-// import { View, Text, StyleSheet, Button } from 'react-native';
-// import { useNavigation } from '@react-navigation/native';
-// import { logout } from '../utils/auth';
-// import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-// import { RootStackParamList } from '../types/navigation'; // 👈 make sure this path is correct
+"use client"
 
-// type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Welcome'>;
+import React, { useEffect, useState } from "react"
+import { View, Text, StyleSheet, TouchableOpacity, Image, Dimensions, StatusBar, ScrollView } from "react-native"
+import AsyncStorage from "@react-native-async-storage/async-storage"
+import { useNavigation, useFocusEffect } from "@react-navigation/native"
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack"
+import type { RootStackParamList } from "../types/navigation"
+import { logout } from "../utils/auth"
+import axios from "axios"
+import { API_BASE_URL } from "../config/env"
 
-// const WelcomeScreen = () => {
-//   const navigation = useNavigation<NavigationProp>();
+const { width, height } = Dimensions.get("window")
+const isTablet = width > 768
+const isDesktop = width > 1024
 
-//   const handleLogout = async () => {
-//     await logout();
-//     navigation.reset({
-//       index: 0,
-//       routes: [{ name: 'RoleSelect' }],
-//     });
-//   };
+type NavigationProp = NativeStackNavigationProp<RootStackParamList, "Welcome">
 
-//   return (
-//     <View style={styles.container}>
-//       <Text style={styles.title}>🎉 Welcome!</Text>
-//       <Text style={styles.subtitle}>You're now logged in.</Text>
-//       <Button title="Logout" onPress={handleLogout} />
-//     </View>
-//   );
-// };
-
-// export default WelcomeScreen;
-
-// const styles = StyleSheet.create({
-//   container: {
-//     flex: 1,
-//     justifyContent: 'center',
-//     alignItems: 'center',
-//   },
-//   title: {
-//     fontSize: 24,
-//     fontWeight: 'bold',
-//   },
-//   subtitle: {
-//     marginTop: 8,
-//     fontSize: 16,
-//   },
-// });
-
-
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Button, TouchableOpacity, Image } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../types/navigation';
-import { logout } from '../utils/auth'; // Ensure this import is correct
-import axios from 'axios';
-import { API_BASE_URL } from '../config/env';
-
-
-type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Welcome'>;
-
-const WelcomeScreen = () => {
-  const navigation = useNavigation<NavigationProp>();
-  const [profileData, setProfileData] = useState<any>(null);
+const SafeWelcomeScreen = () => {
+  const navigation = useNavigation<NavigationProp>()
+  const [profileData, setProfileData] = useState<any>(null)
 
   const fetchProfileData = async () => {
-    const username = await AsyncStorage.getItem('username');
-    const profilePhoto = await AsyncStorage.getItem('profilePhoto');
-    const bio = await AsyncStorage.getItem('bio');
-    
-    console.log('WelcomeScreen - Loading stored data:');
-    console.log('Username:', username);
-    console.log('Profile Photo:', profilePhoto);
-    console.log('Bio:', bio);
-    
-    // If profile data is missing (bio and profilePhoto are both null), fetch from server
-    if ((!bio || bio === 'null') && (!profilePhoto || profilePhoto === 'null')) {
-      console.log('WelcomeScreen - Profile data missing, fetching from server...');
+    const username = await AsyncStorage.getItem("username")
+    const profilePhoto = await AsyncStorage.getItem("profilePhoto")
+    const bio = await AsyncStorage.getItem("bio")
+
+    console.log("WelcomeScreen - Loading stored data:")
+    console.log("Username:", username)
+    console.log("Profile Photo:", profilePhoto)
+    console.log("Bio:", bio)
+
+    if ((!bio || bio === "null") && (!profilePhoto || profilePhoto === "null")) {
+      console.log("WelcomeScreen - Profile data missing, fetching from server...")
       try {
-        const token = await AsyncStorage.getItem('authToken');
+        const token = await AsyncStorage.getItem("authToken")
         if (token) {
           const response = await axios.get(`${API_BASE_URL}/user/profile`, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
-          
+            headers: { Authorization: `Bearer ${token}` },
+          })
+
           if (response.data.success) {
-            const serverBio = response.data.user.bio || '';
-            const serverProfilePhoto = response.data.user.profilePhoto || '';
-            
-            // Save fetched data to AsyncStorage
-            await AsyncStorage.setItem('bio', serverBio);
+            const serverBio = response.data.user.bio || ""
+            const serverProfilePhoto = response.data.user.profilePhoto || ""
+
+            await AsyncStorage.setItem("bio", serverBio)
             if (serverProfilePhoto) {
-              const fullPhotoUrl = serverProfilePhoto.startsWith('http') 
-                ? serverProfilePhoto 
-                : `${API_BASE_URL}${serverProfilePhoto}`;
-              await AsyncStorage.setItem('profilePhoto', fullPhotoUrl);
+              const fullPhotoUrl = serverProfilePhoto.startsWith("http")
+                ? serverProfilePhoto
+                : `${API_BASE_URL}${serverProfilePhoto}`
+              await AsyncStorage.setItem("profilePhoto", fullPhotoUrl)
             }
-            
-            console.log('WelcomeScreen - Fetched profile data from server:', {
-              bio: serverBio || 'empty',
-              profilePhoto: serverProfilePhoto || 'empty'
-            });
-            
-            // Update local state with fetched data
-            setProfileData({ 
-              username: username || '', 
-              profilePhoto: serverProfilePhoto ? (serverProfilePhoto.startsWith('http') ? serverProfilePhoto : `${API_BASE_URL}${serverProfilePhoto}`) : '', 
-              bio: serverBio || '' 
-            });
-            return;
+
+            setProfileData({
+              username: username || "",
+              profilePhoto: serverProfilePhoto
+                ? serverProfilePhoto.startsWith("http")
+                  ? serverProfilePhoto
+                  : `${API_BASE_URL}${serverProfilePhoto}`
+                : "",
+              bio: serverBio || "",
+            })
+            return
           }
         }
       } catch (error: any) {
-        console.log('WelcomeScreen - Could not fetch profile data from server:', error.response?.data?.error || error.message);
+        console.log(
+          "WelcomeScreen - Could not fetch profile data from server:",
+          error.response?.data?.error || error.message,
+        )
       }
     }
-    
-    setProfileData({ 
-      username: username || '', 
-      profilePhoto: profilePhoto || '', 
-      bio: bio || '' 
-    });
-  };
+
+    setProfileData({
+      username: username || "",
+      profilePhoto: profilePhoto || "",
+      bio: bio || "",
+    })
+  }
 
   useEffect(() => {
-    fetchProfileData();
-  }, []);
+    fetchProfileData()
+  }, [])
 
-  // Refresh profile data when screen comes into focus (after returning from Profile screen)
   useFocusEffect(
     React.useCallback(() => {
-      fetchProfileData();
-    }, [])
-  );
+      fetchProfileData()
+    }, []),
+  )
 
   const handleProfileClick = () => {
-    navigation.navigate('Profile');
-  };
+    navigation.navigate("Profile")
+  }
 
   const handleLogout = async () => {
-    await logout();
-    navigation.reset({
-      index: 0,
-      routes: [{ name: 'RoleSelect' }],
-    });
-  };
+    try {
+      console.log('WelcomeScreen - Logging out user...');
+      await logout();
+      
+      // Force navigation to reset completely to the login flow
+      navigation.reset({
+        index: 0,
+        routes: [{ name: "RoleSelect" }],
+      });
+      
+      console.log('WelcomeScreen - Navigation reset to RoleSelect');
+    } catch (error) {
+      console.error('WelcomeScreen - Error during logout:', error);
+    }
+  }
+
+  const containerStyle = isDesktop
+    ? styles.desktopContainer
+    : isTablet
+      ? styles.tabletContainer
+      : styles.mobileContainer
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>🎉 Welcome!</Text>
-      <Text style={styles.subtitle}>You're now logged in.</Text>
+    <ScrollView contentContainerStyle={[styles.scrollContainer, containerStyle]}>
+      <StatusBar barStyle="dark-content" backgroundColor="#f8f9fa" />
 
-      <TouchableOpacity onPress={handleProfileClick} style={styles.profileContainer}>
-        {profileData && profileData.profilePhoto ? (
-          <Image source={{ uri: profileData.profilePhoto }} style={styles.profileImage} />
-        ) : (
-          <Text style={styles.profileInitial}>{profileData?.username?.[0] || 'U'}</Text>
-        )}
+      {/* Header */}
+      <View style={styles.header}>
+        <Text style={[styles.title, isDesktop && styles.desktopTitle]}>🎉 Welcome to TurfBook!</Text>
+        <Text style={[styles.subtitle, isDesktop && styles.desktopSubtitle]}>Your sports social network is ready</Text>
+      </View>
+
+      {/* Profile Section */}
+      <View style={[styles.profileSection, isDesktop && styles.desktopProfileSection]}>
+        <TouchableOpacity onPress={handleProfileClick} style={styles.profileContainer}>
+          {profileData && profileData.profilePhoto ? (
+            <Image source={{ uri: profileData.profilePhoto }} style={styles.profileImage} />
+          ) : (
+            <View style={styles.defaultProfile}>
+              <Text style={styles.profileInitial}>{profileData?.username?.[0]?.toUpperCase() || "U"}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+
+        <View style={styles.profileInfo}>
+          <Text style={[styles.username, isDesktop && styles.desktopUsername]}>{profileData?.username || "User"}</Text>
+          <Text style={[styles.bio, isDesktop && styles.desktopBio]}>
+            {profileData?.bio || "Welcome to your sports journey!"}
+          </Text>
+        </View>
+      </View>
+
+      {/* Quick Actions */}
+      <View style={[styles.actionsGrid, isDesktop && styles.desktopActionsGrid]}>
+        <TouchableOpacity
+          style={[styles.actionCard, styles.primaryAction]}
+          onPress={() => navigation.navigate("Profile")}
+        >
+          <Text style={styles.actionIcon}>👤</Text>
+          <Text style={styles.actionTitle}>My Profile</Text>
+          <Text style={styles.actionSubtitle}>Edit profile & posts</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.actionCard, styles.secondaryAction]}
+          onPress={() => navigation.navigate("PostUpload")}
+        >
+          <Text style={styles.actionIcon}>📸</Text>
+          <Text style={styles.actionTitle}>Share Post</Text>
+          <Text style={styles.actionSubtitle}>Upload your moment</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={[styles.actionCard, styles.tertiaryAction]}>
+          <Text style={styles.actionIcon}>🏟️</Text>
+          <Text style={styles.actionTitle}>Book Turf</Text>
+          <Text style={styles.actionSubtitle}>Find nearby turfs</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={[styles.actionCard, styles.quaternaryAction]}>
+          <Text style={styles.actionIcon}>👥</Text>
+          <Text style={styles.actionTitle}>Community</Text>
+          <Text style={styles.actionSubtitle}>Connect with players</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Logout Button */}
+      <TouchableOpacity style={[styles.logoutButton, isDesktop && styles.desktopLogoutButton]} onPress={handleLogout}>
+        <Text style={styles.logoutText}>Logout</Text>
       </TouchableOpacity>
-
-      <Button title="Logout" onPress={handleLogout} />
-    </View>
-  );
-};
+    </ScrollView>
+  )
+}
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  title: { fontSize: 24, fontWeight: 'bold' },
-  subtitle: { marginTop: 8, fontSize: 16 },
+  scrollContainer: {
+    flexGrow: 1,
+    backgroundColor: "#f8f9fa",
+  },
+  mobileContainer: {
+    padding: 20,
+  },
+  tabletContainer: {
+    padding: 40,
+    alignItems: "center",
+  },
+  desktopContainer: {
+    padding: 60,
+    alignItems: "center",
+    maxWidth: 1200,
+    alignSelf: "center",
+  },
+  header: {
+    alignItems: "center",
+    marginBottom: 30,
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: "bold",
+    color: "#2c3e50",
+    textAlign: "center",
+    marginBottom: 8,
+  },
+  desktopTitle: {
+    fontSize: 36,
+  },
+  subtitle: {
+    fontSize: 16,
+    color: "#7f8c8d",
+    textAlign: "center",
+  },
+  desktopSubtitle: {
+    fontSize: 18,
+  },
+  profileSection: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    padding: 20,
+    borderRadius: 16,
+    marginBottom: 30,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  desktopProfileSection: {
+    width: "100%",
+    maxWidth: 600,
+  },
   profileContainer: {
-    marginTop: 20,
+    marginRight: 16,
+  },
+  profileImage: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: '#ccc',
-    justifyContent: 'center',
-    alignItems: 'center',
+    borderWidth: 3,
+    borderColor: "#3498db",
   },
-  profileImage: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+  defaultProfile: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: "#3498db",
+    justifyContent: "center",
+    alignItems: "center",
   },
   profileInitial: {
-    fontSize: 24,
-    color: '#fff',
-    fontWeight: 'bold',
+    fontSize: 32,
+    color: "#ffffff",
+    fontWeight: "bold",
   },
-});
+  profileInfo: {
+    flex: 1,
+  },
+  username: {
+    fontSize: 20,
+    fontWeight: "bold",
+    color: "#2c3e50",
+    marginBottom: 4,
+  },
+  desktopUsername: {
+    fontSize: 24,
+  },
+  bio: {
+    fontSize: 14,
+    color: "#7f8c8d",
+    lineHeight: 20,
+  },
+  desktopBio: {
+    fontSize: 16,
+  },
+  actionsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    marginBottom: 30,
+  },
+  desktopActionsGrid: {
+    width: "100%",
+    maxWidth: 800,
+    justifyContent: "center",
+    gap: 20,
+  },
+  actionCard: {
+    width: width > 768 ? "48%" : "48%",
+    backgroundColor: "#ffffff",
+    padding: 20,
+    borderRadius: 16,
+    alignItems: "center",
+    marginBottom: 16,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  primaryAction: {
+    borderLeftWidth: 4,
+    borderLeftColor: "#3498db",
+  },
+  secondaryAction: {
+    borderLeftWidth: 4,
+    borderLeftColor: "#e74c3c",
+  },
+  tertiaryAction: {
+    borderLeftWidth: 4,
+    borderLeftColor: "#2ecc71",
+  },
+  quaternaryAction: {
+    borderLeftWidth: 4,
+    borderLeftColor: "#f39c12",
+  },
+  actionIcon: {
+    fontSize: 32,
+    marginBottom: 8,
+  },
+  actionTitle: {
+    fontSize: 16,
+    fontWeight: "bold",
+    color: "#2c3e50",
+    marginBottom: 4,
+  },
+  actionSubtitle: {
+    fontSize: 12,
+    color: "#7f8c8d",
+    textAlign: "center",
+  },
+  logoutButton: {
+    backgroundColor: "#e74c3c",
+    paddingVertical: 12,
+    paddingHorizontal: 30,
+    borderRadius: 25,
+    alignSelf: "center",
+  },
+  desktopLogoutButton: {
+    paddingVertical: 16,
+    paddingHorizontal: 40,
+  },
+  logoutText: {
+    color: "#ffffff",
+    fontSize: 16,
+    fontWeight: "bold",
+  },
+})
 
-export default WelcomeScreen;
+export default SafeWelcomeScreen

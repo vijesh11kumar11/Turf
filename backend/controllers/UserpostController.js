@@ -31,11 +31,19 @@ exports.uploadPost = async (req, res) => {
 exports.getUserPosts = async (req, res) => {
   try {
     const userId = req.userId;
+    console.log('getUserPosts - userId from req:', userId);
+    
     const user = await User.findOne({ userId });
+    console.log('getUserPosts - found user:', user ? user._id : 'not found');
 
-    if (!user) return res.status(404).json({ error: 'User not found' });
+    if (!user) {
+      console.log('getUserPosts - User not found for userId:', userId);
+      return res.status(404).json({ error: 'User not found. Please log in again.' });
+    }
 
     const posts = await Post.find({ user: user._id }).sort({ createdAt: -1 });
+    console.log('getUserPosts - found posts count:', posts.length);
+    
     res.json({ success: true, posts });
   } catch (err) {
     console.error('Error fetching posts:', err);

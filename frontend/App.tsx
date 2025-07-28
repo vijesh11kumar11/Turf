@@ -40,9 +40,16 @@
 //     marginBottom: 10,
 //   }
 // });
-import React from 'react';
-import AuthGate from './AuthGate';
+"use client"
+import { StatusBar } from "expo-status-bar"
+import AppNavigator from "./navigation/index"
 
 export default function App() {
-  return <AuthGate />;
+  return (
+    <>
+      <StatusBar style="auto" />
+      <AppNavigator />
+    </>
+  )
 }
+

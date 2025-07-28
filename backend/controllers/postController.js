@@ -17,7 +17,13 @@ exports.uploadPost = async (req, res) => {
     console.log('-------------------------');
 
     const { description } = req.body;
-    const userPhone = req.user.phone; // Get phone from JWT
+    
+    // The JWT should contain userId and role
+    const userId = req.user.userId;
+    const userRole = req.user.role;
+    
+    console.log('PostController - userId from JWT:', userId);
+    console.log('PostController - userRole from JWT:', userRole);
 
     // Validate required fields
     if (!description || !description.trim()) {
@@ -36,10 +42,22 @@ exports.uploadPost = async (req, res) => {
       size: req.file.size
     });
 
-    // Find the owner by phone
-    const owner = await Owner.findOne({ phone: userPhone }).populate('turf');
+    // For turf posts, we need to find the owner by userId
+    // But since Owner model doesn't have userId, we need to find by phone
+    // Let's get the user first, then find owner by phone
+    const user = await require('../models/User').findOne({ userId: userId });
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    
+    console.log('PostController - found user:', user.phone);
+
+    // Find the owner by the user's phone number
+    const owner = await Owner.findOne({ phone: user.phone }).populate('turf');
+    console.log('PostController - found owner:', owner ? owner._id : 'not found');
+    
     if (!owner) {
-      return res.status(404).json({ error: 'Owner not found' });
+      return res.status(404).json({ error: 'Owner not found. Only turf owners can upload posts here.' });
     }
 
     // Ensure owner has a turf

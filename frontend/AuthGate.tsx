@@ -27,34 +27,38 @@ const AuthGate = () => {
         const token = await AsyncStorage.getItem('authToken');
         const phone = await AsyncStorage.getItem('userPhone');
         const role = await AsyncStorage.getItem('userRole');
-        const currentScreen = await AsyncStorage.getItem('currentScreen'); // ✅ Simple approach
+        const username = await AsyncStorage.getItem('username');
+        const currentScreen = await AsyncStorage.getItem('currentScreen');
 
         console.log('AuthGate - Checking login status...');
         console.log('AuthGate - Token:', token ? 'exists' : 'null');
         console.log('AuthGate - Phone:', phone);
         console.log('AuthGate - Role:', role);
+        console.log('AuthGate - Username:', username);
         console.log('AuthGate - Current Screen:', currentScreen);
 
-        if (token && phone && role) {
+        // Check if user is fully authenticated (all required fields present)
+        if (token && phone && role && username) {
+          console.log('AuthGate - User is authenticated');
           // If user is authenticated, restore to the last screen they were on
-          if (currentScreen) {
+          if (currentScreen && ['Welcome', 'Profile', 'PostUpload', 'TurfProfileView'].includes(currentScreen)) {
             console.log('AuthGate - Restoring to screen:', currentScreen);
             setInitialRoute(currentScreen);
           } else {
-            // Route based on user role if no saved screen
+            // Route based on user role if no saved screen or invalid screen
             if (role === 'owner') {
               console.log('AuthGate - Routing owner to TurfProfileView');
-              setInitialRoute('TurfProfileView'); // Owners go to turf profile view
+              setInitialRoute('TurfProfileView');
             } else {
               console.log('AuthGate - Routing user to Welcome');
-              setInitialRoute('Welcome'); // Regular users go to welcome screen
+              setInitialRoute('Welcome');
             }
           }
         } else {
-          console.log('AuthGate - No valid auth, routing to RoleSelect');
-          setInitialRoute('RoleSelect'); // Otherwise, start with role selection
-          // Clear any saved screen if not authenticated
-          await AsyncStorage.removeItem('currentScreen');
+          console.log('AuthGate - User not authenticated, clearing any leftover data');
+          // Clear any partial/leftover data to ensure clean state
+          await AsyncStorage.multiRemove(['authToken', 'userPhone', 'userRole', 'username', 'currentScreen']);
+          setInitialRoute('RoleSelect');
         }
       } catch (error) {
         console.error('AuthGate - Error restoring state:', error);
