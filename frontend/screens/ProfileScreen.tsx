@@ -23,7 +23,7 @@ import { API_BASE_URL } from "../config/env"
 import { useNavigation } from "@react-navigation/native"
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack"
 import type { RootStackParamList } from "../types/navigation"
-import PostViewerModal from "../components/PostViewerModal"
+import PostDetailModal from "./PostDetailModal"
 
 const { width, height } = Dimensions.get("window")
 const isTablet = width > 768
@@ -437,12 +437,21 @@ const EnhancedProfileScreen = () => {
         </View>
       </ScrollView>
 
-      {/* Post Viewer Modal */}
-      <PostViewerModal
+      {/* Post Detail Modal */}
+      <PostDetailModal
         visible={modalVisible}
         posts={posts}
-        initialIndex={selectedPostIndex}
+        initialPostIndex={selectedPostIndex}
         onClose={() => setModalVisible(false)}
+        onPostDeleted={(postId) => {
+          setPosts(posts.filter(post => post._id !== postId));
+          setModalVisible(false);
+        }}
+        onCaptionUpdated={(postId, newCaption) => {
+          setPosts(posts.map(post => 
+            post._id === postId ? { ...post, caption: newCaption } : post
+          ));
+        }}
       />
 
       {/* Profile Image Modal */}

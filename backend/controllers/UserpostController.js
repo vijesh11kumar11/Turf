@@ -2,6 +2,96 @@ const Post = require('../models/UserPost');
 const User = require('../models/User');
 const mongoose = require('mongoose');
 
+
+
+
+// Get all user posts (for feed)
+exports.getAllUserPosts = async (req, res) => {
+  try {
+    const posts = await Post.find()
+      .populate('user', 'username profilePhoto') // include username and profile image
+      .sort({ createdAt: -1 });
+
+    res.json({ success: true, posts });
+  } catch (err) {
+    console.error('Error fetching all user posts:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+
+// Like/Unlike post
+exports.toggleLikePost = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const { postId } = req.params;
+
+    const user = await User.findOne({ userId });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const post = await Post.findById(postId);
+    if (!post) return res.status(404).json({ error: 'Post not found' });
+
+    const userObjectId = user._id.toString();
+    const index = post.likes.findIndex(likeId => likeId.toString() === userObjectId);
+    
+    if (index !== -1) {
+      post.likes.splice(index, 1); // Unlike
+    } else {
+      post.likes.push(user._id); // Like
+    }
+
+    await post.save();
+    res.json({ success: true, liked: index === -1, likesCount: post.likes.length });
+  } catch (err) {
+    console.error('Error toggling like:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+
+// Comment on post
+exports.addComment = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const { postId } = req.params;
+    const { text } = req.body;
+
+    const user = await User.findOne({ userId });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const post = await Post.findById(postId);
+    if (!post) return res.status(404).json({ error: 'Post not found' });
+
+    post.comments.push({ user: user._id, text });
+    await post.save();
+
+    // Populate comments with user data for response
+    await post.populate('comments.user', 'username profilePhoto');
+
+    res.json({ success: true, comments: post.comments });
+  } catch (err) {
+    console.error('Error adding comment:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+
+// Get comments
+exports.getComments = async (req, res) => {
+  try {
+    const { postId } = req.params;
+    const post = await Post.findById(postId).populate('comments.user', 'username profilePhoto');
+    if (!post) return res.status(404).json({ error: 'Post not found' });
+
+    res.json({ success: true, comments: post.comments });
+  } catch (err) {
+    console.error('Error fetching comments:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+
 // Upload a new post
 exports.uploadPost = async (req, res) => {
   try {
@@ -41,12 +131,56 @@ exports.getUserPosts = async (req, res) => {
       return res.status(404).json({ error: 'User not found. Please log in again.' });
     }
 
-    const posts = await Post.find({ user: user._id }).sort({ createdAt: -1 });
+    const posts = await Post.find({ user: user._id })
+      .populate('user', 'username profilePhoto')
+      .populate('likes', 'username')
+      .sort({ createdAt: -1 });
+    
     console.log('getUserPosts - found posts count:', posts.length);
     
-    res.json({ success: true, posts });
+    // Add username to each post for display
+    const postsWithUsername = posts.map(post => ({
+      ...post.toObject(),
+      username: post.user.username
+    }));
+    
+    res.json({ success: true, posts: postsWithUsername });
   } catch (err) {
     console.error('Error fetching posts:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Get posts by specific user ID (for viewing other users' profiles)
+exports.getPostsByUserId = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    console.log('getPostsByUserId - userId:', userId);
+    
+    const user = await User.findOne({ userId });
+    console.log('getPostsByUserId - found user:', user ? user._id : 'not found');
+
+    if (!user) {
+      console.log('getPostsByUserId - User not found for userId:', userId);
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const posts = await Post.find({ user: user._id })
+      .populate('user', 'username profilePhoto')
+      .populate('likes', 'username')
+      .sort({ createdAt: -1 });
+    
+    console.log('getPostsByUserId - found posts count:', posts.length);
+    
+    // Add username to each post for display
+    const postsWithUsername = posts.map(post => ({
+      ...post.toObject(),
+      username: post.user.username
+    }));
+    
+    res.json({ success: true, posts: postsWithUsername });
+  } catch (err) {
+    console.error('Error fetching user posts:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 };

@@ -193,12 +193,24 @@ const SafeLoginScreen = () => {
       >
         {/* Sports Pattern Overlay */}
         <View style={styles.patternOverlay}>
-          <Text style={[styles.sportEmoji, { top: '10%', left: '10%' }]}>⚽</Text>
-          <Text style={[styles.sportEmoji, { top: '20%', right: '15%' }]}>🏀</Text>
-          <Text style={[styles.sportEmoji, { top: '40%', left: '5%' }]}>🎾</Text>
-          <Text style={[styles.sportEmoji, { top: '60%', right: '10%' }]}>🏈</Text>
-          <Text style={[styles.sportEmoji, { top: '75%', left: '20%' }]}>🏐</Text>
-          <Text style={[styles.sportEmoji, { top: '85%', right: '20%' }]}>🏓</Text>
+          <View style={[styles.sportEmojiContainer, { top: '10%', left: '10%' }]}>
+            <Text style={styles.sportEmoji}>⚽</Text>
+          </View>
+          <View style={[styles.sportEmojiContainer, { top: '20%', right: '15%' }]}>
+            <Text style={styles.sportEmoji}>🏀</Text>
+          </View>
+          <View style={[styles.sportEmojiContainer, { top: '40%', left: '5%' }]}>
+            <Text style={styles.sportEmoji}>🎾</Text>
+          </View>
+          <View style={[styles.sportEmojiContainer, { top: '60%', right: '10%' }]}>
+            <Text style={styles.sportEmoji}>🏈</Text>
+          </View>
+          <View style={[styles.sportEmojiContainer, { top: '75%', left: '20%' }]}>
+            <Text style={styles.sportEmoji}>🏐</Text>
+          </View>
+          <View style={[styles.sportEmojiContainer, { top: '85%', right: '20%' }]}>
+            <Text style={styles.sportEmoji}>🏓</Text>
+          </View>
         </View>
 
         <KeyboardAvoidingView 
@@ -245,7 +257,7 @@ const SafeLoginScreen = () => {
               {isRegistering ? (
                 <>
                   <View style={styles.inputGroup}>
-                    <Text style={styles.label}>📱 Phone Number</Text>
+                    <Text style={styles.label}>Phone Number</Text>
                     <View style={styles.inputContainer}>
                       <TextInput
                         style={styles.input}
@@ -259,7 +271,7 @@ const SafeLoginScreen = () => {
                   </View>
 
                   <View style={styles.inputGroup}>
-                    <Text style={styles.label}>👤 Username</Text>
+                    <Text style={styles.label}>Username</Text>
                     <View style={[styles.inputContainer, usernameError && styles.inputError]}>
                       <TextInput
                         style={styles.input}
@@ -273,7 +285,7 @@ const SafeLoginScreen = () => {
                   </View>
 
                   <View style={styles.inputGroup}>
-                    <Text style={styles.label}>📧 Email</Text>
+                    <Text style={styles.label}>Email</Text>
                     <View style={styles.inputContainer}>
                       <TextInput
                         style={styles.input}
@@ -287,7 +299,7 @@ const SafeLoginScreen = () => {
                   </View>
 
                   <View style={styles.inputGroup}>
-                    <Text style={styles.label}>🔒 Password</Text>
+                    <Text style={styles.label}>Password</Text>
                     <View style={styles.inputContainer}>
                       <TextInput
                         style={styles.input}
@@ -301,7 +313,7 @@ const SafeLoginScreen = () => {
                   </View>
 
                   <View style={styles.inputGroup}>
-                    <Text style={styles.label}>🔒 Confirm Password</Text>
+                    <Text style={styles.label}>Confirm Password</Text>
                     <View style={styles.inputContainer}>
                       <TextInput
                         style={styles.input}
@@ -316,7 +328,7 @@ const SafeLoginScreen = () => {
 
                   {role === "owner" && (
                     <View style={styles.inputGroup}>
-                      <Text style={styles.label}>🏢 GST Number</Text>
+                      <Text style={styles.label}>GST Number</Text>
                       <View style={styles.inputContainer}>
                         <TextInput 
                           style={styles.input} 
@@ -341,7 +353,7 @@ const SafeLoginScreen = () => {
                       end={{ x: 1, y: 0 }}
                     >
                       <Text style={styles.primaryButtonText}>
-                        {isLoading ? "⏳ Sending OTP..." : "🚀 Send OTP"}
+                        {isLoading ? "Sending OTP..." : "Send OTP"}
                       </Text>
                     </LinearGradient>
                   </TouchableOpacity>
@@ -349,7 +361,7 @@ const SafeLoginScreen = () => {
               ) : (
                 <>
                   <View style={styles.inputGroup}>
-                    <Text style={styles.label}>👤 Username or Phone</Text>
+                    <Text style={styles.label}>Username or Phone</Text>
                     <View style={styles.inputContainer}>
                       <TextInput
                         style={styles.input}
@@ -362,7 +374,7 @@ const SafeLoginScreen = () => {
                   </View>
 
                   <View style={styles.inputGroup}>
-                    <Text style={styles.label}>🔒 Password</Text>
+                    <Text style={styles.label}>Password</Text>
                     <View style={styles.inputContainer}>
                       <TextInput
                         style={styles.input}
@@ -387,7 +399,7 @@ const SafeLoginScreen = () => {
                       end={{ x: 1, y: 0 }}
                     >
                       <Text style={styles.primaryButtonText}>
-                        {isLoading ? "⏳ Signing In..." : "🏆 Sign In"}
+                        {isLoading ? "Signing In..." : "Sign In"}
                       </Text>
                     </LinearGradient>
                   </TouchableOpacity>
@@ -424,9 +436,11 @@ const styles = StyleSheet.create({
     opacity: 0.1,
   },
   sportEmoji: {
-    position: 'absolute',
     fontSize: 60,
     color: '#ffffff',
+  },
+  sportEmojiContainer: {
+    position: 'absolute',
   },
   keyboardView: {
     flex: 1,

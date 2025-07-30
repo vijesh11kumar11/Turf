@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useEffect, useState } from "react"
-import { View, Text, StyleSheet, TouchableOpacity, Image, Dimensions, StatusBar, ScrollView } from "react-native"
+import { View, Text, StyleSheet, TouchableOpacity, Image, Dimensions, StatusBar, ScrollView, FlatList, ActivityIndicator } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { useNavigation, useFocusEffect } from "@react-navigation/native"
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack"
@@ -9,6 +9,8 @@ import type { RootStackParamList } from "../types/navigation"
 import { logout } from "../utils/auth"
 import axios from "axios"
 import { API_BASE_URL } from "../config/env"
+import PostLikeButton from "./PostLikeButton"
+import PostComments from "./PostComments"
 
 const { width, height } = Dimensions.get("window")
 const isTablet = width > 768
@@ -16,9 +18,27 @@ const isDesktop = width > 1024
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, "Welcome">
 
+interface User {
+  _id: string;
+  username: string;
+  profilePhoto?: string;
+}
+
+interface FeedPost {
+  _id: string;
+  imageUrl: string;
+  caption?: string;
+  user: User;
+  likes: string[];
+  createdAt: string;
+}
+
 const SafeWelcomeScreen = () => {
   const navigation = useNavigation<NavigationProp>()
   const [profileData, setProfileData] = useState<any>(null)
+  const [feed, setFeed] = useState<FeedPost[]>([])
+  const [feedLoading, setFeedLoading] = useState(true)
+  const [showComments, setShowComments] = useState<string | null>(null)
 
   const fetchProfileData = async () => {
     const username = await AsyncStorage.getItem("username")
@@ -78,13 +98,29 @@ const SafeWelcomeScreen = () => {
     })
   }
 
+  const fetchFeed = async () => {
+    try {
+      const token = await AsyncStorage.getItem('authToken');
+      const res = await axios.get(`${API_BASE_URL}/user/post/feed`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setFeed(res.data.posts || []);
+    } catch (err) {
+      console.error('Error loading feed:', err);
+    } finally {
+      setFeedLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchProfileData()
+    fetchFeed()
   }, [])
 
   useFocusEffect(
     React.useCallback(() => {
       fetchProfileData()
+      fetchFeed()
     }, []),
   )
 
@@ -108,6 +144,56 @@ const SafeWelcomeScreen = () => {
       console.error('WelcomeScreen - Error during logout:', error);
     }
   }
+
+  const renderPost = ({ item }: { item: FeedPost }) => (
+    <View style={styles.postContainer}>
+      <View style={styles.postHeader}>
+        <Image 
+          source={{ uri: item.user.profilePhoto ? `${API_BASE_URL}${item.user.profilePhoto}` : 'https://via.placeholder.com/40' }} 
+          style={styles.postAvatar} 
+        />
+        <Text style={styles.postUsername}>{item.user.username}</Text>
+      </View>
+      <Image source={{ uri: `${API_BASE_URL}${item.imageUrl}` }} style={styles.postImage} />
+      
+      <View style={styles.postActions}>
+        <PostLikeButton 
+          postId={item._id} 
+          initialLiked={item.likes?.includes(item._id) || false}
+          onLikeChange={(liked: boolean, likesCount: number) => {
+            setFeed(prevFeed => 
+              prevFeed.map(post => 
+                post._id === item._id ? { 
+                  ...post, 
+                  likes: liked 
+                    ? [...(post.likes || []), item._id] 
+                    : (post.likes || []).filter(id => id !== item._id)
+                } : post
+              )
+            );
+          }}
+        />
+        <TouchableOpacity 
+          style={styles.commentButton}
+          onPress={() => setShowComments(showComments === item._id ? null : item._id)}
+        >
+          <Text style={styles.commentButtonText}>💬 Comments</Text>
+        </TouchableOpacity>
+      </View>
+      
+      {item.caption ? (
+        <View style={styles.captionContainer}>
+          <Text style={styles.captionText}>
+            <Text style={styles.captionUsername}>{item.user.username}</Text> {item.caption}
+          </Text>
+        </View>
+      ) : null}
+      
+      {showComments === item._id && (
+        <PostComments postId={item._id} />
+      )}
+    </View>
+  );
 
   const containerStyle = isDesktop
     ? styles.desktopContainer
@@ -176,6 +262,23 @@ const SafeWelcomeScreen = () => {
           <Text style={styles.actionTitle}>Community</Text>
           <Text style={styles.actionSubtitle}>Connect with players</Text>
         </TouchableOpacity>
+      </View>
+
+      {/* Feed Section */}
+      <View style={styles.feedSection}>
+        <Text style={[styles.feedTitle, isDesktop && styles.desktopFeedTitle]}>Recent Posts</Text>
+        {feedLoading ? (
+          <ActivityIndicator size="large" color="#007AFF" style={styles.feedLoader} />
+        ) : (
+          <FlatList
+            data={feed}
+            keyExtractor={(item) => item._id}
+            renderItem={renderPost}
+            style={styles.feedList}
+            showsVerticalScrollIndicator={false}
+            scrollEnabled={false}
+          />
+        )}
       </View>
 
       {/* Logout Button */}
@@ -357,6 +460,90 @@ const styles = StyleSheet.create({
     color: "#ffffff",
     fontSize: 16,
     fontWeight: "bold",
+  },
+  // Feed Styles
+  feedSection: {
+    marginBottom: 30,
+    width: '100%',
+  },
+  feedTitle: {
+    fontSize: 22,
+    fontWeight: "bold",
+    color: "#2c3e50",
+    marginBottom: 20,
+    textAlign: 'center',
+  },
+  desktopFeedTitle: {
+    fontSize: 26,
+  },
+  feedLoader: {
+    marginVertical: 20,
+  },
+  feedList: {
+    width: '100%',
+  },
+  // Post Styles
+  postContainer: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    marginBottom: 20,
+    overflow: 'hidden',
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  postHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
+  },
+  postAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    marginRight: 12,
+  },
+  postUsername: {
+    fontWeight: 'bold',
+    fontSize: 16,
+    color: '#2c3e50',
+  },
+  postImage: {
+    width: '100%',
+    height: 250,
+  },
+  postActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
+  },
+  commentButton: {
+    marginLeft: 15,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  commentButtonText: {
+    color: '#007AFF',
+    fontWeight: '500',
+  },
+  captionContainer: {
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+  },
+  captionText: {
+    lineHeight: 18,
+    fontSize: 14,
+    color: '#2c3e50',
+  },
+  captionUsername: {
+    fontWeight: 'bold',
   },
 })
 

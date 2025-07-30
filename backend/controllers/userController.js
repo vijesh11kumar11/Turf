@@ -89,3 +89,37 @@ exports.updateProfile = async (req, res) => {
     res.status(500).json({ error: 'Internal server error' });
   }
 };
+
+// Get another user's profile (view-only)
+exports.getUserProfileById = async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    console.log('Get User Profile by ID Request:');
+    console.log('- Target User ID:', userId);
+
+    // Find the user by custom userId field
+    const user = await User.findOne({ userId: userId });
+
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const responseData = {
+      success: true,
+      user: {
+        userId: user.userId,
+        username: user.username,
+        bio: user.bio || '',
+        profilePhoto: user.profilePhoto || '',
+        // Don't include sensitive data like email, password, etc.
+      },
+    };
+
+    console.log('- Sending user profile data:', responseData);
+    res.json(responseData);
+  } catch (err) {
+    console.error('Error getting user profile:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};

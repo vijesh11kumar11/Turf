@@ -9,6 +9,7 @@ const userPostRoutes = require('./Userpost');
 
 // ✅ Existing profile routes
 router.get('/profile', verifyToken, userController.getProfile);
+router.get('/profile/:userId', verifyToken, userController.getUserProfileById);
 router.patch('/update-profile', verifyToken, upload.single('profilePhoto'), userController.updateProfile);
 
 // ✅ NEST the /user-post routes here under /user

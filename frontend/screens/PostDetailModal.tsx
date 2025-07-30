@@ -1,16 +1,21 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, Image, StyleSheet, Modal, TouchableOpacity, FlatList, Dimensions, TextInput, Alert } from 'react-native';
+import { View, Text, Image, StyleSheet, Modal, TouchableOpacity, FlatList, Dimensions, TextInput, Alert, StatusBar } from 'react-native';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config/env';
+import PostLikeButton from './PostLikeButton';
+import PostComments from './PostComments';
 
-const screenWidth = Dimensions.get('window').width;
-const screenHeight = Dimensions.get('window').height;
+const { width, height } = Dimensions.get('window');
 
 interface Post {
   _id: string;
   imageUrl: string;
   caption: string;
+  likesCount?: number;
+  likes?: string[];
+  createdAt?: string;
+  username?: string;
 }
 
 interface PostDetailModalProps {
@@ -27,12 +32,28 @@ const PostDetailModal: React.FC<PostDetailModalProps> = ({ visible, posts, initi
   const [showOptionsMenu, setShowOptionsMenu] = useState<string | null>(null);
   const [editingCaption, setEditingCaption] = useState<string | null>(null);
   const [tempCaption, setTempCaption] = useState('');
+  const [showComments, setShowComments] = useState<string | null>(null);
 
   useEffect(() => {
     setCurrentIndex(initialPostIndex);
   }, [initialPostIndex]);
 
+  const formatDate = (dateString?: string) => {
+    if (!dateString) return "Recently";
+    const date = new Date(dateString);
+    const now = new Date();
+    const diffTime = Math.abs(now.getTime() - date.getTime());
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+    if (diffDays === 1) return "1 day ago";
+    if (diffDays < 7) return `${diffDays} days ago`;
+    if (diffDays < 30) return `${Math.ceil(diffDays / 7)} weeks ago`;
+    return `${Math.ceil(diffDays / 30)} months ago`;
+  };
+
   const handleOptionsPress = (postId: string) => {
+    console.log('Options button pressed for post:', postId);
+    console.log('Current showOptionsMenu state:', showOptionsMenu);
     setShowOptionsMenu(showOptionsMenu === postId ? null : postId);
   };
 
@@ -92,27 +113,59 @@ const PostDetailModal: React.FC<PostDetailModalProps> = ({ visible, posts, initi
 
   const renderPost = ({ item }: { item: Post }) => (
     <View style={styles.postContainer}>
-      {/* Three dots menu */}
+      {/* User Info Header */}
       <View style={styles.postHeader}>
+        <View style={styles.userInfo}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{item.username?.[0]?.toUpperCase() || "U"}</Text>
+          </View>
+          <View style={styles.userDetails}>
+            <Text style={styles.postUsername}>{item.username || "User"}</Text>
+            <Text style={styles.postTimestamp}>{formatDate(item.createdAt)}</Text>
+          </View>
+        </View>
         <TouchableOpacity 
-          onPress={() => handleOptionsPress(item._id)}
-          style={styles.optionsButton}
+          onPress={() => {
+            console.log('Three dots button pressed for:', item._id);
+            console.log('Screen width:', width);
+            handleOptionsPress(item._id);
+          }}
+          style={styles.moreButton}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <Text style={styles.optionsText}>•••</Text>
+          <Text style={styles.moreText}>•••</Text>
         </TouchableOpacity>
         
         {/* Options Menu */}
         {showOptionsMenu === item._id && (
-          <View style={styles.optionsMenu}>
+          <View style={[
+            styles.optionsMenu, 
+            width < 500 ? { 
+              right: -5, 
+              top: -80,  // Position above the button on mobile
+              backgroundColor: '#fff',
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 2 },
+              shadowOpacity: 0.3,
+              shadowRadius: 4,
+              elevation: 15,
+            } : { right: 0, top: 40 }
+          ]}>
             <TouchableOpacity 
-              onPress={() => handleEditCaption(item)}
+              onPress={() => {
+                console.log('Edit caption clicked for:', item._id);
+                handleEditCaption(item);
+              }}
               style={styles.optionItem}
             >
               <Text style={styles.optionText}>Edit Caption</Text>
             </TouchableOpacity>
             <TouchableOpacity 
-              onPress={() => handleDeletePost(item._id)}
-              style={styles.optionItem}
+              onPress={() => {
+                console.log('Delete post clicked for:', item._id);
+                handleDeletePost(item._id);
+              }}
+              style={[styles.optionItem, { borderBottomWidth: 0 }]}
             >
               <Text style={[styles.optionText, styles.deleteText]}>Delete</Text>
             </TouchableOpacity>
@@ -120,12 +173,41 @@ const PostDetailModal: React.FC<PostDetailModalProps> = ({ visible, posts, initi
         )}
       </View>
 
-      {/* Post Image */}
-      <Image 
-        source={{ uri: `${API_BASE_URL}${item.imageUrl}` }} 
-        style={styles.postImage}
-        resizeMode="cover"
-      />
+      {/* Image */}
+      <View style={styles.imageContainer}>
+        <Image 
+          source={{ uri: `${API_BASE_URL}${item.imageUrl}` }} 
+          style={styles.postImage}
+        />
+      </View>
+
+      {/* Actions Row */}
+      <View style={styles.actionsRow}>
+        <View style={styles.leftActions}>
+          {/* Like Button */}
+          <View style={styles.actionButton}>
+            <PostLikeButton postId={item._id} />
+          </View>
+          {/* Comment Button */}
+          <TouchableOpacity 
+            style={styles.actionButton}
+            onPress={() => setShowComments(showComments === item._id ? null : item._id)}
+          >
+            <Text style={styles.actionIcon}>💬</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.actionButton}>
+            <Text style={styles.actionIcon}>📤</Text>
+          </TouchableOpacity>
+        </View>
+        <TouchableOpacity style={styles.actionButton}>
+          <Text style={styles.actionIcon}>🔖</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Likes Count */}
+      <View style={styles.likesContainer}>
+        <Text style={styles.likesText}>{item.likes?.length || 0} likes</Text>
+      </View>
       
       {/* Caption Section */}
       <View style={styles.captionContainer}>
@@ -157,17 +239,35 @@ const PostDetailModal: React.FC<PostDetailModalProps> = ({ visible, posts, initi
         ) : (
           <>
             {item.caption && item.caption.trim() !== '' && (
-              <Text style={styles.captionText}>{item.caption}</Text>
+              <View style={styles.captionDisplayContainer}>
+                <Text style={styles.captionUsername}>{item.username || "User"}</Text>
+                <Text style={styles.captionText}> {item.caption}</Text>
+              </View>
             )}
           </>
         )}
       </View>
+
+      {/* Comments Preview */}
+      <TouchableOpacity 
+        style={styles.commentsPreview}
+        onPress={() => setShowComments(showComments === item._id ? null : item._id)}
+      >
+        <Text style={styles.commentsPreviewText}>View all comments</Text>
+      </TouchableOpacity>
+
+      {/* Comments Section */}
+      {showComments === item._id && (
+        <View style={styles.commentsSection}>
+          <PostComments postId={item._id} />
+        </View>
+      )}
     </View>
   );
 
   const getItemLayout = (data: any, index: number) => ({
-    length: screenHeight * 0.85,
-    offset: screenHeight * 0.85 * index,
+    length: height * 0.85,
+    offset: height * 0.85 * index,
     index,
   });
 
@@ -230,16 +330,65 @@ const styles = StyleSheet.create({
     paddingTop: 80,
   },
   postContainer: {
-    height: screenHeight * 0.85,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 10,
+    backgroundColor: 'white',
+    marginBottom: 0,
   },
   postHeader: {
-    position: 'absolute',
-    top: 10,
-    right: 20,
-    zIndex: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    borderBottomWidth: 0.5,
+    borderBottomColor: '#e0e0e0',
+  },
+  userInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  avatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#007AFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+  },
+  avatarText: {
+    color: 'white',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  userDetails: {
+    flex: 1,
+  },
+  postUsername: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#000',
+  },
+  postTimestamp: {
+    fontSize: 12,
+    color: '#999',
+    marginTop: 1,
+  },
+  moreButton: {
+    padding: 8,
+    backgroundColor: 'rgba(240, 240, 240, 0.8)',
+    borderRadius: 15,
+    minWidth: 30,
+    minHeight: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  moreText: {
+    fontSize: 16,
+    color: '#333',
+    fontWeight: 'bold',
+    textAlign: 'center',
+    lineHeight: 16,
   },
   optionsButton: {
     backgroundColor: 'rgba(255, 255, 255, 0.8)',
@@ -256,7 +405,7 @@ const styles = StyleSheet.create({
   },
   optionsMenu: {
     position: 'absolute',
-    top: 35,
+    top: 40,
     right: 0,
     backgroundColor: '#fff',
     borderRadius: 8,
@@ -264,41 +413,97 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.3,
     shadowRadius: 4,
-    elevation: 5,
+    elevation: 10,
     minWidth: 120,
+    maxWidth: 150,
+    zIndex: 9999,
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
   },
   optionItem: {
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    paddingVertical: 15,
+    paddingHorizontal: 20,
     borderBottomWidth: 1,
     borderBottomColor: '#f0f0f0',
+    minHeight: 50,
+    justifyContent: 'center',
   },
   optionText: {
-    fontSize: 14,
+    fontSize: 16,
     color: '#333',
+    textAlign: 'center',
   },
   deleteText: {
     color: '#ff4444',
     fontWeight: 'bold',
   },
   postImage: {
-    width: screenWidth * 0.9,
-    height: screenHeight * 0.55,
-    borderRadius: 10,
-    backgroundColor: '#111',
+    width: width,
+    height: width,
+  },
+  imageContainer: {
+    width: width,
+    height: width,
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 15,
+    paddingVertical: 8,
+  },
+  leftActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  actionButton: {
+    marginRight: 15,
+    padding: 5,
+  },
+  actionIcon: {
+    fontSize: 24,
+  },
+  likesContainer: {
+    paddingHorizontal: 15,
+    paddingBottom: 8,
+  },
+  likesText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#000',
   },
   captionContainer: {
-    backgroundColor: '#fff',
-    padding: 15,
-    margin: 10,
-    borderRadius: 8,
-    width: screenWidth * 0.9,
-    maxHeight: screenHeight * 0.2,
+    paddingHorizontal: 15,
+    paddingBottom: 10,
+  },
+  captionDisplayContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  captionUsername: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#000',
   },
   captionText: {
     fontSize: 14,
-    color: '#333',
-    lineHeight: 20,
+    color: '#000',
+    lineHeight: 18,
+  },
+  commentsPreview: {
+    paddingHorizontal: 15,
+    paddingBottom: 10,
+  },
+  commentsPreviewText: {
+    fontSize: 14,
+    color: '#999',
+  },
+  commentsSection: {
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#e0e0e0',
+    backgroundColor: '#f9f9f9',
   },
   editCaptionContainer: {
     width: '100%',

@@ -4,6 +4,7 @@ export type RootStackParamList = {
   Login: { role: "user" | "owner" }
   Welcome: undefined
   Profile: undefined
+  UserProfile: { userId: string; username: string }
   PostUpload: undefined
   Otp: {
     phone: string
