@@ -19,6 +19,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
 import PostDetailModal from './PostDetailModal';
+import ConnectButton from './ConnectButton';
 
 const { width, height } = Dimensions.get('window');
 const isTablet = width > 768;
@@ -54,11 +55,30 @@ const UserProfileScreen = () => {
   const [modalVisible, setModalVisible] = useState(false);
   const [selectedPostIndex, setSelectedPostIndex] = useState(0);
   const [profileImageModalVisible, setProfileImageModalVisible] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
   useEffect(() => {
+    fetchCurrentUser();
     fetchUserProfile();
     fetchUserPosts();
   }, [userId]);
+
+  const fetchCurrentUser = async () => {
+    try {
+      const token = await AsyncStorage.getItem('authToken');
+      const response = await axios.get(`${API_BASE_URL}/user/profile`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (response.data.success && response.data.user.userId) {
+        // Get the current user's userId from the API response
+        setCurrentUserId(response.data.user.userId);
+        console.log('Current user ID set to:', response.data.user.userId);
+      }
+    } catch (error) {
+      console.error('Error fetching current user:', error);
+    }
+  };
 
   const fetchUserProfile = async () => {
     try {
@@ -199,6 +219,13 @@ const UserProfileScreen = () => {
             {userData?.bio || 'No bio available'}
           </Text>
         </View>
+
+        {/* Connect Button - Only show if viewing someone else's profile */}
+        {userData?.userId && currentUserId && userData.userId !== currentUserId && (
+          <View style={[styles.connectButtonContainer, isDesktop && styles.desktopConnectButtonContainer]}>
+            <ConnectButton targetUserId={userData.userId} />
+          </View>
+        )}
 
         {/* Posts Grid */}
         <View style={styles.postsContainer}>
@@ -384,6 +411,15 @@ const styles = StyleSheet.create({
   desktopBioSection: {
     marginBottom: 32,
     width: '100%',
+  },
+  connectButtonContainer: {
+    marginBottom: 24,
+    paddingHorizontal: 20,
+  },
+  desktopConnectButtonContainer: {
+    marginBottom: 32,
+    width: '100%',
+    alignItems: 'center',
   },
   displayName: {
     fontSize: 16,

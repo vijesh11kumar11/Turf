@@ -11,6 +11,7 @@ import axios from "axios"
 import { API_BASE_URL } from "../config/env"
 import PostLikeButton from "./PostLikeButton"
 import PostComments from "./PostComments"
+import NotificationFeed from "./NotificationFeed"
 
 const { width, height } = Dimensions.get("window")
 const isTablet = width > 768
@@ -31,6 +32,8 @@ interface FeedPost {
   caption?: string;
   user: User;
   likes: string[];
+  isLiked: boolean;
+  likesCount: number;
   createdAt: string;
 }
 
@@ -40,6 +43,8 @@ const SafeWelcomeScreen = () => {
   const [feed, setFeed] = useState<FeedPost[]>([])
   const [feedLoading, setFeedLoading] = useState(true)
   const [showComments, setShowComments] = useState<string | null>(null)
+  const [showNotifications, setShowNotifications] = useState(false)
+  const [unreadCount, setUnreadCount] = useState(0)
 
   const fetchProfileData = async () => {
     const username = await AsyncStorage.getItem("username")
@@ -113,15 +118,45 @@ const SafeWelcomeScreen = () => {
     }
   };
 
+  const fetchUnreadCount = async () => {
+    try {
+      const token = await AsyncStorage.getItem('authToken');
+      const res = await axios.get(`${API_BASE_URL}/user/notifications/unread-count`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setUnreadCount(res.data.unreadCount || 0);
+    } catch (err) {
+      console.error('Error loading unread count:', err);
+    }
+  };
+
+  const handleNotificationToggle = async () => {
+    if (!showNotifications) {
+      // Opening notifications - mark all as read
+      try {
+        const token = await AsyncStorage.getItem('authToken');
+        await axios.patch(`${API_BASE_URL}/user/notifications/mark-all-read`, {}, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        setUnreadCount(0); // Reset red dot
+      } catch (err) {
+        console.error('Error marking notifications as read:', err);
+      }
+    }
+    setShowNotifications(!showNotifications);
+  };
+
   useEffect(() => {
     fetchProfileData()
     fetchFeed()
+    fetchUnreadCount()
   }, [])
 
   useFocusEffect(
     React.useCallback(() => {
       fetchProfileData()
       fetchFeed()
+      fetchUnreadCount()
     }, []),
   )
 
@@ -167,8 +202,8 @@ const SafeWelcomeScreen = () => {
       <View style={styles.postActions}>
         <PostLikeButton 
           postId={item._id} 
-          initialLiked={item.likes?.includes(item._id) || false}
-          initialLikesCount={item.likes?.length || 0}
+          initialLiked={item.isLiked || false}
+          initialLikesCount={item.likesCount || 0}
           onLikeChange={(liked: boolean, likesCount: number) => {
             setFeed(prevFeed => 
               prevFeed.map(post => 
@@ -224,9 +259,37 @@ const SafeWelcomeScreen = () => {
 
       {/* Header */}
       <View style={styles.header}>
-        <Text style={[styles.title, isDesktop && styles.desktopTitle]}>🎉 Welcome to TurfBook!</Text>
-        <Text style={[styles.subtitle, isDesktop && styles.desktopSubtitle]}>Your sports social network is ready</Text>
+        <View style={styles.headerContent}>
+          <View>
+            <Text style={[styles.title, isDesktop && styles.desktopTitle]}>🎉 Welcome to TurfBook!</Text>
+            <Text style={[styles.subtitle, isDesktop && styles.desktopSubtitle]}>Your sports social network is ready</Text>
+          </View>
+          <TouchableOpacity 
+            style={styles.notificationButton}
+            onPress={handleNotificationToggle}
+          >
+            <Text style={styles.notificationIcon}>🔔</Text>
+            {unreadCount > 0 && (
+              <View style={styles.redDot}>
+                <Text style={styles.redDotText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
       </View>
+
+      {/* Notifications Panel */}
+      {showNotifications && (
+        <View style={styles.notificationsPanel}>
+          <View style={styles.notificationsHeader}>
+            <Text style={styles.notificationsTitle}>Notifications</Text>
+            <TouchableOpacity onPress={() => setShowNotifications(false)}>
+              <Text style={styles.closeButton}>✕</Text>
+            </TouchableOpacity>
+          </View>
+          <NotificationFeed />
+        </View>
+      )}
 
       {/* Profile Section */}
       <View style={[styles.profileSection, isDesktop && styles.desktopProfileSection]}>
@@ -327,6 +390,68 @@ const styles = StyleSheet.create({
   header: {
     alignItems: "center",
     marginBottom: 30,
+  },
+  headerContent: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    width: "100%",
+  },
+  notificationButton: {
+    padding: 10,
+    borderRadius: 20,
+    backgroundColor: "#e3f2fd",
+    position: "relative",
+  },
+  notificationIcon: {
+    fontSize: 24,
+  },
+  redDot: {
+    position: "absolute",
+    top: 5,
+    right: 5,
+    backgroundColor: "#ff4444",
+    borderRadius: 10,
+    minWidth: 20,
+    height: 20,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  redDotText: {
+    color: "white",
+    fontSize: 12,
+    fontWeight: "bold",
+  },
+  notificationsPanel: {
+    backgroundColor: "#ffffff",
+    borderRadius: 10,
+    margin: 10,
+    padding: 15,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 5,
+    maxHeight: 400,
+  },
+  notificationsHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: "#e0e0e0",
+    paddingBottom: 10,
+  },
+  notificationsTitle: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: "#333",
+  },
+  closeButton: {
+    fontSize: 20,
+    color: "#666",
+    padding: 5,
   },
   title: {
     fontSize: 28,

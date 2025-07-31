@@ -24,6 +24,8 @@ interface FeedPost {
   caption?: string;
   user: User;
   likes: string[];
+  isLiked: boolean;
+  likesCount: number;
   createdAt: string;
 }
 
@@ -69,8 +71,8 @@ const UserFeed = () => {
       <View style={styles.postActions}>
         <PostLikeButton 
           postId={item._id} 
-          initialLiked={item.likes?.includes(item._id) || false}
-          initialLikesCount={item.likes?.length || 0}
+          initialLiked={item.isLiked || false}
+          initialLikesCount={item.likesCount || 0}
           onLikeChange={(liked: boolean, likesCount: number) => {
             setFeed(prevFeed => 
               prevFeed.map(post => 

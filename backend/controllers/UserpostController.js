@@ -1,5 +1,6 @@
 const Post = require('../models/UserPost');
 const User = require('../models/User');
+const Notification = require('../models/Notification');
 const mongoose = require('mongoose');
 
 
@@ -8,11 +9,25 @@ const mongoose = require('mongoose');
 // Get all user posts (for feed)
 exports.getAllUserPosts = async (req, res) => {
   try {
+    const userId = req.userId; // Current logged-in user's ID
+    const currentUser = await User.findOne({ userId });
+    
     const posts = await Post.find()
       .populate('user', 'userId username profilePhoto') // include userId, username and profile image
+      .populate('likes', 'userId') // populate likes to check if current user liked
       .sort({ createdAt: -1 });
 
-    res.json({ success: true, posts });
+    // Add isLiked status for each post
+    const postsWithLikeStatus = posts.map(post => {
+      const isLiked = currentUser ? post.likes.some(like => like._id.toString() === currentUser._id.toString()) : false;
+      return {
+        ...post.toObject(),
+        isLiked,
+        likesCount: post.likes.length
+      };
+    });
+
+    res.json({ success: true, posts: postsWithLikeStatus });
   } catch (err) {
     console.error('Error fetching all user posts:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -29,7 +44,7 @@ exports.toggleLikePost = async (req, res) => {
     const user = await User.findOne({ userId });
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    const post = await Post.findById(postId);
+    const post = await Post.findById(postId).populate('user');
     if (!post) return res.status(404).json({ error: 'Post not found' });
 
     const userObjectId = user._id.toString();
@@ -39,6 +54,15 @@ exports.toggleLikePost = async (req, res) => {
       post.likes.splice(index, 1); // Unlike
     } else {
       post.likes.push(user._id); // Like
+      
+      // Create notification if user is liking someone else's post
+      if (post.user._id.toString() !== userObjectId) {
+        await Notification.create({
+          user: post.user._id, // Post owner receives the notification
+          message: `${user.username} liked your photo`,
+          post: post._id
+        });
+      }
     }
 
     await post.save();
@@ -60,10 +84,20 @@ exports.addComment = async (req, res) => {
     const user = await User.findOne({ userId });
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    const post = await Post.findById(postId);
+    const post = await Post.findById(postId).populate('user');
     if (!post) return res.status(404).json({ error: 'Post not found' });
 
     post.comments.push({ user: user._id, text });
+    
+    // Create notification if user is commenting on someone else's post
+    if (post.user._id.toString() !== user._id.toString()) {
+      await Notification.create({
+        user: post.user._id, // Post owner receives the notification
+        message: `${user.username} commented on your photo`,
+        post: post._id
+      });
+    }
+    
     await post.save();
 
     // Populate comments with user data for response

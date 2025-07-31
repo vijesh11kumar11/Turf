@@ -6,6 +6,7 @@ const upload = require('../middleware/upload');
 
 // ✅ ADD THIS import (local route)
 const userPostRoutes = require('./Userpost');
+const notificationRoutes = require('./notification');
 
 // ✅ Existing profile routes
 router.get('/profile', verifyToken, userController.getProfile);
@@ -14,5 +15,14 @@ router.patch('/update-profile', verifyToken, upload.single('profilePhoto'), user
 
 // ✅ NEST the /user-post routes here under /user
 router.use('/post', userPostRoutes); // Now /user/post/upload, /user/post/my-posts, etc.
+
+// ✅ NEST the notification routes here under /user
+router.use('/notifications', notificationRoutes); // Now /user/notifications, /user/notifications/:id/read
+
+// Route to connect or disconnect with another user
+router.patch('/connect', verifyToken, userController.connectUser);
+
+// Route to check connection status with another user
+router.get('/connection-status/:targetUserId', verifyToken, userController.getConnectionStatus);
 
 module.exports = router;

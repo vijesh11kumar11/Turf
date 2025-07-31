@@ -33,6 +33,7 @@ const UserSchema = new mongoose.Schema({
 
   bio: { type: String, default: '' }, // Bio field
   profilePhoto: { type: String, default: '/uploads/default-profile.jpg' },
+  connectedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   
   followers: [{ 
     type: mongoose.Schema.Types.ObjectId, 

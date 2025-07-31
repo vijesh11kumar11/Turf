@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const Notification = require('../models/Notification');
 const path = require('path');
 const fs = require('fs');
 
@@ -20,6 +21,7 @@ exports.getProfile = async (req, res) => {
     const responseData = {
       success: true,
       user: {
+        userId: user.userId, // Include the userId in response
         username: user.username,
         bio: user.bio || '',
         profilePhoto: user.profilePhoto || '',
@@ -90,6 +92,88 @@ exports.updateProfile = async (req, res) => {
   }
 };
 
+// Connect with another user
+exports.connectUser = async (req, res) => {
+  try {
+    const currentUserId = req.userId; // Current user's custom userId from JWT
+    const { targetUserId } = req.body; // Target user's custom userId
+
+    console.log('Connect User Request:');
+    console.log('- Current User ID:', currentUserId);
+    console.log('- Target User ID:', targetUserId);
+
+    // Find users by custom userId field
+    const currentUser = await User.findOne({ userId: currentUserId });
+    const targetUser = await User.findOne({ userId: targetUserId });
+
+    if (!currentUser || !targetUser) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Check if current user is already connected to target user
+    const isAlreadyConnected = currentUser.connectedUsers.includes(targetUser._id);
+
+    if (isAlreadyConnected) {
+      // If already connected, disconnect them
+      currentUser.connectedUsers.pull(targetUser._id);
+      await currentUser.save();
+
+      // Create disconnect notification for target user
+      await Notification.create({
+        user: targetUser._id,
+        message: `${currentUser.username} has disconnected from you`,
+        post: null // No post associated with connection notifications
+      });
+
+      return res.json({ 
+        success: true, 
+        message: `Disconnected from ${targetUser.username}`,
+        action: 'disconnected'
+      });
+    } else {
+      // If not connected, connect them
+      currentUser.connectedUsers.push(targetUser._id);
+      await currentUser.save();
+
+      // Check if target user is also connected to current user (mutual connection = turfmate)
+      const isTargetConnectedToCurrent = targetUser.connectedUsers.includes(currentUser._id);
+
+      if (isTargetConnectedToCurrent) {
+        // Both are now connected = Turfmates! 🎉
+        // Create turfmate notification for both users
+        await Notification.create({
+          user: targetUser._id,
+          message: `🎉 Hurray! You and ${currentUser.username} are now Turfmates!`,
+          post: null
+        });
+
+        await Notification.create({
+          user: currentUser._id,
+          message: `🎉 Hurray! You and ${targetUser.username} are now Turfmates!`,
+          post: null
+        });
+      } else {
+        // Regular connection notification
+        await Notification.create({
+          user: targetUser._id,
+          message: `${currentUser.username} has connected with you`,
+          post: null
+        });
+      }
+
+      return res.json({ 
+        success: true, 
+        message: `Successfully connected to ${targetUser.username}`,
+        action: 'connected'
+      });
+    }
+
+  } catch (err) {
+    console.error('Error connecting users:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
 // Get another user's profile (view-only)
 exports.getUserProfileById = async (req, res) => {
   try {
@@ -120,6 +204,55 @@ exports.getUserProfileById = async (req, res) => {
     res.json(responseData);
   } catch (err) {
     console.error('Error getting user profile:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Check connection status between current user and target user
+exports.getConnectionStatus = async (req, res) => {
+  try {
+    const currentUserId = req.userId; // Current user's custom userId from JWT
+    const { targetUserId } = req.params; // Target user's custom userId
+
+    console.log('Get Connection Status Request:');
+    console.log('- Current User ID:', currentUserId);
+    console.log('- Target User ID:', targetUserId);
+
+    // Find users by custom userId field
+    const currentUser = await User.findOne({ userId: currentUserId }).populate('connectedUsers');
+    const targetUser = await User.findOne({ userId: targetUserId }).populate('connectedUsers');
+
+    if (!currentUser || !targetUser) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Check if current user is connected to target user
+    const isCurrentConnectedToTarget = currentUser.connectedUsers.some(
+      user => user._id.toString() === targetUser._id.toString()
+    );
+
+    // Check if target user is connected to current user
+    const isTargetConnectedToCurrent = targetUser.connectedUsers.some(
+      user => user._id.toString() === currentUser._id.toString()
+    );
+
+    // Determine relationship status
+    let status = 'not_connected';
+    if (isCurrentConnectedToTarget && isTargetConnectedToCurrent) {
+      status = 'turfmate'; // Both connected to each other
+    } else if (isCurrentConnectedToTarget) {
+      status = 'connected'; // Current user connected to target
+    }
+
+    res.json({
+      success: true,
+      status,
+      isCurrentConnectedToTarget,
+      isTargetConnectedToCurrent
+    });
+
+  } catch (err) {
+    console.error('Error getting connection status:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 };
