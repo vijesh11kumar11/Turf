@@ -9,6 +9,7 @@ import SafeWelcomeScreen from "../screens/WelcomeScreen"
 import FixedRoleSelectScreen from "../screens/RoleSelectScreen"
 import SafeLoginScreen from "../screens/LoginScreen"
 import SafeProfileScreen from "../screens/ProfileScreen"
+import UserProfileScreen from "../screens/UserProfileScreen"
 import InstagramLikePostUpload from "../screens/NewPostUploadScreen"
 import OtpScreen from "../screens/OtpScreen"
 import OwnerDetailsScreen from "../screens/OwnerDetailsScreen"
@@ -84,6 +85,9 @@ const AppNavigator = () => {
 
         {/* Profile Screen */}
         <Stack.Screen name="Profile" component={SafeProfileScreen} />
+
+        {/* User Profile Screen (for viewing other users) */}
+        <Stack.Screen name="UserProfile" component={UserProfileScreen} />
 
         {/* Post Upload Screen */}
         <Stack.Screen name="PostUpload" component={InstagramLikePostUpload} />

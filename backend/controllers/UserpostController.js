@@ -9,7 +9,7 @@ const mongoose = require('mongoose');
 exports.getAllUserPosts = async (req, res) => {
   try {
     const posts = await Post.find()
-      .populate('user', 'username profilePhoto') // include username and profile image
+      .populate('user', 'userId username profilePhoto') // include userId, username and profile image
       .sort({ createdAt: -1 });
 
     res.json({ success: true, posts });

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { TouchableOpacity, Text } from 'react-native';
+import { TouchableOpacity, Text, View, StyleSheet } from 'react-native';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config/env';
@@ -7,11 +7,13 @@ import { API_BASE_URL } from '../config/env';
 interface PostLikeButtonProps {
   postId: string;
   initialLiked?: boolean;
+  initialLikesCount?: number;
   onLikeChange?: (liked: boolean, likesCount: number) => void;
 }
 
-export default function PostLikeButton({ postId, initialLiked = false, onLikeChange }: PostLikeButtonProps) {
+export default function PostLikeButton({ postId, initialLiked = false, initialLikesCount = 0, onLikeChange }: PostLikeButtonProps) {
   const [liked, setLiked] = useState(initialLiked);
+  const [likesCount, setLikesCount] = useState(initialLikesCount);
 
   const toggleLike = async () => {
     try {
@@ -21,10 +23,13 @@ export default function PostLikeButton({ postId, initialLiked = false, onLikeCha
       });
       
       const newLikedStatus = res.data.liked;
+      const newLikesCount = res.data.likesCount || 0;
+      
       setLiked(newLikedStatus);
+      setLikesCount(newLikesCount);
       
       if (onLikeChange) {
-        onLikeChange(newLikedStatus, res.data.likesCount || 0);
+        onLikeChange(newLikedStatus, newLikesCount);
       }
     } catch (error) {
       console.error('Error toggling like:', error);
@@ -32,8 +37,28 @@ export default function PostLikeButton({ postId, initialLiked = false, onLikeCha
   };
 
   return (
-    <TouchableOpacity onPress={toggleLike}>
-      <Text style={{ fontSize: 24 }}>{liked ? '❤️' : '🤍'}</Text>
-    </TouchableOpacity>
+    <View style={styles.container}>
+      <TouchableOpacity onPress={toggleLike} style={styles.heartButton}>
+        <Text style={styles.heartIcon}>{liked ? '❤️' : '🤍'}</Text>
+      </TouchableOpacity>
+      <Text style={styles.likesText}>{likesCount} likes</Text>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    alignItems: 'center',
+  },
+  heartButton: {
+    padding: 4,
+  },
+  heartIcon: {
+    fontSize: 24,
+  },
+  likesText: {
+    fontSize: 12,
+    color: '#666',
+    marginTop: 2,
+  },
+});

@@ -6,6 +6,7 @@ const upload = require('../middleware/upload');
 
 router.post('/upload', verifyToken, upload.single('image'), UserpostController.uploadPost);
 router.get('/my-posts', verifyToken, UserpostController.getUserPosts);
+router.get('/user/:userId', verifyToken, UserpostController.getPostsByUserId);
 router.patch('/edit-caption/:postId', verifyToken, UserpostController.editCaption);
 router.delete('/delete/:postId', verifyToken, UserpostController.deletePost);
 router.post('/like/:postId', verifyToken, UserpostController.toggleLikePost);

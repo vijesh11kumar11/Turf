@@ -1,0 +1,498 @@
+import React, { useEffect, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Image,
+  TouchableOpacity,
+  ScrollView,
+  Dimensions,
+  StatusBar,
+  FlatList,
+  Modal,
+  ActivityIndicator,
+} from 'react-native';
+import axios from 'axios';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { API_BASE_URL } from '../config/env';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootStackParamList } from '../types/navigation';
+import PostDetailModal from './PostDetailModal';
+
+const { width, height } = Dimensions.get('window');
+const isTablet = width > 768;
+const isDesktop = width > 1024;
+const ITEM_SIZE = isDesktop ? (width - 120) / 4 : isTablet ? (width - 80) / 3 : (width - 60) / 3;
+
+type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'UserProfile'>;
+
+interface Post {
+  _id: string;
+  imageUrl: string;
+  caption: string;
+  likesCount?: number;
+  createdAt: string;
+  username?: string;
+}
+
+interface UserData {
+  userId: string;
+  username: string;
+  bio: string;
+  profilePhoto: string;
+}
+
+const UserProfileScreen = () => {
+  const navigation = useNavigation<NavigationProp>();
+  const route = useRoute();
+  const { userId, username: routeUsername } = route.params as { userId: string; username: string };
+
+  const [userData, setUserData] = useState<UserData | null>(null);
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [selectedPostIndex, setSelectedPostIndex] = useState(0);
+  const [profileImageModalVisible, setProfileImageModalVisible] = useState(false);
+
+  useEffect(() => {
+    fetchUserProfile();
+    fetchUserPosts();
+  }, [userId]);
+
+  const fetchUserProfile = async () => {
+    try {
+      const token = await AsyncStorage.getItem('authToken');
+      const response = await axios.get(`${API_BASE_URL}/user/profile/${userId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (response.data.success) {
+        setUserData(response.data.user);
+      }
+    } catch (error) {
+      console.error('Error fetching user profile:', error);
+    }
+  };
+
+  const fetchUserPosts = async () => {
+    try {
+      const token = await AsyncStorage.getItem('authToken');
+      const response = await axios.get(`${API_BASE_URL}/user/post/user/${userId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (response.data.success) {
+        const postsData = response.data.posts.map((post: any) => ({
+          ...post,
+          username: routeUsername,
+          createdAt: post.createdAt || new Date().toISOString(),
+        }));
+        setPosts(postsData);
+      }
+    } catch (error) {
+      console.error('Error fetching user posts:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoBack = () => {
+    if (navigation.canGoBack()) {
+      navigation.goBack();
+    }
+  };
+
+  const handlePostPress = (index: number) => {
+    setSelectedPostIndex(index);
+    setModalVisible(true);
+  };
+
+  const renderPost = ({ item, index }: { item: Post; index: number }) => (
+    <TouchableOpacity
+      style={[styles.postItem, { width: ITEM_SIZE, height: ITEM_SIZE }]}
+      onPress={() => handlePostPress(index)}
+    >
+      <Image source={{ uri: `${API_BASE_URL}${item.imageUrl}` }} style={styles.postImage} />
+      <View style={styles.postOverlay}>
+        <Text style={styles.likesText}>♥ {item.likesCount || 0}</Text>
+      </View>
+    </TouchableOpacity>
+  );
+
+  const containerStyle = isDesktop
+    ? styles.desktopContainer
+    : isTablet
+      ? styles.tabletContainer
+      : styles.mobileContainer;
+
+  if (loading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#3498db" />
+      </View>
+    );
+  }
+
+  return (
+    <>
+      <ScrollView style={styles.container} contentContainerStyle={containerStyle}>
+        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
+
+        {/* Header */}
+        <View style={[styles.header, isDesktop && styles.desktopHeader]}>
+          <TouchableOpacity onPress={handleGoBack} style={styles.backButton}>
+            <Text style={styles.backButtonText}>← Back</Text>
+          </TouchableOpacity>
+          <Text style={[styles.headerTitle, isDesktop && styles.desktopHeaderTitle]}>
+            {userData?.username || routeUsername}
+          </Text>
+          <View style={{ width: 60 }} />
+        </View>
+
+        {/* Profile Section */}
+        <View style={[styles.profileSection, isDesktop && styles.desktopProfileSection]}>
+          <TouchableOpacity
+            onPress={() => setProfileImageModalVisible(true)}
+            style={styles.profileImageContainer}
+          >
+            {userData?.profilePhoto ? (
+              <Image
+                source={{ uri: `${API_BASE_URL}${userData.profilePhoto}` }}
+                style={styles.profileImage}
+              />
+            ) : (
+              <View style={styles.defaultProfileImage}>
+                <Text style={styles.defaultProfileText}>
+                  {userData?.username?.[0]?.toUpperCase() || routeUsername?.[0]?.toUpperCase() || 'U'}
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
+
+          <View style={styles.profileInfo}>
+            <View style={styles.statsContainer}>
+              <View style={styles.statItem}>
+                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>
+                  {posts.length}
+                </Text>
+                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Posts</Text>
+              </View>
+              <TouchableOpacity style={styles.statItem}>
+                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>1.2K</Text>
+                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Followers</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.statItem}>
+                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>567</Text>
+                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Following</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+
+        {/* Bio Section */}
+        <View style={[styles.bioSection, isDesktop && styles.desktopBioSection]}>
+          <Text style={[styles.displayName, isDesktop && styles.desktopDisplayName]}>
+            {userData?.username || routeUsername}
+          </Text>
+          <Text style={[styles.bioText, isDesktop && styles.desktopBioText]}>
+            {userData?.bio || 'No bio available'}
+          </Text>
+        </View>
+
+        {/* Posts Grid */}
+        <View style={styles.postsContainer}>
+          {posts.length > 0 ? (
+            <FlatList
+              data={posts}
+              renderItem={renderPost}
+              keyExtractor={(item) => item._id}
+              numColumns={isDesktop ? 4 : isTablet ? 3 : 3}
+              scrollEnabled={false}
+              contentContainerStyle={styles.postsGrid}
+            />
+          ) : (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyIcon}>📷</Text>
+              <Text style={[styles.emptyTitle, isDesktop && styles.desktopEmptyTitle]}>No Posts Yet</Text>
+              <Text style={[styles.emptySubtitle, isDesktop && styles.desktopEmptySubtitle]}>
+                This user hasn't shared any posts yet.
+              </Text>
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      {/* Post Detail Modal */}
+      <PostDetailModal
+        visible={modalVisible}
+        posts={posts}
+        initialPostIndex={selectedPostIndex}
+        onClose={() => setModalVisible(false)}
+        onPostDeleted={() => {}} // Read-only, no delete
+        onCaptionUpdated={() => {}} // Read-only, no edit
+      />
+
+      {/* Profile Image Modal */}
+      <Modal
+        visible={profileImageModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setProfileImageModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setProfileImageModalVisible(false)}
+        >
+          <View style={styles.profileImageModalContainer}>
+            {userData?.profilePhoto ? (
+              <Image
+                source={{ uri: `${API_BASE_URL}${userData.profilePhoto}` }}
+                style={styles.modalProfileImage}
+              />
+            ) : (
+              <View style={styles.modalDefaultProfileImage}>
+                <Text style={styles.modalDefaultProfileText}>
+                  {userData?.username?.[0]?.toUpperCase() || routeUsername?.[0]?.toUpperCase() || 'U'}
+                </Text>
+              </View>
+            )}
+            <Text style={styles.modalUsername}>{userData?.username || routeUsername}</Text>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+    </>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
+  },
+  mobileContainer: {
+    padding: 16,
+    paddingTop: 50,
+  },
+  tabletContainer: {
+    padding: 24,
+    alignItems: 'center',
+  },
+  desktopContainer: {
+    padding: 40,
+    alignItems: 'center',
+    maxWidth: 1000,
+    alignSelf: 'center',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#eeeeee',
+    marginBottom: 24,
+  },
+  desktopHeader: {
+    marginBottom: 32,
+  },
+  backButton: {
+    padding: 8,
+  },
+  backButtonText: {
+    fontSize: 16,
+    color: '#3498db',
+    fontWeight: '600',
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#262626',
+    textAlign: 'center',
+  },
+  desktopHeaderTitle: {
+    fontSize: 24,
+  },
+  profileSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  desktopProfileSection: {
+    marginBottom: 32,
+  },
+  profileImageContainer: {
+    position: 'relative',
+    marginRight: 24,
+  },
+  profileImage: {
+    width: 86,
+    height: 86,
+    borderRadius: 43,
+    borderWidth: 2,
+    borderColor: '#3498db',
+  },
+  defaultProfileImage: {
+    width: 86,
+    height: 86,
+    borderRadius: 43,
+    backgroundColor: '#3498db',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  defaultProfileText: {
+    fontSize: 32,
+    color: '#ffffff',
+    fontWeight: 'bold',
+  },
+  profileInfo: {
+    flex: 1,
+  },
+  statsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+  },
+  statItem: {
+    alignItems: 'center',
+  },
+  statNumber: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#262626',
+  },
+  desktopStatNumber: {
+    fontSize: 20,
+  },
+  statLabel: {
+    fontSize: 14,
+    color: '#8e8e8e',
+    marginTop: 4,
+  },
+  desktopStatLabel: {
+    fontSize: 16,
+  },
+  bioSection: {
+    marginBottom: 24,
+  },
+  desktopBioSection: {
+    marginBottom: 32,
+    width: '100%',
+  },
+  displayName: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#262626',
+    marginBottom: 8,
+  },
+  desktopDisplayName: {
+    fontSize: 18,
+  },
+  bioText: {
+    fontSize: 14,
+    color: '#262626',
+    lineHeight: 20,
+  },
+  desktopBioText: {
+    fontSize: 16,
+  },
+  postsContainer: {
+    flex: 1,
+  },
+  postsGrid: {
+    gap: 2,
+  },
+  postItem: {
+    position: 'relative',
+    margin: 1,
+  },
+  postImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 4,
+  },
+  postOverlay: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  likesText: {
+    color: 'white',
+    fontSize: 12,
+    fontWeight: 'bold',
+  },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 60,
+  },
+  emptyIcon: {
+    fontSize: 64,
+    marginBottom: 16,
+  },
+  emptyTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#262626',
+    marginBottom: 8,
+  },
+  desktopEmptyTitle: {
+    fontSize: 24,
+  },
+  emptySubtitle: {
+    fontSize: 14,
+    color: '#8e8e8e',
+    textAlign: 'center',
+  },
+  desktopEmptySubtitle: {
+    fontSize: 16,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  profileImageModalContainer: {
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalProfileImage: {
+    width: 300,
+    height: 300,
+    borderRadius: 150,
+    borderWidth: 3,
+    borderColor: '#3498db',
+  },
+  modalDefaultProfileImage: {
+    width: 300,
+    height: 300,
+    borderRadius: 150,
+    backgroundColor: '#3498db',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalDefaultProfileText: {
+    fontSize: 120,
+    color: '#ffffff',
+    fontWeight: 'bold',
+  },
+  modalUsername: {
+    color: 'white',
+    fontSize: 24,
+    fontWeight: 'bold',
+    marginTop: 20,
+  },
+});
+
+export default UserProfileScreen;

@@ -20,6 +20,7 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList, "Welcome">
 
 interface User {
   _id: string;
+  userId: string;
   username: string;
   profilePhoto?: string;
 }
@@ -152,7 +153,14 @@ const SafeWelcomeScreen = () => {
           source={{ uri: item.user.profilePhoto ? `${API_BASE_URL}${item.user.profilePhoto}` : 'https://via.placeholder.com/40' }} 
           style={styles.postAvatar} 
         />
-        <Text style={styles.postUsername}>{item.user.username}</Text>
+        <TouchableOpacity 
+          onPress={() => navigation.navigate('UserProfile', { 
+            userId: item.user.userId, 
+            username: item.user.username 
+          })}
+        >
+          <Text style={styles.postUsername}>{item.user.username}</Text>
+        </TouchableOpacity>
       </View>
       <Image source={{ uri: `${API_BASE_URL}${item.imageUrl}` }} style={styles.postImage} />
       
@@ -160,6 +168,7 @@ const SafeWelcomeScreen = () => {
         <PostLikeButton 
           postId={item._id} 
           initialLiked={item.likes?.includes(item._id) || false}
+          initialLikesCount={item.likes?.length || 0}
           onLikeChange={(liked: boolean, likesCount: number) => {
             setFeed(prevFeed => 
               prevFeed.map(post => 
@@ -184,7 +193,15 @@ const SafeWelcomeScreen = () => {
       {item.caption ? (
         <View style={styles.captionContainer}>
           <Text style={styles.captionText}>
-            <Text style={styles.captionUsername}>{item.user.username}</Text> {item.caption}
+            <TouchableOpacity 
+              onPress={() => navigation.navigate('UserProfile', { 
+                userId: item.user.userId, 
+                username: item.user.username 
+              })}
+            >
+              <Text style={styles.captionUsername}>{item.user.username}</Text>
+            </TouchableOpacity>
+            <Text> {item.caption}</Text>
           </Text>
         </View>
       ) : null}
@@ -510,7 +527,7 @@ const styles = StyleSheet.create({
   postUsername: {
     fontWeight: 'bold',
     fontSize: 16,
-    color: '#2c3e50',
+    color: '#3498db',
   },
   postImage: {
     width: '100%',
@@ -544,6 +561,7 @@ const styles = StyleSheet.create({
   },
   captionUsername: {
     fontWeight: 'bold',
+    color: '#3498db',
   },
 })
 
