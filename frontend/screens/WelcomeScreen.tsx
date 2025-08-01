@@ -107,10 +107,26 @@ const SafeWelcomeScreen = () => {
   const fetchFeed = async () => {
     try {
       const token = await AsyncStorage.getItem('authToken');
+      
+      // Get current user profile to get their userId
+      const currentUserRes = await axios.get(`${API_BASE_URL}/user/profile`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      
       const res = await axios.get(`${API_BASE_URL}/user/post/feed`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      setFeed(res.data.posts || []);
+      
+      // Filter out current user's own posts from the feed
+      const allPosts = res.data.posts || [];
+      const currentUserId = currentUserRes.data.user?.userId;
+      
+      if (currentUserId) {
+        const filteredPosts = allPosts.filter((post: FeedPost) => post.user.userId !== currentUserId);
+        setFeed(filteredPosts);
+      } else {
+        setFeed(allPosts);
+      }
     } catch (err) {
       console.error('Error loading feed:', err);
     } finally {
