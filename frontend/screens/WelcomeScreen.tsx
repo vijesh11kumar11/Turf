@@ -12,6 +12,7 @@ import { API_BASE_URL } from "../config/env"
 import PostLikeButton from "./PostLikeButton"
 import PostComments from "./PostComments"
 import NotificationFeed from "./NotificationFeed"
+import ChatList from "./ChatList"
 
 const { width, height } = Dimensions.get("window")
 const isTablet = width > 768
@@ -44,7 +45,9 @@ const SafeWelcomeScreen = () => {
   const [feedLoading, setFeedLoading] = useState(true)
   const [showComments, setShowComments] = useState<string | null>(null)
   const [showNotifications, setShowNotifications] = useState(false)
+  const [showMessages, setShowMessages] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
+  const [messageUnreadCount, setMessageUnreadCount] = useState(0)
 
   const fetchProfileData = async () => {
     const username = await AsyncStorage.getItem("username")
@@ -146,6 +149,18 @@ const SafeWelcomeScreen = () => {
     }
   };
 
+  const fetchMessageUnreadCount = async () => {
+    try {
+      const token = await AsyncStorage.getItem('authToken');
+      const res = await axios.get(`${API_BASE_URL}/user/messages/unread-count`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setMessageUnreadCount(res.data.unreadCount || 0);
+    } catch (err) {
+      console.error('Error loading message unread count:', err);
+    }
+  };
+
   const handleNotificationToggle = async () => {
     if (!showNotifications) {
       // Opening notifications - mark all as read
@@ -160,12 +175,22 @@ const SafeWelcomeScreen = () => {
       }
     }
     setShowNotifications(!showNotifications);
+    setShowMessages(false); // Close messages if open
+  };
+
+  const handleMessageToggle = () => {
+    setShowMessages(!showMessages);
+    setShowNotifications(false); // Close notifications if open
+    if (!showMessages) {
+      setMessageUnreadCount(0); // Reset message unread count when opening
+    }
   };
 
   useEffect(() => {
     fetchProfileData()
     fetchFeed()
     fetchUnreadCount()
+    fetchMessageUnreadCount()
   }, [])
 
   useFocusEffect(
@@ -173,6 +198,7 @@ const SafeWelcomeScreen = () => {
       fetchProfileData()
       fetchFeed()
       fetchUnreadCount()
+      fetchMessageUnreadCount()
     }, []),
   )
 
@@ -280,17 +306,30 @@ const SafeWelcomeScreen = () => {
             <Text style={[styles.title, isDesktop && styles.desktopTitle]}>🎉 Welcome to TurfBook!</Text>
             <Text style={[styles.subtitle, isDesktop && styles.desktopSubtitle]}>Your sports social network is ready</Text>
           </View>
-          <TouchableOpacity 
-            style={styles.notificationButton}
-            onPress={handleNotificationToggle}
-          >
-            <Text style={styles.notificationIcon}>🔔</Text>
-            {unreadCount > 0 && (
-              <View style={styles.redDot}>
-                <Text style={styles.redDotText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
+          <View style={styles.headerButtons}>
+            <TouchableOpacity 
+              style={styles.notificationButton}
+              onPress={handleMessageToggle}
+            >
+              <Text style={styles.notificationIcon}>💬</Text>
+              {messageUnreadCount > 0 && (
+                <View style={styles.redDot}>
+                  <Text style={styles.redDotText}>{messageUnreadCount > 9 ? '9+' : messageUnreadCount}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity 
+              style={styles.notificationButton}
+              onPress={handleNotificationToggle}
+            >
+              <Text style={styles.notificationIcon}>🔔</Text>
+              {unreadCount > 0 && (
+                <View style={styles.redDot}>
+                  <Text style={styles.redDotText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
 
@@ -304,6 +343,19 @@ const SafeWelcomeScreen = () => {
             </TouchableOpacity>
           </View>
           <NotificationFeed />
+        </View>
+      )}
+
+      {/* Messages Panel */}
+      {showMessages && (
+        <View style={styles.notificationsPanel}>
+          <View style={styles.notificationsHeader}>
+            <Text style={styles.notificationsTitle}>Messages</Text>
+            <TouchableOpacity onPress={() => setShowMessages(false)}>
+              <Text style={styles.closeButton}>✕</Text>
+            </TouchableOpacity>
+          </View>
+          <ChatList />
         </View>
       )}
 
@@ -413,11 +465,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     width: "100%",
   },
+  headerButtons: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
   notificationButton: {
     padding: 10,
     borderRadius: 20,
     backgroundColor: "#e3f2fd",
     position: "relative",
+    marginLeft: 10,
   },
   notificationIcon: {
     fontSize: 24,

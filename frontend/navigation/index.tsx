@@ -14,6 +14,7 @@ import InstagramLikePostUpload from "../screens/NewPostUploadScreen"
 import OtpScreen from "../screens/OtpScreen"
 import OwnerDetailsScreen from "../screens/OwnerDetailsScreen"
 import TurfProfileViewScreen from "../screens/TurfProfileViewScreen"
+import ChatScreen from "../screens/ChatScreen"
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
 
@@ -91,6 +92,9 @@ const AppNavigator = () => {
 
         {/* Post Upload Screen */}
         <Stack.Screen name="PostUpload" component={InstagramLikePostUpload} />
+
+        {/* Chat Screen */}
+        <Stack.Screen name="Chat" component={ChatScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   )

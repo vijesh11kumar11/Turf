@@ -6,6 +6,7 @@ export type RootStackParamList = {
   Profile: undefined
   UserProfile: { userId: string; username: string }
   PostUpload: undefined
+  Chat: { userId: string; username: string }
   Otp: {
     phone: string
     role: "user" | "owner"

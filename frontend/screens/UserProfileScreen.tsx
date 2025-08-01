@@ -20,6 +20,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
 import PostDetailModal from './PostDetailModal';
 import ConnectButton from './ConnectButton';
+import MessageButton from './MessageButton';
 
 const { width, height } = Dimensions.get('window');
 const isTablet = width > 768;
@@ -56,6 +57,7 @@ const UserProfileScreen = () => {
   const [selectedPostIndex, setSelectedPostIndex] = useState(0);
   const [profileImageModalVisible, setProfileImageModalVisible] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [connectionKey, setConnectionKey] = useState(0); // Key to force re-render of connection components
 
   useEffect(() => {
     fetchCurrentUser();
@@ -78,6 +80,12 @@ const UserProfileScreen = () => {
     } catch (error) {
       console.error('Error fetching current user:', error);
     }
+  };
+
+  // Function to refresh connection status for both ConnectButton and MessageButton
+  const handleConnectionChange = () => {
+    console.log('Connection status changed, refreshing components...');
+    setConnectionKey(prev => prev + 1); // This will force re-render of components with this key
   };
 
   const fetchUserProfile = async () => {
@@ -220,10 +228,19 @@ const UserProfileScreen = () => {
           </Text>
         </View>
 
-        {/* Connect Button - Only show if viewing someone else's profile */}
+        {/* Connect and Message Buttons - Only show if viewing someone else's profile */}
         {userData?.userId && currentUserId && userData.userId !== currentUserId && (
-          <View style={[styles.connectButtonContainer, isDesktop && styles.desktopConnectButtonContainer]}>
-            <ConnectButton targetUserId={userData.userId} />
+          <View style={[styles.buttonContainer, isDesktop && styles.desktopButtonContainer]}>
+            <ConnectButton 
+              targetUserId={userData.userId} 
+              onConnectionChange={handleConnectionChange}
+              key={`connect-${connectionKey}`}
+            />
+            <MessageButton 
+              targetUserId={userData.userId} 
+              targetUsername={userData.username}
+              key={`message-${connectionKey}`}
+            />
           </View>
         )}
 
@@ -412,11 +429,14 @@ const styles = StyleSheet.create({
     marginBottom: 32,
     width: '100%',
   },
-  connectButtonContainer: {
+  buttonContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
     marginBottom: 24,
     paddingHorizontal: 20,
   },
-  desktopConnectButtonContainer: {
+  desktopButtonContainer: {
     marginBottom: 32,
     width: '100%',
     alignItems: 'center',

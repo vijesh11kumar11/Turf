@@ -6,9 +6,10 @@ import { API_BASE_URL } from '../config/env';
 
 interface ConnectButtonProps {
   targetUserId: string;  // The user we want to connect with
+  onConnectionChange?: () => void; // Callback when connection status changes
 }
 
-const ConnectButton: React.FC<ConnectButtonProps> = ({ targetUserId }) => {
+const ConnectButton: React.FC<ConnectButtonProps> = ({ targetUserId, onConnectionChange }) => {
   const [connectionStatus, setConnectionStatus] = useState('not_connected'); // 'not_connected', 'connected', 'turfmate'
   const [targetUsername, setTargetUsername] = useState('');
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -102,6 +103,11 @@ const ConnectButton: React.FC<ConnectButtonProps> = ({ targetUserId }) => {
         console.log('Setting new status to:', statusRes.data.status);
         
         setConnectionStatus(statusRes.data.status);
+        
+        // Call the callback to notify parent component about connection change
+        if (onConnectionChange) {
+          onConnectionChange();
+        }
       } else {
         console.log('Connect action failed:', response.data);
         Alert.alert('Error', 'Something went wrong');
