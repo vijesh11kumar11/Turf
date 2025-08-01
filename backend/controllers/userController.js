@@ -256,3 +256,49 @@ exports.getConnectionStatus = async (req, res) => {
     res.status(500).json({ error: 'Internal server error' });
   }
 };
+
+// Get connected users for current user (for sharing posts)
+exports.getConnectedUsers = async (req, res) => {
+  try {
+    const currentUserId = req.userId; // custom userId from JWT
+
+    console.log('Get Connected Users Request for user:', currentUserId);
+
+    // Find current user and populate connected users
+    const currentUser = await User.findOne({ userId: currentUserId }).populate('connectedUsers', 'userId username profilePhoto');
+
+    if (!currentUser) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Get users who are connected to current user (both directions)
+    const allUsers = await User.find({ userId: { $ne: currentUserId } }).select('userId username profilePhoto connectedUsers');
+    
+    const shareableUsers = [];
+    
+    for (const user of allUsers) {
+      // Check if current user is connected to this user
+      const isCurrentConnectedToUser = currentUser.connectedUsers.some(
+        connectedUser => connectedUser._id.toString() === user._id.toString()
+      );
+      
+      // Check if this user is connected to current user
+      const isUserConnectedToCurrent = user.connectedUsers.includes(currentUser._id);
+      
+      // They can share if either is connected to the other (turfmates)
+      if (isCurrentConnectedToUser || isUserConnectedToCurrent) {
+        shareableUsers.push({
+          userId: user.userId,
+          username: user.username,
+          profilePhoto: user.profilePhoto
+        });
+      }
+    }
+
+    console.log(`Found ${shareableUsers.length} users to share posts with`);
+    res.json({ success: true, users: shareableUsers });
+  } catch (err) {
+    console.error('Error getting connected users:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};

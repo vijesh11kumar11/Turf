@@ -29,4 +29,7 @@ router.patch('/connect', verifyToken, userController.connectUser);
 // Route to check connection status with another user
 router.get('/connection-status/:targetUserId', verifyToken, userController.getConnectionStatus);
 
+// Route to get connected users (for sharing posts)
+router.get('/connected-users', verifyToken, userController.getConnectedUsers);
+
 module.exports = router;

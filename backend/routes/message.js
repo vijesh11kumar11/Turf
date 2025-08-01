@@ -15,4 +15,7 @@ router.get('/chats', verifyToken, messageController.getChatList);
 // Get unread message count for current user
 router.get('/unread-count', verifyToken, messageController.getUnreadCount);
 
+// Share a post to another user
+router.post('/share-post', verifyToken, messageController.sharePost);
+
 module.exports = router;

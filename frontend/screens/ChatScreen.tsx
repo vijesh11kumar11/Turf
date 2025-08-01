@@ -28,7 +28,19 @@ interface Message {
     username: string;
     profilePhoto?: string;
   };
-  message: string;
+  message?: string;
+  messageType: 'text' | 'sharedPost';
+  sharedPost?: {
+    _id: string;
+    caption: string;
+    imageUrl: string;
+    user: {
+      userId: string;
+      username: string;
+      profilePhoto?: string;
+    };
+    createdAt: string;
+  };
   isRead: boolean;
   createdAt: string;
 }
@@ -137,17 +149,45 @@ const ChatScreen: React.FC = () => {
   const renderMessage = ({ item }: { item: Message }) => {
     const isOwnMessage = item.sender.userId === currentUserId;
     
+    const handleSharedPostPress = () => {
+      if (item.sharedPost) {
+        // Navigate to post detail view in the original user's profile
+        (navigation as any).navigate('UserProfile', { 
+          userId: item.sharedPost.user.userId,
+          postId: item.sharedPost._id
+        });
+      }
+    };
+    
     return (
       <View style={[
         styles.messageContainer,
         isOwnMessage ? styles.ownMessage : styles.otherMessage
       ]}>
-        <Text style={[
-          styles.messageText,
-          isOwnMessage ? styles.ownMessageText : styles.otherMessageText
-        ]}>
-          {item.message}
-        </Text>
+        {item.messageType === 'sharedPost' && item.sharedPost ? (
+          <TouchableOpacity onPress={handleSharedPostPress} style={styles.sharedPostContainer}>
+            <Image 
+              source={{ uri: `${API_BASE_URL}${item.sharedPost.imageUrl}` }} 
+              style={styles.sharedPostImage}
+              resizeMode="cover"
+            />
+            <View style={styles.sharedPostInfo}>
+              <Text style={styles.sharedPostCaption} numberOfLines={2}>
+                {item.sharedPost.caption}
+              </Text>
+              <Text style={styles.sharedPostUser}>
+                @{item.sharedPost.user.username}
+              </Text>
+            </View>
+          </TouchableOpacity>
+        ) : (
+          <Text style={[
+            styles.messageText,
+            isOwnMessage ? styles.ownMessageText : styles.otherMessageText
+          ]}>
+            {item.message}
+          </Text>
+        )}
         <Text style={[
           styles.messageTime,
           isOwnMessage ? styles.ownMessageTime : styles.otherMessageTime
@@ -341,6 +381,32 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: 'bold',
     fontSize: 16,
+  },
+  sharedPostContainer: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
+    maxWidth: 250,
+  },
+  sharedPostImage: {
+    width: '100%',
+    height: 200,
+  },
+  sharedPostInfo: {
+    padding: 12,
+  },
+  sharedPostCaption: {
+    fontSize: 14,
+    color: '#333',
+    marginBottom: 4,
+    fontWeight: '500',
+  },
+  sharedPostUser: {
+    fontSize: 12,
+    color: '#666',
+    fontWeight: 'bold',
   },
 });
 

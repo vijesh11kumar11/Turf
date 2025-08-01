@@ -4,9 +4,11 @@ const messageSchema = new mongoose.Schema(
   {
     sender: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     receiver: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-    message: { type: String, required: true },
+    message: { type: String, required: false }, // Optional for shared posts
     isRead: { type: Boolean, default: false },
     timestamp: { type: Date, default: Date.now },
+    messageType: { type: String, enum: ['text', 'sharedPost'], default: 'text' },
+    sharedPost: { type: mongoose.Schema.Types.ObjectId, ref: 'Userpost', required: false }, // Reference to shared user post
   },
   { timestamps: true }
 );

@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config/env';
 import PostLikeButton from './PostLikeButton';
 import PostComments from './PostComments';
+import SharePostModal from './SharePostModal';
 
 const { width, height } = Dimensions.get('window');
 
@@ -33,6 +34,8 @@ const PostDetailModal: React.FC<PostDetailModalProps> = ({ visible, posts, initi
   const [editingCaption, setEditingCaption] = useState<string | null>(null);
   const [tempCaption, setTempCaption] = useState('');
   const [showComments, setShowComments] = useState<string | null>(null);
+  const [shareModalVisible, setShareModalVisible] = useState(false);
+  const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
 
   useEffect(() => {
     setCurrentIndex(initialPostIndex);
@@ -195,7 +198,13 @@ const PostDetailModal: React.FC<PostDetailModalProps> = ({ visible, posts, initi
           >
             <Text style={styles.actionIcon}>💬</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.actionButton}>
+          <TouchableOpacity 
+            style={styles.actionButton}
+            onPress={() => {
+              setSelectedPostId(item._id)
+              setShareModalVisible(true)
+            }}
+          >
             <Text style={styles.actionIcon}>📤</Text>
           </TouchableOpacity>
         </View>
@@ -293,6 +302,16 @@ const PostDetailModal: React.FC<PostDetailModalProps> = ({ visible, posts, initi
           contentContainerStyle={styles.flatListContent}
         />
       </View>
+
+      {/* Share Post Modal */}
+      <SharePostModal
+        postId={selectedPostId || ''}
+        isVisible={shareModalVisible}
+        onClose={() => {
+          setShareModalVisible(false)
+          setSelectedPostId(null)
+        }}
+      />
     </Modal>
   );
 };

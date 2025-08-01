@@ -1,5 +1,6 @@
 const Message = require('../models/Message');
 const User = require('../models/User');
+const Userpost = require('../models/UserPost');
 
 // Check if two users can chat (connected or turfmates)
 const canUsersChat = async (currentUserId, targetUserId) => {
@@ -102,7 +103,15 @@ exports.getMessages = async (req, res) => {
         { sender: sender._id, receiver: receiver._id },
         { sender: receiver._id, receiver: sender._id },
       ],
-    }).populate('sender receiver', 'userId username profilePhoto').sort({ createdAt: 1 });
+    }).populate('sender receiver', 'userId username profilePhoto')
+      .populate({
+        path: 'sharedPost',
+        populate: {
+          path: 'user',
+          select: 'userId username profilePhoto'
+        }
+      })
+      .sort({ createdAt: 1 });
 
     // Mark messages as read (messages sent to current user)
     await Message.updateMany(
@@ -163,7 +172,7 @@ exports.getChatList = async (req, res) => {
             username: otherUser.username,
             profilePhoto: otherUser.profilePhoto
           },
-          lastMessage: message.message,
+          lastMessage: message.messageType === 'sharedPost' ? 'Shared a post' : message.message,
           lastMessageTime: message.createdAt,
           unreadCount
         });
@@ -202,6 +211,56 @@ exports.getUnreadCount = async (req, res) => {
     res.json({ success: true, unreadCount });
   } catch (err) {
     console.error('Error fetching unread count:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Share a post to another user
+exports.sharePost = async (req, res) => {
+  const { receiverId, postId } = req.body; // receiverId is custom userId
+  const senderUserId = req.userId; // custom userId from JWT
+
+  try {
+    console.log('Share Post Request:');
+    console.log('- Sender ID:', senderUserId);
+    console.log('- Receiver ID:', receiverId);
+    console.log('- Post ID:', postId);
+
+    // Check if users can chat
+    const canChat = await canUsersChat(senderUserId, receiverId);
+    if (!canChat) {
+      return res.status(403).json({ error: 'You cannot share posts to this user. You need to be connected first.' });
+    }
+
+    // Find users by custom userId
+    const sender = await User.findOne({ userId: senderUserId });
+    const receiver = await User.findOne({ userId: receiverId });
+
+    if (!sender || !receiver) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Check if post exists
+    const post = await Userpost.findById(postId);
+    if (!post) {
+      return res.status(404).json({ error: 'Post not found' });
+    }
+
+    // Create new message with shared post
+    const newMessage = new Message({
+      sender: sender._id, // Use MongoDB _id for internal relations
+      receiver: receiver._id,
+      messageType: 'sharedPost',
+      sharedPost: postId,
+      isRead: false
+    });
+
+    await newMessage.save();
+    
+    console.log('Post shared successfully');
+    res.json({ success: true, message: 'Post shared successfully' });
+  } catch (err) {
+    console.error('Error sharing post:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 };

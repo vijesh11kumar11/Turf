@@ -13,6 +13,7 @@ import PostLikeButton from "./PostLikeButton"
 import PostComments from "./PostComments"
 import NotificationFeed from "./NotificationFeed"
 import ChatList from "./ChatList"
+import SharePostModal from "./SharePostModal"
 
 const { width, height } = Dimensions.get("window")
 const isTablet = width > 768
@@ -48,6 +49,8 @@ const SafeWelcomeScreen = () => {
   const [showMessages, setShowMessages] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
   const [messageUnreadCount, setMessageUnreadCount] = useState(0)
+  const [shareModalVisible, setShareModalVisible] = useState(false)
+  const [selectedPostId, setSelectedPostId] = useState<string | null>(null)
 
   const fetchProfileData = async () => {
     const username = await AsyncStorage.getItem("username")
@@ -265,6 +268,15 @@ const SafeWelcomeScreen = () => {
         >
           <Text style={styles.commentButtonText}>💬 Comments</Text>
         </TouchableOpacity>
+        <TouchableOpacity 
+          style={styles.shareButton}
+          onPress={() => {
+            setSelectedPostId(item._id)
+            setShareModalVisible(true)
+          }}
+        >
+          <Text style={styles.shareButtonText}>↗ Share</Text>
+        </TouchableOpacity>
       </View>
       
       {item.caption ? (
@@ -433,6 +445,16 @@ const SafeWelcomeScreen = () => {
       <TouchableOpacity style={[styles.logoutButton, isDesktop && styles.desktopLogoutButton]} onPress={handleLogout}>
         <Text style={styles.logoutText}>Logout</Text>
       </TouchableOpacity>
+
+      {/* Share Post Modal */}
+      <SharePostModal
+        postId={selectedPostId || ''}
+        isVisible={shareModalVisible}
+        onClose={() => {
+          setShareModalVisible(false)
+          setSelectedPostId(null)
+        }}
+      />
     </ScrollView>
   )
 }
@@ -745,6 +767,15 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   commentButtonText: {
+    color: '#007AFF',
+    fontWeight: '500',
+  },
+  shareButton: {
+    marginLeft: 15,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  shareButtonText: {
     color: '#007AFF',
     fontWeight: '500',
   },
