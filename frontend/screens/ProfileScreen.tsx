@@ -55,10 +55,18 @@ const EnhancedProfileScreen = () => {
   const [selectedPostIndex, setSelectedPostIndex] = useState(0)
   const [profileImageModalVisible, setProfileImageModalVisible] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  
+  // Connection states
+  const [myConnections, setMyConnections] = useState<any[]>([])
+  const [connectors, setConnectors] = useState<any[]>([])
+  const [turfmates, setTurfmates] = useState<any[]>([])
+  const [connectionsModalVisible, setConnectionsModalVisible] = useState(false)
+  const [connectionsModalType, setConnectionsModalType] = useState<'myConnections' | 'connectors' | 'turfmates'>('myConnections')
 
   useEffect(() => {
     fetchProfileData()
     fetchPosts()
+    fetchConnectionsData()
   }, [])
 
   // Add focus listener to refresh posts when returning to this screen
@@ -137,6 +145,83 @@ const EnhancedProfileScreen = () => {
       }
       
       setPosts([])
+    }
+  }
+
+  const fetchConnectionsData = async () => {
+    try {
+      const token = await AsyncStorage.getItem("authToken")
+      if (!token) return
+
+      // Get current user profile first
+      const currentUserResponse = await axios.get(`${API_BASE_URL}/user/profile`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+
+      if (!currentUserResponse.data.success) return
+      const currentUserId = currentUserResponse.data.user.userId
+
+      console.log('Fetching connections for current user:', currentUserId)
+
+      // Fetch all users and categorize them
+      const response = await axios.get(`${API_BASE_URL}/user/all-users`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+
+      if (response.data.success) {
+        const users = response.data.users
+        console.log('Fetched users count:', users.length)
+        console.log('Sample users:', users.slice(0, 3).map(u => ({ userId: u.userId, username: u.username })))
+
+        // Categorize connections
+        const myConnectionsList: any[] = []
+        const connectorsList: any[] = []
+        const turfmatesList: any[] = []
+
+        for (const user of users) {
+          // Skip if user doesn't have userId or is current user
+          if (!user.userId || user.userId === currentUserId) continue
+
+          try {
+            // Check connection status
+            const connectionResponse = await axios.get(
+              `${API_BASE_URL}/user/connection-status/${user.userId}`,
+              { headers: { Authorization: `Bearer ${token}` } }
+            )
+
+            const { isCurrentConnectedToTarget, isTargetConnectedToCurrent } = connectionResponse.data
+
+            if (isCurrentConnectedToTarget && isTargetConnectedToCurrent) {
+              // Both connected = Turfmate
+              turfmatesList.push(user)
+              console.log(`${user.username} added to Turfmates`)
+            } else if (isCurrentConnectedToTarget) {
+              // I connected to them = My Connection
+              myConnectionsList.push(user)
+              console.log(`${user.username} added to My Connections`)
+            } else if (isTargetConnectedToCurrent) {
+              // They connected to me = Connector
+              connectorsList.push(user)
+              console.log(`${user.username} added to Connectors`)
+            }
+          } catch (error) {
+            console.error(`Error checking connection status for user ${user.userId}:`, error)
+            // Continue with next user if connection check fails
+            continue
+          }
+        }
+
+        console.log('Final connection counts:')
+        console.log('- My Connections:', myConnectionsList.length)
+        console.log('- Connectors:', connectorsList.length)
+        console.log('- Turfmates:', turfmatesList.length)
+
+        setMyConnections(myConnectionsList)
+        setConnectors(connectorsList)
+        setTurfmates(turfmatesList)
+      }
+    } catch (error) {
+      console.error("Error fetching connections data:", error)
     }
   }
 
@@ -329,13 +414,35 @@ const EnhancedProfileScreen = () => {
                 <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>{posts.length}</Text>
                 <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Posts</Text>
               </View>
-              <TouchableOpacity style={styles.statItem}>
-                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>1.2K</Text>
-                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Followers</Text>
+              <TouchableOpacity 
+                style={styles.statItem}
+                onPress={() => {
+                  setConnectionsModalType('myConnections')
+                  setConnectionsModalVisible(true)
+                }}
+              >
+                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>{myConnections.length}</Text>
+                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>My Connections</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.statItem}>
-                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>567</Text>
-                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Following</Text>
+              <TouchableOpacity 
+                style={styles.statItem}
+                onPress={() => {
+                  setConnectionsModalType('connectors')
+                  setConnectionsModalVisible(true)
+                }}
+              >
+                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>{connectors.length}</Text>
+                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Connectors</Text>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={styles.statItem}
+                onPress={() => {
+                  setConnectionsModalType('turfmates')
+                  setConnectionsModalVisible(true)
+                }}
+              >
+                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>{turfmates.length}</Text>
+                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Turfmates</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -453,6 +560,60 @@ const EnhancedProfileScreen = () => {
           ));
         }}
       />
+
+      {/* Connections Modal */}
+      <Modal
+        visible={connectionsModalVisible}
+        animationType="slide"
+        onRequestClose={() => setConnectionsModalVisible(false)}
+      >
+        <View style={styles.connectionsModalContainer}>
+          <View style={styles.connectionsModalHeader}>
+            <TouchableOpacity onPress={() => setConnectionsModalVisible(false)}>
+              <Text style={styles.modalCloseButton}>✕</Text>
+            </TouchableOpacity>
+            <Text style={styles.connectionsModalTitle}>
+              {connectionsModalType === 'myConnections' ? 'My Connections' :
+               connectionsModalType === 'connectors' ? 'Connectors' : 'Turfmates'}
+            </Text>
+            <View style={{ width: 30 }} />
+          </View>
+          <FlatList
+            data={
+              connectionsModalType === 'myConnections' ? myConnections :
+              connectionsModalType === 'connectors' ? connectors : turfmates
+            }
+            keyExtractor={(item) => item.userId}
+            renderItem={({ item }) => (
+              <TouchableOpacity
+                style={styles.connectionItem}
+                onPress={() => {
+                  setConnectionsModalVisible(false)
+                  navigation.navigate('UserProfile', { 
+                    userId: item.userId, 
+                    username: item.username 
+                  })
+                }}
+              >
+                <Image
+                  source={{ 
+                    uri: item.profilePhoto ? 
+                      `${API_BASE_URL}${item.profilePhoto}` : 
+                      'https://via.placeholder.com/50'
+                  }}
+                  style={styles.connectionAvatar}
+                />
+                <View style={styles.connectionInfo}>
+                  <Text style={styles.connectionUsername}>{item.username}</Text>
+                  <Text style={styles.connectionUserId}>@{item.userId}</Text>
+                </View>
+              </TouchableOpacity>
+            )}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.connectionsModalContent}
+          />
+        </View>
+      </Modal>
 
       {/* Profile Image Modal */}
       <Modal
@@ -847,6 +1008,62 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: "bold",
     marginTop: 20,
+  },
+  // Connections Modal Styles
+  connectionsModalContainer: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+  },
+  connectionsModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e0e0e0',
+    paddingTop: 50,
+  },
+  modalCloseButton: {
+    fontSize: 24,
+    color: '#666',
+    width: 30,
+    textAlign: 'center',
+  },
+  connectionsModalTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#333',
+  },
+  connectionsModalContent: {
+    padding: 20,
+  },
+  connectionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
+  },
+  connectionAvatar: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    marginRight: 15,
+    backgroundColor: '#f0f0f0',
+  },
+  connectionInfo: {
+    flex: 1,
+  },
+  connectionUsername: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 2,
+  },
+  connectionUserId: {
+    fontSize: 14,
+    color: '#666',
   },
 })
 

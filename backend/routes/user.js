@@ -32,4 +32,10 @@ router.get('/connection-status/:targetUserId', verifyToken, userController.getCo
 // Route to get connected users (for sharing posts)
 router.get('/connected-users', verifyToken, userController.getConnectedUsers);
 
+// Route to get all users (for connections display)
+router.get('/all-users', verifyToken, userController.getAllUsers);
+
+// Route to get connections for a specific user
+router.get('/connections/:targetUserId', verifyToken, userController.getUserConnections);
+
 module.exports = router;

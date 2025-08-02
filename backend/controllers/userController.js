@@ -218,11 +218,18 @@ exports.getConnectionStatus = async (req, res) => {
     console.log('- Current User ID:', currentUserId);
     console.log('- Target User ID:', targetUserId);
 
+    // Validate targetUserId
+    if (!targetUserId || targetUserId === 'undefined') {
+      console.log('- Error: Invalid target user ID');
+      return res.status(400).json({ error: 'Invalid target user ID' });
+    }
+
     // Find users by custom userId field
     const currentUser = await User.findOne({ userId: currentUserId }).populate('connectedUsers');
     const targetUser = await User.findOne({ userId: targetUserId }).populate('connectedUsers');
 
     if (!currentUser || !targetUser) {
+      console.log('- Error: User not found - Current:', !!currentUser, 'Target:', !!targetUser);
       return res.status(404).json({ error: 'User not found' });
     }
 
@@ -243,6 +250,11 @@ exports.getConnectionStatus = async (req, res) => {
     } else if (isCurrentConnectedToTarget) {
       status = 'connected'; // Current user connected to target
     }
+
+    console.log('- Connection Status Result:');
+    console.log('  - Status:', status);
+    console.log('  - Current -> Target:', isCurrentConnectedToTarget);
+    console.log('  - Target -> Current:', isTargetConnectedToCurrent);
 
     res.json({
       success: true,
@@ -299,6 +311,115 @@ exports.getConnectedUsers = async (req, res) => {
     res.json({ success: true, users: shareableUsers });
   } catch (err) {
     console.error('Error getting connected users:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Get all users (for connections display)
+exports.getAllUsers = async (req, res) => {
+  try {
+    const currentUserId = req.userId; // custom userId from JWT
+
+    console.log('Get All Users Request for user:', currentUserId);
+
+    // Get all users except current user
+    const users = await User.find({ userId: { $ne: currentUserId } }).select('userId username profilePhoto connectedUsers');
+
+    const userList = users.map(user => ({
+      userId: user.userId,
+      username: user.username,
+      profilePhoto: user.profilePhoto
+    }));
+
+    console.log(`Found ${userList.length} users`);
+    console.log('Sample users:', userList.slice(0, 3).map(u => ({ userId: u.userId, username: u.username })));
+    
+    res.json({ success: true, users: userList });
+  } catch (err) {
+    console.error('Error getting all users:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Get connections for a specific user (for viewing other user's profiles)
+exports.getUserConnections = async (req, res) => {
+  try {
+    const { targetUserId } = req.params; // The user whose connections we want to see
+    const currentUserId = req.userId; // Current user from JWT
+
+    console.log('Get User Connections Request:');
+    console.log('- Target User ID:', targetUserId);
+    console.log('- Current User ID:', currentUserId);
+
+    // Validate targetUserId
+    if (!targetUserId || targetUserId === 'undefined') {
+      return res.status(400).json({ error: 'Invalid target user ID' });
+    }
+
+    // Find the target user
+    const targetUser = await User.findOne({ userId: targetUserId }).populate('connectedUsers');
+    if (!targetUser) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Get all users to categorize connections
+    const allUsers = await User.find({ userId: { $ne: targetUserId } }).select('userId username profilePhoto connectedUsers');
+
+    const myConnectionsList = []; // Users that target user connected to
+    const connectorsList = []; // Users that connected to target user
+    const turfmatesList = []; // Users with mutual connections with target user
+
+    for (const user of allUsers) {
+      if (!user.userId) continue;
+
+      // Check if target user is connected to this user
+      const isTargetConnectedToUser = targetUser.connectedUsers.some(
+        connectedUser => connectedUser._id.toString() === user._id.toString()
+      );
+
+      // Check if this user is connected to target user
+      const isUserConnectedToTarget = user.connectedUsers.some(
+        connectedUser => connectedUser._id.toString() === targetUser._id.toString()
+      );
+
+      if (isTargetConnectedToUser && isUserConnectedToTarget) {
+        // Mutual connection = Turfmate
+        turfmatesList.push({
+          userId: user.userId,
+          username: user.username,
+          profilePhoto: user.profilePhoto
+        });
+      } else if (isTargetConnectedToUser) {
+        // Target connected to user = My Connection
+        myConnectionsList.push({
+          userId: user.userId,
+          username: user.username,
+          profilePhoto: user.profilePhoto
+        });
+      } else if (isUserConnectedToTarget) {
+        // User connected to target = Connector
+        connectorsList.push({
+          userId: user.userId,
+          username: user.username,
+          profilePhoto: user.profilePhoto
+        });
+      }
+    }
+
+    console.log('Connection counts for user', targetUserId);
+    console.log('- My Connections:', myConnectionsList.length);
+    console.log('- Connectors:', connectorsList.length);
+    console.log('- Turfmates:', turfmatesList.length);
+
+    res.json({
+      success: true,
+      myConnections: myConnectionsList,
+      connectors: connectorsList,
+      turfmates: turfmatesList
+    });
+
+  } catch (err) {
+    console.error('Error getting user connections:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 };

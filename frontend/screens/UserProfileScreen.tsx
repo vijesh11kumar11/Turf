@@ -59,10 +59,18 @@ const UserProfileScreen = () => {
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [connectionKey, setConnectionKey] = useState(0); // Key to force re-render of connection components
 
+  // Connection states for the viewed user
+  const [myConnections, setMyConnections] = useState<any[]>([])
+  const [connectors, setConnectors] = useState<any[]>([])
+  const [turfmates, setTurfmates] = useState<any[]>([])
+  const [connectionsModalVisible, setConnectionsModalVisible] = useState(false)
+  const [connectionsModalType, setConnectionsModalType] = useState<'myConnections' | 'connectors' | 'turfmates'>('myConnections')
+
   useEffect(() => {
     fetchCurrentUser();
     fetchUserProfile();
     fetchUserPosts();
+    fetchConnectionsData();
   }, [userId]);
 
   const fetchCurrentUser = async () => {
@@ -124,6 +132,35 @@ const UserProfileScreen = () => {
       setLoading(false);
     }
   };
+
+  const fetchConnectionsData = async () => {
+    try {
+      const token = await AsyncStorage.getItem("authToken")
+      if (!token || !userId) return
+
+      console.log('Fetching connections for viewed user:', userId)
+
+      // Use the new endpoint to get connections for the specific user
+      const response = await axios.get(`${API_BASE_URL}/user/connections/${userId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+
+      if (response.data.success) {
+        const { myConnections, connectors, turfmates } = response.data
+
+        console.log('Connection counts for viewed user:')
+        console.log('- My Connections:', myConnections.length)
+        console.log('- Connectors:', connectors.length)
+        console.log('- Turfmates:', turfmates.length)
+
+        setMyConnections(myConnections)
+        setConnectors(connectors)
+        setTurfmates(turfmates)
+      }
+    } catch (error) {
+      console.error("Error fetching connections data:", error)
+    }
+  }
 
   const handleGoBack = () => {
     if (navigation.canGoBack()) {
@@ -206,13 +243,41 @@ const UserProfileScreen = () => {
                 </Text>
                 <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Posts</Text>
               </View>
-              <TouchableOpacity style={styles.statItem}>
-                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>1.2K</Text>
-                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Followers</Text>
+              <TouchableOpacity 
+                style={styles.statItem}
+                onPress={() => {
+                  setConnectionsModalType('connectors')
+                  setConnectionsModalVisible(true)
+                }}
+              >
+                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>
+                  {connectors.length}
+                </Text>
+                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Connectors</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.statItem}>
-                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>567</Text>
-                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Following</Text>
+              <TouchableOpacity 
+                style={styles.statItem}
+                onPress={() => {
+                  setConnectionsModalType('myConnections')
+                  setConnectionsModalVisible(true)
+                }}
+              >
+                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>
+                  {myConnections.length}
+                </Text>
+                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Connections</Text>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={styles.statItem}
+                onPress={() => {
+                  setConnectionsModalType('turfmates')
+                  setConnectionsModalVisible(true)
+                }}
+              >
+                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>
+                  {turfmates.length}
+                </Text>
+                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Turfmates</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -305,6 +370,61 @@ const UserProfileScreen = () => {
             <Text style={styles.modalUsername}>{userData?.username || routeUsername}</Text>
           </View>
         </TouchableOpacity>
+      </Modal>
+
+      {/* Connections Modal */}
+      <Modal
+        visible={connectionsModalVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setConnectionsModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.connectionsModalContainer}>
+            <View style={styles.connectionsModalHeader}>
+              <TouchableOpacity onPress={() => setConnectionsModalVisible(false)}>
+                <Text style={styles.connectionsModalClose}>✕</Text>
+              </TouchableOpacity>
+              <Text style={styles.connectionsModalTitle}>
+                {connectionsModalType === 'myConnections' && `${userData?.username || routeUsername}'s Connections`}
+                {connectionsModalType === 'connectors' && `${userData?.username || routeUsername}'s Connectors`}
+                {connectionsModalType === 'turfmates' && `${userData?.username || routeUsername}'s Turfmates`}
+              </Text>
+              <View style={{ width: 24 }} />
+            </View>
+            
+            <FlatList
+              data={
+                connectionsModalType === 'myConnections' ? myConnections :
+                connectionsModalType === 'connectors' ? connectors : turfmates
+              }
+              keyExtractor={(item) => item.userId}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  style={styles.connectionItem}
+                  onPress={() => {
+                    setConnectionsModalVisible(false)
+                    navigation.navigate('UserProfile', { 
+                      userId: item.userId, 
+                      username: item.username 
+                    })
+                  }}
+                >
+                  <Image
+                    source={
+                      item.profilePhoto 
+                        ? { uri: `${API_BASE_URL}${item.profilePhoto}` }
+                        : require('../assets/default-logo.png')
+                    }
+                    style={styles.connectionProfilePhoto}
+                  />
+                  <Text style={styles.connectionUsername}>{item.username}</Text>
+                </TouchableOpacity>
+              )}
+              showsVerticalScrollIndicator={false}
+            />
+          </View>
+        </View>
       </Modal>
     </>
   );
@@ -548,6 +668,54 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: 'bold',
     marginTop: 20,
+  },
+  connectionsModalContainer: {
+    backgroundColor: 'white',
+    borderRadius: 20,
+    marginHorizontal: 20,
+    marginVertical: 100,
+    maxHeight: '80%',
+    overflow: 'hidden',
+  },
+  connectionsModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#eeeeee',
+  },
+  connectionsModalClose: {
+    fontSize: 24,
+    color: '#8e8e8e',
+    fontWeight: 'bold',
+    width: 24,
+    textAlign: 'center',
+  },
+  connectionsModalTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#262626',
+    textAlign: 'center',
+    flex: 1,
+  },
+  connectionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f5f5f5',
+  },
+  connectionProfilePhoto: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    marginRight: 12,
+  },
+  connectionUsername: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#262626',
   },
 });
 
