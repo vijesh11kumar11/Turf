@@ -189,7 +189,10 @@ const PostDetailModal: React.FC<PostDetailModalProps> = ({ visible, posts, initi
         <View style={styles.leftActions}>
           {/* Like Button */}
           <View style={styles.actionButton}>
-            <PostLikeButton postId={item._id} />
+            <PostLikeButton 
+              postId={item._id} 
+              initialLikesCount={item.likesCount || item.likes?.length || 0}
+            />
           </View>
           {/* Comment Button */}
           <TouchableOpacity 
@@ -215,7 +218,7 @@ const PostDetailModal: React.FC<PostDetailModalProps> = ({ visible, posts, initi
 
       {/* Likes Count */}
       <View style={styles.likesContainer}>
-        <Text style={styles.likesText}>{item.likes?.length || 0} likes</Text>
+        <Text style={styles.likesText}>{item.likesCount || item.likes?.length || 0} likes</Text>
       </View>
       
       {/* Caption Section */}

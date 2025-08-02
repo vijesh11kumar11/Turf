@@ -125,6 +125,7 @@ const EnhancedProfileScreen = () => {
         ...post,
         username: storedUsername,
         createdAt: post.createdAt || new Date().toISOString(),
+        likesCount: post.likes?.length || post.likesCount || 0,
       })) : []
 
       setPosts(postsData)
@@ -163,65 +164,29 @@ const EnhancedProfileScreen = () => {
 
       console.log('Fetching connections for current user:', currentUserId)
 
-      // Fetch all users and categorize them
-      const response = await axios.get(`${API_BASE_URL}/user/all-users`, {
+      // Use the new getUserConnections endpoint for current user
+      const connectionsResponse = await axios.get(`${API_BASE_URL}/user/connections/${currentUserId}`, {
         headers: { Authorization: `Bearer ${token}` },
       })
 
-      if (response.data.success) {
-        const users = response.data.users
-        console.log('Fetched users count:', users.length)
-        console.log('Sample users:', users.slice(0, 3).map(u => ({ userId: u.userId, username: u.username })))
+      if (connectionsResponse.data.success) {
+        const { myConnections, connectors, turfmates } = connectionsResponse.data
 
-        // Categorize connections
-        const myConnectionsList: any[] = []
-        const connectorsList: any[] = []
-        const turfmatesList: any[] = []
+        console.log('ProfileScreen - Connection counts from backend:')
+        console.log('- My Connections:', myConnections.length)
+        console.log('- Connectors:', connectors.length)
+        console.log('- Turfmates:', turfmates.length)
 
-        for (const user of users) {
-          // Skip if user doesn't have userId or is current user
-          if (!user.userId || user.userId === currentUserId) continue
-
-          try {
-            // Check connection status
-            const connectionResponse = await axios.get(
-              `${API_BASE_URL}/user/connection-status/${user.userId}`,
-              { headers: { Authorization: `Bearer ${token}` } }
-            )
-
-            const { isCurrentConnectedToTarget, isTargetConnectedToCurrent } = connectionResponse.data
-
-            if (isCurrentConnectedToTarget && isTargetConnectedToCurrent) {
-              // Both connected = Turfmate
-              turfmatesList.push(user)
-              console.log(`${user.username} added to Turfmates`)
-            } else if (isCurrentConnectedToTarget) {
-              // I connected to them = My Connection
-              myConnectionsList.push(user)
-              console.log(`${user.username} added to My Connections`)
-            } else if (isTargetConnectedToCurrent) {
-              // They connected to me = Connector
-              connectorsList.push(user)
-              console.log(`${user.username} added to Connectors`)
-            }
-          } catch (error) {
-            console.error(`Error checking connection status for user ${user.userId}:`, error)
-            // Continue with next user if connection check fails
-            continue
-          }
-        }
-
-        console.log('Final connection counts:')
-        console.log('- My Connections:', myConnectionsList.length)
-        console.log('- Connectors:', connectorsList.length)
-        console.log('- Turfmates:', turfmatesList.length)
-
-        setMyConnections(myConnectionsList)
-        setConnectors(connectorsList)
-        setTurfmates(turfmatesList)
+        setMyConnections(myConnections)
+        setConnectors(connectors)
+        setTurfmates(turfmates)
       }
     } catch (error) {
       console.error("Error fetching connections data:", error)
+      // Fallback to empty arrays if endpoint fails
+      setMyConnections([])
+      setConnectors([])
+      setTurfmates([])
     }
   }
 
