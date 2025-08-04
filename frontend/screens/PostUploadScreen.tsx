@@ -24,6 +24,13 @@ import axios from "axios"
 import { API_BASE_URL } from "../config/env"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 
+type MediaAsset = {
+  uri: string;
+  type: string;
+  width?: number;
+  height?: number;
+};
+
 const { width, height } = Dimensions.get("window")
 const isTablet = width > 768
 const isDesktop = width > 1024
@@ -35,7 +42,7 @@ interface PostUploadScreenProps {
 
 const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }) => {
   const [description, setDescription] = useState("")
-  const [media, setMedia] = useState<any>(null)
+  const [media, setMedia] = useState<MediaAsset | null>(null)
   const [isUploading, setIsUploading] = useState(false)
   const [contentType, setContentType] = useState<"post" | "reel">("post")
   
@@ -74,13 +81,19 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
 
   const pickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
+      mediaTypes: contentType === 'post' ? ImagePicker.MediaTypeOptions.Images : ImagePicker.MediaTypeOptions.Videos,
       allowsEditing: true,
-      aspect: [1, 1],
+      aspect: contentType === 'post' ? [1, 1] : undefined,
       quality: 0.8,
     })
     if (!result.canceled && result.assets.length > 0) {
-      setMedia(result.assets[0])
+      const asset = result.assets[0]
+      setMedia({
+        uri: asset.uri,
+        type: contentType === 'post' ? 'image' : 'video',
+        width: asset.width,
+        height: asset.height,
+      })
     }
   }
 
@@ -94,13 +107,19 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
     }
 
     const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ["images"],
+      mediaTypes: contentType === 'post' ? ImagePicker.MediaTypeOptions.Images : ImagePicker.MediaTypeOptions.Videos,
       allowsEditing: true,
-      aspect: [1, 1],
+      aspect: contentType === 'post' ? [1, 1] : undefined,
       quality: 0.8,
     })
     if (!result.canceled && result.assets.length > 0) {
-      setMedia(result.assets[0])
+      const asset = result.assets[0]
+      setMedia({
+        uri: asset.uri,
+        type: contentType === 'post' ? 'image' : 'video',
+        width: asset.width,
+        height: asset.height,
+      })
     }
   }
 
@@ -110,7 +129,7 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
     } else {
       Alert.alert(
         "Select Media",
-        "Choose how you'd like to add media",
+        `Choose how you'd like to add ${contentType === 'post' ? 'photo' : 'video'}`,
         [
           { text: "Camera", onPress: takePhoto },
           { text: "Gallery", onPress: pickImage },
@@ -122,7 +141,7 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
 
   const handleUploadPost = async () => {
     if (!media) {
-      Alert.alert("Error", "Please select an image.")
+      Alert.alert("Error", `Please select ${contentType === 'post' ? 'an image' : 'a video'}.`)
       return
     }
 
@@ -155,16 +174,17 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
       }
 
       if (media.uri) {
-        const fileName = `post_${Date.now()}.jpg`
-        const mimeType = "image/jpeg"
+        const fileExtension = media.type === 'image' ? 'jpg' : 'mp4'
+        const fileName = `${contentType}_${Date.now()}.${fileExtension}`
+        const mimeType = media.type === 'image' ? "image/jpeg" : "video/mp4"
 
         if (Platform.OS === 'web') {
           const response = await fetch(media.uri)
           const blob = await response.blob()
           const file = new File([blob], fileName, { type: mimeType })
-          formData.append("image", file)
+          formData.append(media.type === 'image' ? "image" : "media", file)
         } else {
-          formData.append("image", {
+          formData.append(media.type === 'image' ? "image" : "media", {
             uri: media.uri,
             name: fileName,
             type: mimeType,
@@ -172,7 +192,9 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
         }
       }
 
-      const response = await axios.post(`${API_BASE_URL}/user/post/upload`, formData, {
+      // Use different endpoints for user posts vs turf posts
+      const endpoint = userRole === 'owner' ? '/turf/upload-post' : '/user/post/upload'
+      const response = await axios.post(`${API_BASE_URL}${endpoint}`, formData, {
         headers: {
           "Content-Type": "multipart/form-data",
           Authorization: `Bearer ${token}`,
@@ -180,11 +202,11 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
         timeout: 30000,
       })
 
-      Alert.alert("Success", "Post uploaded successfully!")
+      Alert.alert("Success", `${contentType === 'post' ? 'Post' : 'Reel'} uploaded successfully!`)
       navigation.goBack()
     } catch (err: any) {
       console.error("Upload error:", err.response?.data || err.message)
-      const errorMessage = err.response?.data?.error || err.response?.data?.message || "Failed to upload post."
+      const errorMessage = err.response?.data?.error || err.response?.data?.message || `Failed to upload ${contentType}.`
       Alert.alert("Upload Error", errorMessage)
     } finally {
       setIsUploading(false)
@@ -202,8 +224,8 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
                 <Image source={{ uri: media.uri }} style={styles.desktopMediaPreview} />
               ) : (
                 <TouchableOpacity style={styles.desktopMediaPlaceholder} onPress={showMediaOptions}>
-                  <Text style={styles.desktopMediaIcon}>📷</Text>
-                  <Text style={styles.desktopMediaText}>Add Photo</Text>
+                  <Text style={styles.desktopMediaIcon}>{contentType === 'post' ? '📷' : '🎥'}</Text>
+                  <Text style={styles.desktopMediaText}>Add {contentType === 'post' ? 'Photo' : 'Video'}</Text>
                 </TouchableOpacity>
               )}
               {media && (
@@ -214,9 +236,30 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
             </View>
             
             <View style={styles.desktopFormSection}>
+              {/* Content Type Selector */}
+              <View style={styles.desktopTypeSelector}>
+                <TouchableOpacity
+                  style={[styles.desktopTypeButton, contentType === 'post' && styles.desktopActiveType]}
+                  onPress={() => setContentType('post')}
+                >
+                  <Text style={[styles.desktopTypeText, contentType === 'post' && styles.desktopActiveTypeText]}>
+                    📷 Post
+                  </Text>
+                </TouchableOpacity>
+               
+                <TouchableOpacity
+                  style={[styles.desktopTypeButton, contentType === 'reel' && styles.desktopActiveType]}
+                  onPress={() => setContentType('reel')}
+                >
+                  <Text style={[styles.desktopTypeText, contentType === 'reel' && styles.desktopActiveTypeText]}>
+                    🎥 Reel
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
               <TextInput
                 style={styles.desktopCaptionInput}
-                placeholder="Write a caption..."
+                placeholder={`Write a ${contentType} caption...`}
                 placeholderTextColor="#8e8e93"
                 value={description}
                 onChangeText={setDescription}
@@ -252,6 +295,27 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
         ]}
       >
         <ScrollView showsVerticalScrollIndicator={false} style={styles.scrollView}>
+          {/* Content Type Selector */}
+          <View style={styles.typeSelector}>
+            <TouchableOpacity
+              style={[styles.typeButton, contentType === 'post' && styles.activeType]}
+              onPress={() => setContentType('post')}
+            >
+              <Text style={[styles.typeText, contentType === 'post' && styles.activeTypeText]}>
+                📷 Post
+              </Text>
+            </TouchableOpacity>
+           
+            <TouchableOpacity
+              style={[styles.typeButton, contentType === 'reel' && styles.activeType]}
+              onPress={() => setContentType('reel')}
+            >
+              <Text style={[styles.typeText, contentType === 'reel' && styles.activeTypeText]}>
+                🎥 Reel
+              </Text>
+            </TouchableOpacity>
+          </View>
+
           {/* Media Section */}
           {media ? (
             <View style={styles.mediaPreview}>
@@ -262,8 +326,8 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
             </View>
           ) : (
             <TouchableOpacity style={styles.mediaSelector} onPress={showMediaOptions}>
-              <Text style={styles.mediaSelectorIcon}>📷</Text>
-              <Text style={styles.mediaSelectorText}>Tap to add photo</Text>
+              <Text style={styles.mediaSelectorIcon}>{contentType === 'post' ? '📷' : '🎥'}</Text>
+              <Text style={styles.mediaSelectorText}>Tap to add {contentType === 'post' ? 'photo' : 'video'}</Text>
             </TouchableOpacity>
           )}
 
@@ -271,7 +335,7 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
           <View style={styles.captionContainer}>
             <TextInput
               style={styles.captionInput}
-              placeholder="Write a caption..."
+              placeholder={`Write a ${contentType} caption...`}
               placeholderTextColor="#8e8e93"
               value={description}
               onChangeText={setDescription}
@@ -314,7 +378,7 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
           </TouchableOpacity>
         )}
         <Text style={[styles.title, isDesktop && styles.desktopTitle]}>
-          {isDesktop ? "Create new post" : "New post"}
+          {isDesktop ? `Create new ${contentType}` : `New ${contentType}`}
         </Text>
         <TouchableOpacity
           onPress={handleUploadPost}
@@ -416,6 +480,34 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
+  // Content Type Selector Styles
+  typeSelector: {
+    flexDirection: "row",
+    margin: 16,
+    borderRadius: 12,
+    overflow: "hidden",
+    backgroundColor: "#1c1c1e",
+  },
+  typeButton: {
+    flex: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    backgroundColor: "#1c1c1e",
+  },
+  activeType: {
+    backgroundColor: "#0095f6",
+  },
+  typeText: {
+    fontSize: 16,
+    color: "#8e8e93",
+    fontWeight: "500",
+  },
+  activeTypeText: {
+    color: "#ffffff",
+    fontWeight: "600",
+  },
+
   // Desktop Layout
   desktopContainer: {
     flex: 1,
@@ -480,6 +572,34 @@ const styles = StyleSheet.create({
   desktopFormSection: {
     width: 340,
     padding: 24,
+  },
+  desktopTypeSelector: {
+    flexDirection: "row",
+    marginBottom: 20,
+    borderRadius: 8,
+    overflow: "hidden",
+    backgroundColor: "#f8f9fa",
+    borderWidth: 1,
+    borderColor: "#efefef",
+  },
+  desktopTypeButton: {
+    flex: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    backgroundColor: "#f8f9fa",
+  },
+  desktopActiveType: {
+    backgroundColor: "#0095f6",
+  },
+  desktopTypeText: {
+    fontSize: 16,
+    color: "#8e8e93",
+    fontWeight: "500",
+  },
+  desktopActiveTypeText: {
+    color: "#ffffff",
+    fontWeight: "600",
   },
   desktopCaptionInput: {
     fontSize: 16,

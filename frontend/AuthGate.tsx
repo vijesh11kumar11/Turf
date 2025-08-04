@@ -7,12 +7,19 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { RootStackParamList } from './types/navigation';
 import RoleSelectScreen from './screens/RoleSelectScreen';
 import LoginScreen from './screens/LoginScreen';
+import OwnerEmailLoginScreen from './screens/OwnerEmailLoginScreen';
 import OtpScreen from './screens/OtpScreen';
 import WelcomeScreen from './screens/WelcomeScreen';
-import OwnerDetailsScreen from './screens/OwnerDetailsScreen'; // Import OwnerDetailsScreen
-import TurfProfileViewScreen from './screens/TurfProfileViewScreen'; // Import TurfProfileViewScreen
-import PostUploadScreen from './screens/PostUploadScreen'; // Import PostUploadScreen
-import ProfileScreen from './screens/ProfileScreen'; // Import the Profile Screen
+import OwnerDetailsScreen from './screens/OwnerDetailsScreen';
+import TurfProfileViewScreen from './screens/TurfProfileViewScreen';
+import PostUploadScreen from './screens/PostUploadScreen';
+import PostFeedScreen from './screens/PostFeedScreen';
+import ProfileScreen from './screens/ProfileScreen';
+import ChatList from './screens/ChatList';
+import ChatConversationScreen from './screens/ChatConversationScreen';
+import FollowersFollowingScreen from './screens/FollowersFollowingScreen';
+import NotificationScreen from './screens/NotificationScreen';
+import PostViewScreen from './screens/PostViewScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -106,12 +113,19 @@ const AuthGate = () => {
       >
         <Stack.Screen name="RoleSelect" component={RoleSelectScreen} />
         <Stack.Screen name="Login" component={LoginScreen} />
+        <Stack.Screen name="OwnerEmailLogin" component={OwnerEmailLoginScreen} />
         <Stack.Screen name="Otp" component={OtpScreen} />
         <Stack.Screen name="Welcome" component={WelcomeScreen} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="OwnerDetails" component={OwnerDetailsScreen} />
         <Stack.Screen name="TurfProfileView" component={TurfProfileViewScreen} />
         <Stack.Screen name="PostUpload" component={PostUploadScreen} />
+        <Stack.Screen name="PostFeed" component={PostFeedScreen} />
+        <Stack.Screen name="ChatList" component={ChatList} />
+        <Stack.Screen name="ChatConversation" component={ChatConversationScreen} />
+        <Stack.Screen name="FollowersFollowing" component={FollowersFollowingScreen} />
+        <Stack.Screen name="Notifications" component={NotificationScreen} />
+        <Stack.Screen name="PostView" component={PostViewScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

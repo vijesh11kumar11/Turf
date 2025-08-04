@@ -44,8 +44,13 @@ app.use('/user', require('./routes/user')); // ✅ Use user.js instead of userRo
 app.use('/owner', require('./routes/owner'));
 app.use('/turf', require('./routes/turf'));
 
+const chatRoutes = require('./routes/ownerChat');
+app.use('/chat', chatRoutes); // mounted as /chat/:ownerId/...
+
+
 const followRoutes = require('./routes/follow');
 app.use('/follow', followRoutes); // mounted as /follow/:ownerId/follow
+
 
 // Health
 app.get('/health', (_, res) => res.json({ status: 'OK' }));

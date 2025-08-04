@@ -6,15 +6,24 @@ import { getAuthStatus } from "../utils/auth"
 
 // Import all screens
 import SafeWelcomeScreen from "../screens/WelcomeScreen"
+import OwnerWelcomeScreen from "../screens/OwnerWelcomeScreen"
 import FixedRoleSelectScreen from "../screens/RoleSelectScreen"
 import SafeLoginScreen from "../screens/LoginScreen"
+import OwnerEmailLoginScreen from "../screens/OwnerEmailLoginScreen"
 import SafeProfileScreen from "../screens/ProfileScreen"
 import UserProfileScreen from "../screens/UserProfileScreen"
 import InstagramLikePostUpload from "../screens/NewPostUploadScreen"
+import PostUploadScreen from "../screens/PostUploadScreen"
+import PostFeedScreen from "../screens/PostFeedScreen"
 import OtpScreen from "../screens/OtpScreen"
 import OwnerDetailsScreen from "../screens/OwnerDetailsScreen"
 import TurfProfileViewScreen from "../screens/TurfProfileViewScreen"
 import ChatScreen from "../screens/ChatScreen"
+import ChatList from "../screens/ChatList"
+import ChatConversationScreen from "../screens/ChatConversationScreen"
+import FollowersFollowingScreen from "../screens/FollowersFollowingScreen"
+import NotificationScreen from "../screens/NotificationScreen"
+import PostViewScreen from "../screens/PostViewScreen"
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
 
@@ -33,8 +42,15 @@ const AppNavigator = () => {
       console.log("Navigation - Auth status:", authStatus)
 
       if (authStatus.isLoggedIn) {
-        // User is logged in, go to main welcome screen
-        setInitialRoute("Welcome")
+        // Check user role to determine which welcome screen to show
+        const AsyncStorage = require('@react-native-async-storage/async-storage').default
+        const userRole = await AsyncStorage.getItem('userRole')
+        
+        if (userRole === 'owner') {
+          setInitialRoute("OwnerWelcome")
+        } else {
+          setInitialRoute("Welcome")
+        }
       } else if (authStatus.hasSeenWelcome) {
         // User has seen welcome animation, go to role select
         setInitialRoute("RoleSelect")
@@ -72,6 +88,9 @@ const AppNavigator = () => {
         {/* Login Screen */}
         <Stack.Screen name="Login" component={SafeLoginScreen} />
 
+        {/* Owner Email Login Screen */}
+        <Stack.Screen name="OwnerEmailLogin" component={OwnerEmailLoginScreen} />
+
         {/* OTP Screen */}
         <Stack.Screen name="Otp" component={OtpScreen} />
 
@@ -84,17 +103,34 @@ const AppNavigator = () => {
         {/* Main Welcome Screen (after login) */}
         <Stack.Screen name="Welcome" component={SafeWelcomeScreen} options={{ gestureEnabled: false }} />
 
+        {/* Owner Welcome Screen */}
+        <Stack.Screen name="OwnerWelcome" component={OwnerWelcomeScreen} options={{ gestureEnabled: false }} />
+
         {/* Profile Screen */}
         <Stack.Screen name="Profile" component={SafeProfileScreen} />
 
         {/* User Profile Screen (for viewing other users) */}
         <Stack.Screen name="UserProfile" component={UserProfileScreen} />
 
-        {/* Post Upload Screen */}
-        <Stack.Screen name="PostUpload" component={InstagramLikePostUpload} />
+        {/* Post Upload Screens */}
+        <Stack.Screen name="PostUpload" component={PostUploadScreen} />
 
-        {/* Chat Screen */}
+        {/* Post Feed Screen */}
+        <Stack.Screen name="PostFeed" component={PostFeedScreen} />
+
+        {/* Chat Screens */}
         <Stack.Screen name="Chat" component={ChatScreen} />
+        <Stack.Screen name="ChatList" component={ChatList} />
+        <Stack.Screen name="ChatConversation" component={ChatConversationScreen} />
+
+        {/* Followers/Following Screen */}
+        <Stack.Screen name="FollowersFollowing" component={FollowersFollowingScreen} />
+
+        {/* Notifications Screen */}
+        <Stack.Screen name="Notifications" component={NotificationScreen} />
+
+        {/* Post View Screen */}
+        <Stack.Screen name="PostView" component={PostViewScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   )

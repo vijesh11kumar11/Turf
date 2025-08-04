@@ -87,6 +87,17 @@ const OwnerDetailsScreen = () => {
     }
 
     const token = await AsyncStorage.getItem('authToken');
+    
+    // 🐛 Debug: Log the token being used
+    console.log('🔑 OwnerDetails - Token being used:', token);
+    if (token) {
+      try {
+        const payload = JSON.parse(atob(token.split('.')[1]));
+        console.log('🔑 OwnerDetails - Token payload:', payload);
+      } catch (e) {
+        console.log('🔑 OwnerDetails - Could not decode token');
+      }
+    }
 
     const formData = new FormData();
     formData.append('username', username);
@@ -164,6 +175,18 @@ navigation.reset({
 
   return (
     <View style={styles.container}>
+      {/* Back Button Header */}
+      <View style={styles.backHeader}>
+        <TouchableOpacity 
+          style={styles.backButton} 
+          onPress={() => navigation.goBack()}
+        >
+          <Text style={styles.backButtonText}>← Back</Text>
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Owner Profile Setup</Text>
+        <View style={styles.headerSpacer} />
+      </View>
+      
       <Text style={styles.title}>Complete Turf Owner Profile</Text>
 
       <TextInput style={styles.input} placeholder="Username" value={username} onChangeText={setUsername} />
@@ -192,6 +215,33 @@ export default OwnerDetailsScreen;
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 20, justifyContent: 'center' },
+  backHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 15,
+    paddingVertical: 12,
+    backgroundColor: '#f8f9fa',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e9ecef',
+  },
+  backButton: {
+    padding: 8,
+  },
+  backButtonText: {
+    fontSize: 16,
+    color: '#007AFF',
+    fontWeight: '500',
+  },
+  headerTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#2c3e50',
+  },
+  headerSpacer: {
+    width: 60,
+  },
   title: { fontSize: 20, fontWeight: 'bold', marginBottom: 20, alignSelf: 'center' },
   input: { borderWidth: 1, borderColor: '#ccc', marginBottom: 12, padding: 10, borderRadius: 5 },
   uploadRow: { flexDirection: 'row', justifyContent: 'space-between', marginVertical: 20 },

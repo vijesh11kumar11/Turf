@@ -55,6 +55,7 @@ const EnhancedProfileScreen = () => {
   const [selectedPostIndex, setSelectedPostIndex] = useState(0)
   const [profileImageModalVisible, setProfileImageModalVisible] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [currentOwnerId, setCurrentOwnerId] = useState<string>("")
   
   // Connection states
   const [myConnections, setMyConnections] = useState<any[]>([])
@@ -67,7 +68,19 @@ const EnhancedProfileScreen = () => {
     fetchProfileData()
     fetchPosts()
     fetchConnectionsData()
+    getCurrentOwnerId()
   }, [])
+
+  const getCurrentOwnerId = async () => {
+    try {
+      const ownerId = await AsyncStorage.getItem('ownerId');
+      if (ownerId) {
+        setCurrentOwnerId(ownerId);
+      }
+    } catch (error) {
+      console.error('Error getting ownerId:', error);
+    }
+  }
 
   // Add focus listener to refresh posts when returning to this screen
   useEffect(() => {
@@ -458,7 +471,7 @@ const EnhancedProfileScreen = () => {
               <TouchableOpacity style={styles.actionButton} onPress={() => setIsEditingProfile(true)}>
                 <Text style={styles.actionButtonText}>Edit Profile</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.addPostButton} onPress={() => navigation.navigate("PostUpload")}>
+              <TouchableOpacity style={styles.addPostButton} onPress={() => navigation.navigate("PostUpload", { ownerId: currentOwnerId })}>
                 <Text style={styles.addPostButtonText}>+ Add Post</Text>
               </TouchableOpacity>
             </View>
@@ -501,7 +514,7 @@ const EnhancedProfileScreen = () => {
               <Text style={[styles.emptySubtitle, isDesktop && styles.desktopEmptySubtitle]}>
                 Share your first sports moment!
               </Text>
-              <TouchableOpacity style={styles.emptyButton} onPress={() => navigation.navigate("PostUpload")}>
+              <TouchableOpacity style={styles.emptyButton} onPress={() => navigation.navigate("PostUpload", { ownerId: currentOwnerId })}>
                 <Text style={styles.emptyButtonText}>Create Post</Text>
               </TouchableOpacity>
             </View>

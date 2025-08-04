@@ -29,11 +29,14 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
   const route = useRoute<TurfProfileRouteProp>();
 
   const [ownerId, setOwnerId] = useState<string | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [editMode, setEditMode] = useState(false);
   const [newBio, setNewBio] = useState('');
   const [updating, setUpdating] = useState(false);
+  const [isFollowing, setIsFollowing] = useState(false);
+  const [followLoading, setFollowLoading] = useState(false);
   
   // New state for tabs and posts/reels
   const [activeTab, setActiveTab] = useState<'posts' | 'reels'>('posts');
@@ -44,12 +47,16 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
   // Load ownerId from param or async storage
   useEffect(() => {
     const loadOwnerId = async () => {
+      // Get current logged-in user's ID
+      const storedCurrentUserId = await AsyncStorage.getItem('ownerId');
+      setCurrentUserId(storedCurrentUserId);
+
       if (route.params?.ownerId) {
+        // Viewing another owner's profile
         setOwnerId(route.params.ownerId);
-        await AsyncStorage.setItem('ownerId', route.params.ownerId);
       } else {
-        const stored = await AsyncStorage.getItem('ownerId');
-        if (stored) setOwnerId(stored);
+        // Viewing own profile
+        if (storedCurrentUserId) setOwnerId(storedCurrentUserId);
       }
     };
     loadOwnerId();
@@ -74,7 +81,7 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
     try {
       setPostsLoading(true);
       const res = await axios.get(`${API_BASE_URL}/turf/${ownerId}/posts`);
-      console.log('Fetched Posts:', res.data.posts);
+      
       if (res.data.success) {
         const allPosts = res.data.posts || [];
         const imagePosts = allPosts.filter((post: any) => post.mediaType === 'image');
@@ -137,6 +144,57 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
     navigation.navigate('PostUpload', { ownerId });
   };
 
+  const handleFollow = async () => {
+    if (!currentUserId || !ownerId) return;
+    
+    try {
+      setFollowLoading(true);
+      const endpoint = isFollowing ? 'unfollow' : 'follow';
+      await axios.post(`${API_BASE_URL}/follow/${ownerId}/${endpoint}`, {
+        followerId: currentUserId
+      });
+      
+      setIsFollowing(!isFollowing);
+      // Refresh profile to update follower count
+      fetchProfile();
+    } catch (error) {
+      console.error('Follow/Unfollow error:', error);
+      Alert.alert('Error', 'Failed to update follow status');
+    } finally {
+      setFollowLoading(false);
+    }
+  };
+
+  const startDirectChat = async () => {
+    if (!currentUserId || !ownerId) return;
+    
+    try {
+      const response = await axios.post(`${API_BASE_URL}/chat/${currentUserId}/chat/${ownerId}`);
+      const chat = response.data.chat;
+      
+      navigation.navigate('ChatConversation', {
+        chatId: chat._id,
+        participantName: profile.username || profile.turfName
+      });
+    } catch (error) {
+      console.error('Error starting chat:', error);
+      Alert.alert('Error', 'Failed to start chat');
+    }
+  };
+
+  const checkFollowStatus = async () => {
+    if (!currentUserId || !ownerId || currentUserId === ownerId) return;
+    
+    try {
+      const response = await axios.get(`${API_BASE_URL}/follow/${ownerId}/status`, {
+        params: { followerId: currentUserId }
+      });
+      setIsFollowing(response.data.isFollowing);
+    } catch (error) {
+      console.error('Check follow status error:', error);
+    }
+  };
+
   const renderTabButtons = () => (
     <View style={styles.tabContainer}>
       <TouchableOpacity
@@ -158,16 +216,22 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
   );
 
   const renderPostItem = ({ item }: { item: any }) => (
-    <TouchableOpacity style={styles.postItem}>
+    <TouchableOpacity
+      style={styles.postItem}
+      onPress={() => navigation.navigate('PostFeed', { postId: item._id, ownerId: ownerId })}
+    >
       <Image source={{ uri: item.mediaUrl }} style={styles.gridImage} />
       <View style={styles.postOverlay}>
-        <Text style={styles.likesText}>❤️ {item.likesCount || 0}</Text>
+        <Text style={styles.likesText}>❤️ {item.likes?.length || 0}</Text>
       </View>
     </TouchableOpacity>
   );
 
  const renderReelItem = ({ item }: { item: any }) => (
-  <TouchableOpacity style={styles.reelItem}>
+  <TouchableOpacity
+    style={styles.reelItem}
+    onPress={() => navigation.navigate('PostFeed', { postId: item._id, ownerId: ownerId })}
+  >
     <Video
       source={{ uri: item.mediaUrl }}  // This is the URL of the video
       style={styles.gridImage}  // You can customize the style as needed
@@ -177,7 +241,7 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
     />
     <View style={styles.reelOverlay}>
       <Text style={styles.playIcon}>▶️</Text>
-      <Text style={styles.likesText}>❤️ {item.likesCount || 0}</Text>
+      <Text style={styles.likesText}>❤️ {item.likes?.length || 0}</Text>
     </View>
   </TouchableOpacity>
 )
@@ -186,8 +250,9 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
     if (ownerId) {
       fetchProfile();
       fetchPosts();
+      checkFollowStatus();
     }
-  }, [ownerId]);
+  }, [ownerId, currentUserId]);
 
   useFocusEffect(
     React.useCallback(() => {
@@ -223,6 +288,18 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
 
   return (
     <ScrollView style={styles.container}>
+      {/* Back Button Header */}
+      <View style={styles.backHeader}>
+        <TouchableOpacity 
+          style={styles.backButton} 
+          onPress={() => navigation.goBack()}
+        >
+          <Text style={styles.backButtonText}>← Back</Text>
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Turf Profile</Text>
+        <View style={styles.headerSpacer} />
+      </View>
+      
       <View style={styles.header}>
         <TouchableOpacity onPress={pickImage}>
           <Image
@@ -232,6 +309,7 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
                 : require('../assets/default-logo.png')
             }
             style={styles.logo}
+            onError={() => console.log('Failed to load profile image:', profile.logo)}
           />
         </TouchableOpacity>
         <Text style={styles.turfName}>
@@ -241,11 +319,33 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
         <View style={styles.statsRow}>
           <Text style={styles.statText}>Posts: {posts.length || 0}</Text>
           <Text style={styles.statText}>Reels: {reels.length || 0}</Text>
-          <Text style={styles.statText}>Followers: {profile.followers}</Text>
-          <Text style={styles.statText}>Following: {profile.following}</Text>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('FollowersFollowing', {
+              ownerId: ownerId,
+              profileName: profile.turfName || profile.username,
+              initialTab: 'followers'
+            })}
+          >
+            <Text style={[styles.statText, styles.clickableStatText]}>
+              Followers: {profile.followers}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('FollowersFollowing', {
+              ownerId: ownerId,
+              profileName: profile.turfName || profile.username,
+              initialTab: 'following'
+            })}
+          >
+            <Text style={[styles.statText, styles.clickableStatText]}>
+              Following: {profile.following}
+            </Text>
+          </TouchableOpacity>
         </View>
 
-        {profile.isOwnProfile && (
+        {/* Show different buttons based on whether it's own profile or other's profile */}
+        {currentUserId === ownerId ? (
+          // Own profile - show edit, upload, and view followers buttons
           <View style={styles.buttonRow}>
             <TouchableOpacity style={styles.button} onPress={() => setEditMode(!editMode)}>
               <Text>{editMode ? 'Cancel' : 'Edit Profile'}</Text>
@@ -254,6 +354,44 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
             <TouchableOpacity style={styles.button} onPress={handlePostUpload}>
               <Text>Upload Post</Text>
             </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.button, styles.messageButton]}
+              onPress={() => navigation.navigate('ChatList')}
+            >
+              <Text style={[styles.buttonText, styles.messageButtonText]}>
+                💬 Messages
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          // Other's profile - show follow and message buttons
+          <View style={styles.buttonRow}>
+            <TouchableOpacity
+              style={[styles.button, isFollowing ? styles.followingButton : styles.followButton]}
+              onPress={handleFollow}
+              disabled={followLoading}
+            >
+              {followLoading ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Text style={[styles.buttonText, isFollowing ? styles.followingButtonText : styles.followButtonText]}>
+                  {isFollowing ? 'Following' : 'Follow'}
+                </Text>
+              )}
+            </TouchableOpacity>
+            
+            {/* Message button - only show if following */}
+            {isFollowing && (
+              <TouchableOpacity
+                style={[styles.button, styles.messageButton]}
+                onPress={startDirectChat}
+              >
+                <Text style={[styles.buttonText, styles.messageButtonText]}>
+                  💬 Message
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
       </View>
@@ -263,7 +401,7 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
         <Text>🕒 {profile.timings}</Text>
         <Text>🛠️ Facilities: {profile.facilities.join(', ')}</Text>
 
-        {editMode ? (
+        {currentUserId === ownerId && editMode ? (
           <>
             <TextInput
               style={styles.input}
@@ -320,6 +458,33 @@ export default TurfProfileViewScreen;
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  backHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 15,
+    paddingVertical: 12,
+    backgroundColor: '#f8f9fa',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e9ecef',
+  },
+  backButton: {
+    padding: 8,
+  },
+  backButtonText: {
+    fontSize: 16,
+    color: '#007AFF',
+    fontWeight: '500',
+  },
+  headerTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#2c3e50',
+  },
+  headerSpacer: {
+    width: 60, // To balance the back button
+  },
   header: { alignItems: 'center', padding: 20 },
   logo: {
     width: 100,
@@ -338,12 +503,38 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   statText: { fontSize: 14 },
+  clickableStatText: {
+    color: '#007AFF',
+    textDecorationLine: 'underline',
+  },
   button: {
     backgroundColor: '#eee',
     paddingHorizontal: 20,
     paddingVertical: 8,
     borderRadius: 6,
     marginTop: 10,
+  },
+  buttonText: {
+    textAlign: 'center',
+    fontWeight: '500',
+  },
+  followButton: {
+    backgroundColor: '#007AFF',
+  },
+  followingButton: {
+    backgroundColor: '#ccc',
+  },
+  followButtonText: {
+    color: '#fff',
+  },
+  followingButtonText: {
+    color: '#666',
+  },
+  messageButton: {
+    backgroundColor: '#25D366',
+  },
+  messageButtonText: {
+    color: '#fff',
   },
   buttonRow: {
     flexDirection: 'row',

@@ -1,7 +1,8 @@
-import { View, Text, StyleSheet, TouchableOpacity, Dimensions, StatusBar, ScrollView } from "react-native"
+import { View, Text, StyleSheet, TouchableOpacity, Dimensions, StatusBar, ScrollView, Alert } from "react-native"
 import { useNavigation } from "@react-navigation/native"
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack"
 import type { RootStackParamList } from "../types/navigation"
+import { clearAllAuthData } from "../utils/auth"
 
 const { width, height } = Dimensions.get("window")
 const isTablet = width > 768
@@ -15,6 +16,24 @@ const FixedRoleSelectScreen = () => {
   const handleRoleSelect = (role: "user" | "owner") => {
     console.log("Role selected:", role)
     navigation.navigate("Login", { role })
+  }
+
+  const handleClearStorage = async () => {
+    Alert.alert(
+      "Clear Storage",
+      "This will clear all stored authentication data. Are you sure?",
+      [
+        { text: "Cancel", style: "cancel" },
+        { 
+          text: "Clear", 
+          style: "destructive",
+          onPress: async () => {
+            await clearAllAuthData()
+            Alert.alert("Success", "All authentication data cleared!")
+          }
+        }
+      ]
+    )
   }
 
   const containerStyle = isDesktop
@@ -123,6 +142,16 @@ const FixedRoleSelectScreen = () => {
         <Text style={[styles.footerText, isDesktop && styles.desktopFooterText]}>
           You can always change your role later in settings
         </Text>
+      </View>
+
+      {/* Debug: Clear Storage Button */}
+      <View style={styles.debugContainer}>
+        <TouchableOpacity 
+          style={styles.clearStorageButton}
+          onPress={handleClearStorage}
+        >
+          <Text style={styles.clearStorageText}>🧹 Clear Storage (Debug)</Text>
+        </TouchableOpacity>
       </View>
     </ScrollView>
   )
@@ -287,6 +316,26 @@ const styles = StyleSheet.create({
   },
   desktopFooterText: {
     fontSize: 16,
+  },
+  debugContainer: {
+    alignItems: "center",
+    marginTop: 20,
+    paddingTop: 20,
+    borderTopWidth: 1,
+    borderTopColor: "#e0e0e0",
+  },
+  clearStorageButton: {
+    backgroundColor: "#ff6b6b",
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#ff5252",
+  },
+  clearStorageText: {
+    color: "#ffffff",
+    fontSize: 14,
+    fontWeight: "bold",
   },
 })
 

@@ -49,6 +49,7 @@ const SafeWelcomeScreen = () => {
   const [showMessages, setShowMessages] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
   const [messageUnreadCount, setMessageUnreadCount] = useState(0)
+  const [currentOwnerId, setCurrentOwnerId] = useState<string>("")
   const [shareModalVisible, setShareModalVisible] = useState(false)
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null)
 
@@ -66,7 +67,7 @@ const SafeWelcomeScreen = () => {
       console.log("WelcomeScreen - Profile data missing, fetching from server...")
       try {
         const token = await AsyncStorage.getItem("authToken")
-        if (token) {
+        if (token && token !== 'null') {
           const response = await axios.get(`${API_BASE_URL}/user/profile`, {
             headers: { Authorization: `Bearer ${token}` },
           })
@@ -114,6 +115,12 @@ const SafeWelcomeScreen = () => {
     try {
       const token = await AsyncStorage.getItem('authToken');
       
+      // Skip if no valid token
+      if (!token || token === 'null') {
+        console.log("WelcomeScreen - No valid token found, skipping feed fetch");
+        return;
+      }
+      
       // Get current user profile to get their userId
       const currentUserRes = await axios.get(`${API_BASE_URL}/user/profile`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -143,6 +150,13 @@ const SafeWelcomeScreen = () => {
   const fetchUnreadCount = async () => {
     try {
       const token = await AsyncStorage.getItem('authToken');
+      
+      // Skip if no valid token
+      if (!token || token === 'null') {
+        console.log("WelcomeScreen - No valid token found, skipping unread count fetch");
+        return;
+      }
+      
       const res = await axios.get(`${API_BASE_URL}/user/notifications/unread-count`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -155,6 +169,13 @@ const SafeWelcomeScreen = () => {
   const fetchMessageUnreadCount = async () => {
     try {
       const token = await AsyncStorage.getItem('authToken');
+      
+      // Skip if no valid token
+      if (!token || token === 'null') {
+        console.log("WelcomeScreen - No valid token found, skipping message unread count fetch");
+        return;
+      }
+      
       const res = await axios.get(`${API_BASE_URL}/user/messages/unread-count`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -189,11 +210,23 @@ const SafeWelcomeScreen = () => {
     }
   };
 
+  const getCurrentOwnerId = async () => {
+    try {
+      const ownerId = await AsyncStorage.getItem('ownerId');
+      if (ownerId) {
+        setCurrentOwnerId(ownerId);
+      }
+    } catch (error) {
+      console.error('Error getting ownerId:', error);
+    }
+  }
+
   useEffect(() => {
     fetchProfileData()
     fetchFeed()
     fetchUnreadCount()
     fetchMessageUnreadCount()
+    getCurrentOwnerId()
   }, [])
 
   useFocusEffect(
@@ -404,7 +437,7 @@ const SafeWelcomeScreen = () => {
 
         <TouchableOpacity
           style={[styles.actionCard, styles.secondaryAction]}
-          onPress={() => navigation.navigate("PostUpload")}
+          onPress={() => navigation.navigate("PostUpload", { ownerId: currentOwnerId })}
         >
           <Text style={styles.actionIcon}>📸</Text>
           <Text style={styles.actionTitle}>Share Post</Text>

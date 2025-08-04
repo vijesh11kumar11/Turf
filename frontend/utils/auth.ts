@@ -47,6 +47,26 @@ export const setWelcomeSeen = async () => {
   }
 }
 
+export const clearAllAuthData = async () => {
+  try {
+    // Clear ALL authentication and user-related data including any cached tokens
+    await AsyncStorage.multiRemove([
+      "authToken", 
+      "userPhone", 
+      "userRole", 
+      "username", 
+      "currentScreen",
+      "bio",
+      "profilePhoto",
+      "hasSeenWelcome"
+    ])
+
+    console.log("Auth - All authentication data cleared")
+  } catch (error) {
+    console.error("Error clearing all auth data:", error)
+  }
+}
+
 export const hasSeenWelcome = async () => {
   try {
     const seen = await AsyncStorage.getItem("hasSeenWelcome")

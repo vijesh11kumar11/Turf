@@ -2,11 +2,19 @@ export type RootStackParamList = {
   AnimatedWelcome: undefined
   RoleSelect: undefined
   Login: { role: "user" | "owner" }
+  OwnerEmailLogin: undefined
   Welcome: undefined
+  OwnerWelcome: undefined
   Profile: undefined
   UserProfile: { userId: string; username: string }
-  PostUpload: undefined
+  PostUpload: { ownerId?: string }
+  PostFeed: { postId: string; ownerId: string }
+  PostView: { postId: string }
   Chat: { userId: string; username: string }
+  ChatList: undefined
+  ChatConversation: { chatId: string; participantName: string }
+  FollowersFollowing: { ownerId: string; profileName: string; initialTab: 'followers' | 'following' }
+  Notifications: undefined
   Otp: {
     phone: string
     role: "user" | "owner"
@@ -22,6 +30,6 @@ export type RootStackParamList = {
     gst: string
   }
   TurfProfileView: {
-    ownerId: string
+    ownerId?: string
   }
 }

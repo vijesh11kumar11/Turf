@@ -357,6 +357,28 @@ const SafeLoginScreen = () => {
                       </Text>
                     </LinearGradient>
                   </TouchableOpacity>
+
+                  {/* Owner Email Login Option */}
+                  {role === 'owner' && (
+                    <View style={styles.ownerLoginSection}>
+                      <Text style={styles.orText}>OR</Text>
+                      <TouchableOpacity
+                        style={styles.ownerEmailButton}
+                        onPress={() => {
+                          navigation.navigate('OwnerEmailLogin');
+                        }}
+                      >
+                        <LinearGradient
+                          colors={['#007AFF', '#0056D3']}
+                          style={styles.buttonGradient}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 0 }}
+                        >
+                          <Text style={styles.primaryButtonText}>Owner Login</Text>
+                        </LinearGradient>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </>
               ) : (
                 <>
@@ -642,6 +664,26 @@ const styles = StyleSheet.create({
     color: "#3498db",
     fontSize: 16,
     fontWeight: "700",
+  },
+  ownerLoginSection: {
+    marginTop: 30,
+    alignItems: 'center',
+  },
+  orText: {
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 15,
+    color: '#666',
+    textAlign: 'center',
+  },
+  ownerEmailButton: {
+    borderRadius: 15,
+    marginTop: 15,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    elevation: 8,
   },
 })
 
