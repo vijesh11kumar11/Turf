@@ -37,6 +37,7 @@ const AppNavigator = () => {
 
   const checkInitialRoute = async () => {
     try {
+      console.log('=== RESTORATION PHASE START ===');
       const authStatus = await getAuthStatus()
 
       console.log("Navigation - Auth status:", authStatus)
@@ -46,6 +47,28 @@ const AppNavigator = () => {
         const AsyncStorage = require('@react-native-async-storage/async-storage').default
         const userRole = await AsyncStorage.getItem('userRole')
         
+        // Check if we should restore to a saved screen
+        const savedScreen = await AsyncStorage.getItem('currentScreen')
+        console.log('Navigation - Saved screen:', savedScreen)
+        console.log('Navigation - User role:', userRole)
+        
+        // Define valid screens for restoration based on role
+        const validUserScreens = ['Welcome', 'Profile', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'Notifications', 'ChatList', 'Chat']
+        const validOwnerScreens = ['OwnerWelcome', 'TurfProfileView', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'OwnerDetails']
+        const allValidScreens = [...validUserScreens, ...validOwnerScreens]
+        
+        console.log('Navigation - All valid screens:', allValidScreens)
+        console.log('Navigation - Is saved screen valid?', savedScreen && allValidScreens.includes(savedScreen))
+        
+        if (savedScreen && allValidScreens.includes(savedScreen)) {
+          console.log('Navigation - ✅ RESTORING to screen:', savedScreen)
+          setInitialRoute(savedScreen as keyof RootStackParamList)
+          console.log('Navigation - ✅ Initial route set to:', savedScreen)
+          return
+        }
+        
+        console.log('Navigation - ❌ NOT RESTORING - Using default route')
+        // Default route based on user role if no saved screen
         if (userRole === 'owner') {
           setInitialRoute("OwnerWelcome")
         } else {
@@ -71,7 +94,25 @@ const AppNavigator = () => {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer
+      onStateChange={async (state) => {
+        // Save current screen to AsyncStorage for state persistence
+        console.log('Navigation - State changed:', JSON.stringify(state, null, 2));
+        if (state && state.routes && state.routes.length > 0) {
+          // Get the current active route
+          const currentRouteIndex = state.index || 0;
+          const currentRoute = state.routes[currentRouteIndex];
+          console.log('Navigation - Current route index:', currentRouteIndex);
+          console.log('Navigation - Current route:', currentRoute);
+          
+          if (currentRoute && currentRoute.name) {
+            const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+            await AsyncStorage.setItem('currentScreen', currentRoute.name);
+            console.log('Navigation - Saved current screen:', currentRoute.name);
+          }
+        }
+      }}
+    >
       <Stack.Navigator
         initialRouteName={initialRoute}
         screenOptions={{

@@ -182,7 +182,10 @@ router.post('/upload-post',
     next();
   },
   authenticate,
-  postUpload.single('media'),
+  postUpload.fields([
+    { name: 'media', maxCount: 1 },
+    { name: 'image', maxCount: 1 }
+  ]),
   postController.uploadPost
 );
 

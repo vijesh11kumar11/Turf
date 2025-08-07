@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import {
   View,
   TextInput,
@@ -49,6 +49,13 @@ const SafeLoginScreen = () => {
 
   // Safe access to route params
   const role = route.params?.role || "user"
+  
+  // Set initial registration state based on route params
+  useEffect(() => {
+    if (route.params?.isRegistering) {
+      setIsRegistering(true)
+    }
+  }, [route.params?.isRegistering])
 
   const handleUsernameChange = async (text: string) => {
     setUsername(text)

@@ -300,6 +300,13 @@ const OwnerChatListScreen: React.FC<ChatListScreenProps> = () => {
 
   return (
     <View style={styles.container}>
+      <TouchableOpacity 
+        style={styles.backButton}
+        onPress={() => navigation.goBack()}
+      >
+        <Text style={styles.backButtonText}>← Back</Text>
+      </TouchableOpacity>
+      
       <Text style={styles.title}>Messages</Text>
      
       {/* Tab Navigation */}
@@ -366,6 +373,20 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#fff',
     paddingHorizontal: 16,
+  },
+  backButton: {
+    backgroundColor: "#e3f2fd",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    marginTop: 16,
+    marginBottom: 10,
+    alignSelf: 'flex-start',
+  },
+  backButtonText: {
+    color: "#1976d2",
+    fontSize: 16,
+    fontWeight: "600",
   },
   center: {
     flex: 1,

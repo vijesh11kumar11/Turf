@@ -291,28 +291,38 @@ exports.uploadPost = async (req, res) => {
     console.log('Raw body keys:', Object.keys(req.body || {}));
     console.log('-------------------------');
 
-
     const { description } = req.body;
     const userPhone = req.user.phone; // Get phone from JWT
-
 
     // Validate required fields
     if (!description || !description.trim()) {
       return res.status(400).json({ error: 'Description is required' });
     }
 
+    // Handle both single file (req.file) and multiple field names (req.files)
+    let uploadedFile = null;
+    
+    if (req.file) {
+      uploadedFile = req.file;
+    } else if (req.files) {
+      // Check for either 'media' or 'image' field
+      if (req.files.media && req.files.media[0]) {
+        uploadedFile = req.files.media[0];
+      } else if (req.files.image && req.files.image[0]) {
+        uploadedFile = req.files.image[0];
+      }
+    }
 
-    if (!req.file) {
-      console.log('❌ No file received in req.file');
+    if (!uploadedFile) {
+      console.log('❌ No file received in req.file or req.files');
       return res.status(400).json({ error: 'Media file is required' });
     }
 
-
     console.log('✅ File received:', {
-      filename: req.file.filename,
-      originalname: req.file.originalname,
-      mimetype: req.file.mimetype,
-      size: req.file.size
+      filename: uploadedFile.filename,
+      originalname: uploadedFile.originalname,
+      mimetype: uploadedFile.mimetype,
+      size: uploadedFile.size
     });
 
 
@@ -344,8 +354,8 @@ exports.uploadPost = async (req, res) => {
 
 
     // Determine media type
-    const mediaType = req.file.mimetype.startsWith('image/') ? 'image' : 'video';
-    const mediaUrl = `/uploads/${req.file.filename}`;
+    const mediaType = uploadedFile.mimetype.startsWith('image/') ? 'image' : 'video';
+    const mediaUrl = `/uploads/${uploadedFile.filename}`;
 
 
     // Create new post

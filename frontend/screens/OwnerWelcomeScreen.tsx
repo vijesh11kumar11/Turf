@@ -378,6 +378,13 @@ const OwnerWelcomeScreen = () => {
           )}
         </View>
       </ScrollView>
+      
+      {/* Bottom Logout Button */}
+      <View style={styles.bottomContainer}>
+        <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
+          <Text style={styles.logoutButtonText}>🚪 Logout</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   )
 }
@@ -671,6 +678,26 @@ const styles = StyleSheet.create({
     fontSize: 18,
     color: "#6c757d",
     padding: 5,
+  },
+  bottomContainer: {
+    backgroundColor: "#fff",
+    paddingHorizontal: 20,
+    paddingVertical: 15,
+    borderTopWidth: 1,
+    borderTopColor: "#e9ecef",
+  },
+  logoutButton: {
+    backgroundColor: "#e74c3c",
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  logoutButtonText: {
+    color: "#fff",
+    fontSize: 16,
+    fontWeight: "600",
   },
 })
 

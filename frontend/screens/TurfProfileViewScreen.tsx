@@ -11,9 +11,9 @@ import {
   Alert,
   ScrollView,
 } from 'react-native';
-import { Video, ResizeMode } from 'expo-av';  // Import ResizeMode
+import { Video, ResizeMode } from 'expo-av';
 import axios from 'axios';
-import { useRoute, RouteProp, useFocusEffect } from '@react-navigation/native';
+import { useRoute, RouteProp, useFocusEffect, useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config/env';
@@ -297,7 +297,12 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
           <Text style={styles.backButtonText}>← Back</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Turf Profile</Text>
-        <View style={styles.headerSpacer} />
+        <TouchableOpacity 
+          style={styles.homeButton} 
+          onPress={() => navigation.navigate('OwnerWelcome')}
+        >
+          <Text style={styles.homeButtonText}>🏠</Text>
+        </TouchableOpacity>
       </View>
       
       <View style={styles.header}>
@@ -482,8 +487,12 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#2c3e50',
   },
-  headerSpacer: {
-    width: 60, // To balance the back button
+  homeButton: {
+    padding: 8,
+  },
+  homeButtonText: {
+    fontSize: 20,
+    color: '#007AFF',
   },
   header: { alignItems: 'center', padding: 20 },
   logo: {

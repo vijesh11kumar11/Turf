@@ -372,17 +372,23 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
       
       {/* Header */}
       <View style={[styles.header, isDesktop && styles.desktopHeader]}>
-        {!isDesktop && (
-          <TouchableOpacity onPress={() => navigation.goBack()}>
-            <Text style={styles.backButton}>✕</Text>
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity onPress={() => navigation.goBack()}>
+          <Text style={[styles.backButton, isDesktop && styles.desktopBackButton]}>
+            {isDesktop ? "← Back" : "✕"}
+          </Text>
+        </TouchableOpacity>
         <Text style={[styles.title, isDesktop && styles.desktopTitle]}>
           {isDesktop ? `Create new ${contentType}` : `New ${contentType}`}
         </Text>
-        <TouchableOpacity
-          onPress={handleUploadPost}
-          disabled={isUploading || !media || !description.trim()}
+        <View style={styles.headerRight}>
+          <TouchableOpacity onPress={() => navigation.navigate('OwnerWelcome')} style={styles.homeButton}>
+            <Text style={[styles.homeButtonText, isDesktop && styles.desktopHomeButton]}>
+              🏠
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={handleUploadPost}
+            disabled={isUploading || !media || !description.trim()}
           style={[
             styles.shareButton, 
             isDesktop && styles.desktopShareButton,
@@ -401,6 +407,7 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
             </Text>
           )}
         </TouchableOpacity>
+        </View>
       </View>
 
       {renderContent()}
@@ -433,6 +440,27 @@ const styles = StyleSheet.create({
     fontSize: 24,
     color: "#ffffff",
     fontWeight: "300",
+  },
+  desktopBackButton: {
+    fontSize: 16,
+    color: "#262626",
+    fontWeight: "500",
+  },
+  headerRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  homeButton: {
+    padding: 5,
+  },
+  homeButtonText: {
+    fontSize: 20,
+    color: "#ffffff",
+  },
+  desktopHomeButton: {
+    fontSize: 18,
+    color: "#262626",
   },
   title: {
     fontSize: 18,

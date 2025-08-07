@@ -238,7 +238,12 @@ const FollowersFollowingScreen: React.FC<FollowersFollowingScreenProps> = ({ nav
           <Text style={styles.profileName}>{profileName}</Text>
         </View>
        
-        <View style={styles.headerRight} />
+        <TouchableOpacity
+          style={styles.homeButton}
+          onPress={() => navigation.navigate('OwnerWelcome')}
+        >
+          <Text style={styles.homeButtonText}>🏠</Text>
+        </TouchableOpacity>
       </View>
 
 
@@ -327,8 +332,14 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
   },
-  headerRight: {
-    width: 40, // To balance the back button
+  homeButton: {
+    padding: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  homeButtonText: {
+    fontSize: 20,
+    color: '#333',
   },
   profileName: {
     fontSize: 18,

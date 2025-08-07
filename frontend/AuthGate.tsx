@@ -10,6 +10,7 @@ import LoginScreen from './screens/LoginScreen';
 import OwnerEmailLoginScreen from './screens/OwnerEmailLoginScreen';
 import OtpScreen from './screens/OtpScreen';
 import WelcomeScreen from './screens/WelcomeScreen';
+import OwnerWelcomeScreen from './screens/OwnerWelcomeScreen';
 import OwnerDetailsScreen from './screens/OwnerDetailsScreen';
 import TurfProfileViewScreen from './screens/TurfProfileViewScreen';
 import PostUploadScreen from './screens/PostUploadScreen';
@@ -48,14 +49,19 @@ const AuthGate = () => {
         if (token && phone && role && username) {
           console.log('AuthGate - User is authenticated');
           // If user is authenticated, restore to the last screen they were on
-          if (currentScreen && ['Welcome', 'Profile', 'PostUpload', 'TurfProfileView'].includes(currentScreen)) {
+          // Define valid screens for restoration based on role
+          const validUserScreens = ['Welcome', 'Profile', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'Notifications', 'ChatList', 'Chat']
+          const validOwnerScreens = ['OwnerWelcome', 'TurfProfileView', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'OwnerDetails']
+          const allValidScreens = [...validUserScreens, ...validOwnerScreens]
+          
+          if (currentScreen && allValidScreens.includes(currentScreen)) {
             console.log('AuthGate - Restoring to screen:', currentScreen);
             setInitialRoute(currentScreen);
           } else {
             // Route based on user role if no saved screen or invalid screen
             if (role === 'owner') {
-              console.log('AuthGate - Routing owner to TurfProfileView');
-              setInitialRoute('TurfProfileView');
+              console.log('AuthGate - Routing owner to OwnerWelcome');
+              setInitialRoute('OwnerWelcome');
             } else {
               console.log('AuthGate - Routing user to Welcome');
               setInitialRoute('Welcome');
@@ -116,6 +122,7 @@ const AuthGate = () => {
         <Stack.Screen name="OwnerEmailLogin" component={OwnerEmailLoginScreen} />
         <Stack.Screen name="Otp" component={OtpScreen} />
         <Stack.Screen name="Welcome" component={WelcomeScreen} />
+        <Stack.Screen name="OwnerWelcome" component={OwnerWelcomeScreen} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="OwnerDetails" component={OwnerDetailsScreen} />
         <Stack.Screen name="TurfProfileView" component={TurfProfileViewScreen} />

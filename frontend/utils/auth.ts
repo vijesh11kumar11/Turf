@@ -2,10 +2,22 @@ import AsyncStorage from "@react-native-async-storage/async-storage"
 
 export const checkLogin = async () => {
   const token = await AsyncStorage.getItem("authToken")
-  const phone = await AsyncStorage.getItem("userPhone")
   const role = await AsyncStorage.getItem("userRole")
-  if (token && phone && role) {
-    return { token, phone, role }
+  
+  if (token && role) {
+    if (role === 'owner') {
+      // For owners, check for email instead of phone
+      const email = await AsyncStorage.getItem("userEmail")
+      if (email) {
+        return { token, email, role }
+      }
+    } else {
+      // For users, check for phone
+      const phone = await AsyncStorage.getItem("userPhone")
+      if (phone) {
+        return { token, phone, role }
+      }
+    }
   }
   return null
 }

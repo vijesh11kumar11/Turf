@@ -32,14 +32,33 @@ const ChatList: React.FC = () => {
   const navigation = useNavigation<NavigationProp>();
   const [chats, setChats] = useState<Chat[]>([]);
   const [loading, setLoading] = useState(true);
+  const [userRole, setUserRole] = useState<string | null>(null);
 
   useEffect(() => {
     fetchChats();
+    checkUserRole();
     
     // Set up polling for new messages
     const interval = setInterval(fetchChats, 5000);
     return () => clearInterval(interval);
   }, []);
+
+  const checkUserRole = async () => {
+    try {
+      const role = await AsyncStorage.getItem('userRole');
+      setUserRole(role);
+    } catch (error) {
+      console.error('Error checking user role:', error);
+    }
+  };
+
+  const navigateToHome = () => {
+    if (userRole === 'owner') {
+      navigation.navigate('OwnerWelcome');
+    } else {
+      navigation.navigate('Welcome');
+    }
+  };
 
   const fetchChats = async () => {
     try {
@@ -108,28 +127,82 @@ const ChatList: React.FC = () => {
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="small" color="#007AFF" />
-        <Text style={styles.loadingText}>Loading messages...</Text>
+      <View style={styles.container}>
+        {/* Header with Back Button */}
+        <View style={styles.header}>
+          <TouchableOpacity 
+            style={styles.backButton} 
+            onPress={() => navigation.goBack()}
+          >
+            <Text style={styles.backButtonText}>← Back</Text>
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Messages</Text>
+          <TouchableOpacity 
+            style={styles.homeButton} 
+            onPress={navigateToHome}
+          >
+            <Text style={styles.homeButtonText}>🏠</Text>
+          </TouchableOpacity>
+        </View>
+        
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="small" color="#007AFF" />
+          <Text style={styles.loadingText}>Loading messages...</Text>
+        </View>
       </View>
     );
   }
 
   if (chats.length === 0) {
     return (
-      <View style={styles.emptyContainer}>
-        <Text style={styles.emptyIcon}>💬</Text>
-        <Text style={styles.emptyTitle}>No Messages Yet</Text>
-        <Text style={styles.emptySubtitle}>
-          Start connecting with users to begin chatting!
-        </Text>
+      <View style={styles.container}>
+        {/* Header with Back Button */}
+        <View style={styles.header}>
+          <TouchableOpacity 
+            style={styles.backButton} 
+            onPress={() => navigation.goBack()}
+          >
+            <Text style={styles.backButtonText}>← Back</Text>
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Messages</Text>
+          <TouchableOpacity 
+            style={styles.homeButton} 
+            onPress={navigateToHome}
+          >
+            <Text style={styles.homeButtonText}>🏠</Text>
+          </TouchableOpacity>
+        </View>
+        
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyIcon}>💬</Text>
+          <Text style={styles.emptyTitle}>No Messages Yet</Text>
+          <Text style={styles.emptySubtitle}>
+            Start connecting with users to begin chatting!
+          </Text>
+        </View>
       </View>
     );
   }
 
   return (
     <View style={styles.container}>
-      <Text style={styles.sectionTitle}>Messages</Text>
+      {/* Header with Back Button */}
+      <View style={styles.header}>
+        <TouchableOpacity 
+          style={styles.backButton} 
+          onPress={() => navigation.goBack()}
+        >
+          <Text style={styles.backButtonText}>← Back</Text>
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Messages</Text>
+        <TouchableOpacity 
+          style={styles.homeButton} 
+          onPress={navigateToHome}
+        >
+          <Text style={styles.homeButtonText}>🏠</Text>
+        </TouchableOpacity>
+      </View>
+      
       <FlatList
         data={chats}
         keyExtractor={(item) => item.user.userId}
@@ -143,10 +216,51 @@ const ChatList: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: {
+    flex: 1,
+    backgroundColor: '#f8f9fa',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 15,
+    paddingVertical: 12,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e9ecef',
+    paddingTop: 50,
+  },
+  backButton: {
+    padding: 8,
+    backgroundColor: 'rgba(0, 122, 255, 0.1)',
+    borderRadius: 6,
+  },
+  backButtonText: {
+    fontSize: 16,
+    color: '#007AFF',
+    fontWeight: '600',
+  },
+  headerTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#2c3e50',
+  },
+  homeButton: {
+    padding: 8,
+    backgroundColor: 'rgba(0, 122, 255, 0.1)',
+    borderRadius: 6,
+  },
+  homeButtonText: {
+    fontSize: 20,
+    color: '#007AFF',
+  },
+  chatList: {
     backgroundColor: '#fff',
     borderRadius: 12,
     marginVertical: 10,
     overflow: 'hidden',
+    maxHeight: 300,
   },
   sectionTitle: {
     fontSize: 18,
@@ -156,9 +270,6 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: '#f0f0f0',
-  },
-  chatList: {
-    maxHeight: 300,
   },
   chatItem: {
     flexDirection: 'row',

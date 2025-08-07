@@ -1,7 +1,7 @@
 export type RootStackParamList = {
   AnimatedWelcome: undefined
   RoleSelect: undefined
-  Login: { role: "user" | "owner" }
+  Login: { role: "user" | "owner"; isRegistering?: boolean }
   OwnerEmailLogin: undefined
   Welcome: undefined
   OwnerWelcome: undefined

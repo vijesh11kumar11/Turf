@@ -15,7 +15,13 @@ const FixedRoleSelectScreen = () => {
 
   const handleRoleSelect = (role: "user" | "owner") => {
     console.log("Role selected:", role)
-    navigation.navigate("Login", { role })
+    if (role === "owner") {
+      // For owners, navigate directly to registration form
+      navigation.navigate("Login", { role, isRegistering: true })
+    } else {
+      // For users, navigate to login form
+      navigation.navigate("Login", { role })
+    }
   }
 
   const handleClearStorage = async () => {
