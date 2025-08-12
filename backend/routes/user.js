@@ -38,4 +38,6 @@ router.get('/all-users', verifyToken, userController.getAllUsers);
 // Route to get connections for a specific user
 router.get('/connections/:targetUserId', verifyToken, userController.getUserConnections);
 
+router.get('/search', verifyToken, userController.searchUsers);
+
 module.exports = router;

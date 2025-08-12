@@ -269,6 +269,56 @@ exports.getConnectionStatus = async (req, res) => {
   }
 };
 
+
+// Search users by username, including connected users and turfmates (mutual connections)
+exports.searchUsers = async (req, res) => {
+  try {
+    const { query } = req.query; // Username query
+    const userId = req.userId;   // Current user's custom userId from JWT
+
+    // Handle empty query consistently
+    if (!query || !String(query).trim()) {
+      return res.json({ success: true, users: [], connectedUsers: [], turfmates: [] });
+    }
+
+    // Find users whose username matches (case-insensitive)
+    const users = await User.find({ 
+      username: { $regex: query, $options: 'i' } 
+    }).select('userId username profilePhoto connectedUsers');
+
+    // Get current user with populated connections for accurate relationship checks
+    const currentUser = await User.findOne({ userId })
+      .select('_id connectedUsers')
+      .populate('connectedUsers', '_id');
+
+    if (!currentUser) {
+      // If somehow the current user isn't found, still return results without connection metadata
+      return res.json({ success: true, users, connectedUsers: [], turfmates: [] });
+    }
+
+    const currentUserIdObj = currentUser._id.toString();
+
+    // Connected users = users that the current user is connected to (one-way)
+    const connectedUsers = users.filter(u => 
+      currentUser.connectedUsers.some(cu => cu._id.toString() === u._id.toString())
+    );
+
+    // Turfmates = mutual connections (both have each other in connectedUsers)
+    const turfmates = users.filter(u => {
+      const uConnected = (u.connectedUsers || []).map(id => id.toString());
+      const currentHasU = currentUser.connectedUsers.some(cu => cu._id.toString() === u._id.toString());
+      const uHasCurrent = uConnected.includes(currentUserIdObj);
+      return currentHasU && uHasCurrent;
+    });
+
+    return res.json({ success: true, users, connectedUsers, turfmates });
+  } catch (err) {
+    console.error('Error searching users:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+
 // Get connected users for current user (for sharing posts)
 exports.getConnectedUsers = async (req, res) => {
   try {

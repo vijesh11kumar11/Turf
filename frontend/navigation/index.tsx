@@ -24,6 +24,7 @@ import ChatConversationScreen from "../screens/ChatConversationScreen"
 import FollowersFollowingScreen from "../screens/FollowersFollowingScreen"
 import NotificationScreen from "../screens/NotificationScreen"
 import PostViewScreen from "../screens/PostViewScreen"
+import SearchScreen from "../screens/SearchScreen"
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
 
@@ -53,7 +54,7 @@ const AppNavigator = () => {
         console.log('Navigation - User role:', userRole)
         
         // Define valid screens for restoration based on role
-        const validUserScreens = ['Welcome', 'Profile', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'Notifications', 'ChatList', 'Chat']
+        const validUserScreens = ['Welcome', 'Profile', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'Notifications', 'Search', 'ChatList', 'Chat']
         const validOwnerScreens = ['OwnerWelcome', 'TurfProfileView', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'OwnerDetails']
         const allValidScreens = [...validUserScreens, ...validOwnerScreens]
         
@@ -169,6 +170,9 @@ const AppNavigator = () => {
 
         {/* Notifications Screen */}
         <Stack.Screen name="Notifications" component={NotificationScreen} />
+
+        {/* Search Screen */}
+        <Stack.Screen name="Search" component={SearchScreen} />
 
         {/* Post View Screen */}
         <Stack.Screen name="PostView" component={PostViewScreen} />

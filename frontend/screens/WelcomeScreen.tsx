@@ -354,6 +354,12 @@ const SafeWelcomeScreen = () => {
           <View style={styles.headerButtons}>
             <TouchableOpacity 
               style={styles.notificationButton}
+              onPress={() => navigation.navigate('Search')}
+            >
+              <Text style={styles.notificationIcon}>🔍</Text>
+            </TouchableOpacity>
+            <TouchableOpacity 
+              style={styles.notificationButton}
               onPress={handleMessageToggle}
             >
               <Text style={styles.notificationIcon}>💬</Text>

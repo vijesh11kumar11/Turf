@@ -15,6 +15,7 @@ export type RootStackParamList = {
   ChatConversation: { chatId: string; participantName: string }
   FollowersFollowing: { ownerId: string; profileName: string; initialTab: 'followers' | 'following' }
   Notifications: undefined
+  Search: undefined
   Otp: {
     phone: string
     role: "user" | "owner"
