@@ -46,15 +46,48 @@ const NotificationFeed = () => {
     fetchNotifications();
   }, []);
 
-  const renderNotification = ({ item }: any) => (
-    <TouchableOpacity
-      style={[styles.notificationContainer, item.read && styles.readNotification]}
-      onPress={() => markAsRead(item._id)}
-    >
-      <Text style={styles.message}>{item.message}</Text>
-      <Text style={styles.timestamp}>{new Date(item.createdAt).toLocaleString()}</Text>
-    </TouchableOpacity>
-  );
+  const respondInvite = async (inviteRef: any, action: 'accept' | 'decline', notificationId: string) => {
+    try {
+      const token = await AsyncStorage.getItem('authToken');
+      const inviteId = typeof inviteRef === 'string' ? inviteRef : inviteRef?._id;
+      if (!inviteId) throw new Error('Invalid invite id');
+      await axios.post(`${API_BASE_URL}/community/invites/${inviteId}/respond`, { action }, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      // Mark notification as read and optionally update message
+      setNotifications(prev => prev.map(n => n._id === notificationId ? { 
+        ...n, 
+        read: true, 
+        message: action === 'accept' ? '✅ Joined community' : '❌ Invite declined',
+        invite: typeof n.invite === 'object' ? { ...n.invite, status: action === 'accept' ? 'accepted' : 'declined' } : n.invite
+      } : n));
+    } catch (e:any) {
+      Alert.alert('Error', e.response?.data?.error || 'Failed to respond');
+    }
+  };
+
+  const renderNotification = ({ item }: any) => {
+    const inviteObj = typeof item.invite === 'object' ? item.invite : null;
+    const isInvite = item.type === 'community_invite' && item.invite && (!inviteObj || inviteObj.status === 'pending');
+    return (
+      <View style={[styles.notificationContainer, item.read && styles.readNotification]}>
+        <TouchableOpacity onPress={() => markAsRead(item._id)}>
+          <Text style={styles.message}>{item.message}</Text>
+          <Text style={styles.timestamp}>{new Date(item.createdAt).toLocaleString()}</Text>
+        </TouchableOpacity>
+  {isInvite && (
+          <View style={styles.actionsRow}>
+            <TouchableOpacity style={[styles.actionBtn, styles.acceptBtn]} onPress={() => respondInvite(item.invite, 'accept', item._id)}>
+              <Text style={styles.actionText}>Accept</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.actionBtn, styles.declineBtn]} onPress={() => respondInvite(item.invite, 'decline', item._id)}>
+              <Text style={styles.actionText}>Decline</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+    );
+  };
 
   return loading ? (
     <Text>Loading...</Text>
@@ -79,6 +112,27 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
     borderColor: '#ddd',
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    marginTop: 8,
+    gap: 8,
+  },
+  actionBtn: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: 6,
+    alignItems: 'center',
+  },
+  acceptBtn: {
+    backgroundColor: '#2e7d32',
+  },
+  declineBtn: {
+    backgroundColor: '#c62828',
+  },
+  actionText: {
+    color: '#fff',
+    fontWeight: '600',
   },
   readNotification: {
     backgroundColor: '#e9ecef',

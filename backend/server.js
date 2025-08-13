@@ -43,6 +43,7 @@ app.use('/auth', require('./routes/auth'));
 app.use('/user', require('./routes/user')); // ✅ Use user.js instead of userRoutes.js (includes userpost routes)
 app.use('/owner', require('./routes/owner'));
 app.use('/turf', require('./routes/turf'));
+app.use('/community', require('./routes/community'));
 
 const chatRoutes = require('./routes/ownerChat');
 app.use('/chat', chatRoutes); // mounted as /chat/:ownerId/...

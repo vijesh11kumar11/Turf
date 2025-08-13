@@ -10,7 +10,10 @@ exports.getNotifications = async (req, res) => {
 
     // Fetch notifications for the current user
     const notifications = await Notification.find({ user: currentUser._id })
-      .populate('post', 'imageUrl caption') // Post the notification is related to (optional)
+      .populate('post', 'imageUrl caption')
+      .populate('community', 'communityId name')
+      .populate('fromUser', 'userId username')
+  .populate('invite', '_id status')
       .sort({ createdAt: -1 });
 
     res.json({ success: true, notifications });

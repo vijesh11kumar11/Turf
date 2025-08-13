@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, TextInput, FlatList, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -22,14 +22,105 @@ interface OwnerItem {
   verified?: boolean;
 }
 
+interface CommunityItem {
+  communityId: string;
+  name: string;
+  capacity?: number;
+}
+
 type Props = {
-  mode?: 'users' | 'turfs';
+  mode?: 'users' | 'turfs' | 'arenas';
 };
 
 const SearchComponent: React.FC<Props> = ({ mode = 'users' }) => {
   const navigation = useNavigation<NavigationProp>();
   const [searchQuery, setSearchQuery] = useState('');
-  const [suggestions, setSuggestions] = useState<Array<UserItem | OwnerItem>>([]);
+  const [suggestions, setSuggestions] = useState<Array<UserItem | OwnerItem | CommunityItem>>([]);
+  const [myCommunity, setMyCommunity] = useState<CommunityItem & { members?: any[]; role?: string; head?: any; capacity?: number } | null>(null);
+  const [communityLoading, setCommunityLoading] = useState(false);
+  const [newArenaName, setNewArenaName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [renameValue, setRenameValue] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+
+  // Load my community when arenas tab selected
+  useEffect(() => {
+    if (mode === 'arenas') {
+      loadMyCommunity();
+    }
+  }, [mode]);
+
+  const loadMyCommunity = async () => {
+    try {
+      setCommunityLoading(true);
+      const token = await AsyncStorage.getItem('authToken');
+      if (!token) return;
+      const res = await axios.get(`${API_BASE_URL}/community/mine`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.data.success && res.data.community) {
+        const c = res.data.community;
+        const me = c.members?.find((m: any) => m.user?.userId);
+        setMyCommunity({
+          communityId: c.communityId,
+          name: c.name,
+          capacity: c.capacity,
+          members: c.members,
+          role: me?.role
+        });
+        setRenameValue(c.name);
+      } else {
+        setMyCommunity(null);
+      }
+    } catch (e) {
+      console.log('Error loading my community', e);
+    } finally {
+      setCommunityLoading(false);
+    }
+  };
+
+  const createCommunity = async () => {
+    if (!newArenaName.trim()) return;
+    try {
+      setCreating(true);
+      const token = await AsyncStorage.getItem('authToken');
+      await axios.post(`${API_BASE_URL}/community`, { name: newArenaName.trim() }, { headers: { Authorization: `Bearer ${token}` } });
+      setNewArenaName('');
+      await loadMyCommunity();
+    } catch (e:any) {
+      console.log('Create arena error', e.response?.data || e.message);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const renameCommunity = async () => {
+    if (!myCommunity) return;
+    if (!renameValue.trim()) return;
+    try {
+      setRenaming(true);
+      const token = await AsyncStorage.getItem('authToken');
+      await axios.patch(`${API_BASE_URL}/community/${myCommunity.communityId}/rename`, { name: renameValue.trim() }, { headers: { Authorization: `Bearer ${token}` } });
+      await loadMyCommunity();
+    } catch (e:any) {
+      console.log('Rename arena error', e.response?.data || e.message);
+    } finally {
+      setRenaming(false);
+    }
+  };
+
+  const leaveCommunity = async () => {
+    if (!myCommunity) return;
+    try {
+      setLeaving(true);
+      const token = await AsyncStorage.getItem('authToken');
+      await axios.post(`${API_BASE_URL}/community/leave`, {}, { headers: { Authorization: `Bearer ${token}` } });
+      await loadMyCommunity();
+    } catch (e:any) {
+      console.log('Leave arena error', e.response?.data || e.message);
+    } finally {
+      setLeaving(false);
+    }
+  };
   const [loading, setLoading] = useState(false);
 
   const handleSearch = async (query: string) => {
@@ -49,9 +140,15 @@ const SearchComponent: React.FC<Props> = ({ mode = 'users' }) => {
           },
         });
         setSuggestions(response.data.users || []);
-      } else {
+      } else if (mode === 'turfs') {
         const response = await axios.get(`${API_BASE_URL}/owner/search?query=${encodeURIComponent(query)}`);
         setSuggestions(response.data.owners || []);
+      } else if (mode === 'arenas') {
+        const token = await AsyncStorage.getItem('authToken');
+        const response = await axios.get(`${API_BASE_URL}/community/search?query=${encodeURIComponent(query)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        setSuggestions(response.data.communities || []);
       }
     } catch (err) {
       console.error('Error fetching search results:', err);
@@ -64,41 +161,114 @@ const SearchComponent: React.FC<Props> = ({ mode = 'users' }) => {
     <View style={styles.container}>
       <TextInput
         style={styles.searchInput}
-        placeholder={mode === 'users' ? 'Search users by username' : 'Search turfs (owners)'}
+        placeholder={
+          mode === 'users'
+            ? 'Search users by username'
+            : mode === 'turfs'
+              ? 'Search turfs (owners)'
+              : 'Search turf arenas'
+        }
         value={searchQuery}
         onChangeText={handleSearch}
       />
+      {mode === 'arenas' && (
+        <View style={styles.arenaSection}>
+          {communityLoading ? (
+            <Text style={styles.infoText}>Loading your arena...</Text>
+          ) : myCommunity ? (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>{myCommunity.name}</Text>
+              <Text style={styles.metaText}>ID: {myCommunity.communityId}</Text>
+              <Text style={styles.metaText}>Members: {myCommunity.members?.length} / {myCommunity.capacity}</Text>
+              <Text style={styles.metaText}>Your Role: {myCommunity.role}</Text>
+              {myCommunity.role === 'head' && (
+                <View style={styles.renameRow}>
+                  <TextInput
+                    style={styles.renameInput}
+                    value={renameValue}
+                    onChangeText={setRenameValue}
+                    placeholder="Rename arena"
+                  />
+                  <TouchableOpacity style={styles.smallBtn} onPress={renameCommunity} disabled={renaming}>
+                    <Text style={styles.smallBtnText}>{renaming ? '...' : 'Rename'}</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              {myCommunity.role !== 'head' && (
+                <TouchableOpacity style={[styles.leaveBtn, leaving && { opacity: 0.6 }]} onPress={leaveCommunity} disabled={leaving}>
+                  <Text style={styles.leaveBtnText}>{leaving ? 'Leaving...' : 'Leave Arena'}</Text>
+                </TouchableOpacity>
+              )}
+              <View style={styles.membersList}>
+                {myCommunity.members?.map((m: any) => (
+                  <View key={m.user?.userId} style={styles.memberPill}>
+                    <Text style={styles.memberPillText}>{m.user?.username} {m.role === 'head' ? '👑' : m.role === 'subadmin' ? '⭐' : ''}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ) : (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Create Your Turf Arena</Text>
+              <TextInput
+                style={styles.renameInput}
+                value={newArenaName}
+                onChangeText={setNewArenaName}
+                placeholder="Arena name"
+              />
+              <TouchableOpacity style={styles.createBtn} onPress={createCommunity} disabled={creating}>
+                <Text style={styles.createBtnText}>{creating ? 'Creating...' : 'Create Arena'}</Text>
+              </TouchableOpacity>
+              <Text style={styles.helpText}>Once created, invite others from their profile via Invite to Turf Arena.</Text>
+            </View>
+          )}
+        </View>
+      )}
       {loading ? (
         <Text>Loading...</Text>
       ) : (
         <FlatList
           data={suggestions}
-          keyExtractor={(item) => (mode === 'users' ? (item as UserItem)._id : (item as OwnerItem).id)}
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              style={styles.userItem}
-              onPress={() => {
-                if (mode === 'users') {
-                  const u = item as UserItem;
-                  navigation.navigate('UserProfile', { userId: u.userId || u._id, username: u.username });
-                } else {
-                  const o = item as OwnerItem;
-                  navigation.navigate('TurfProfileView', { ownerId: o.id });
-                }
-              }}
-            >
-              {mode === 'users' ? (
-                <Text style={styles.username}>{(item as UserItem).username}</Text>
-              ) : (
-                <View>
-                  <Text style={styles.username}>{(item as OwnerItem).turfName || (item as OwnerItem).username} {(item as OwnerItem).verified ? '✔️' : ''}</Text>
-                  {(item as OwnerItem).turfName && (
-                    <Text style={styles.subText}>@{(item as OwnerItem).username}</Text>
-                  )}
-                </View>
-              )}
-            </TouchableOpacity>
-          )}
+          keyExtractor={(item) => {
+            if (mode === 'users') return (item as UserItem)._id;
+            if (mode === 'turfs') return (item as OwnerItem).id;
+            return (item as CommunityItem).communityId;
+          }}
+          renderItem={({ item }) => {
+            if (mode === 'users') {
+              const u = item as UserItem;
+              return (
+                <TouchableOpacity
+                  style={styles.userItem}
+                  onPress={() => navigation.navigate('UserProfile', { userId: u.userId || u._id, username: u.username })}
+                >
+                  <Text style={styles.username}>{u.username}</Text>
+                </TouchableOpacity>
+              );
+            }
+            if (mode === 'turfs') {
+              const o = item as OwnerItem;
+              return (
+                <TouchableOpacity
+                  style={styles.userItem}
+                  onPress={() => navigation.navigate('TurfProfileView', { ownerId: o.id })}
+                >
+                  <View>
+                    <Text style={styles.username}>{o.turfName || o.username} {o.verified ? '✔️' : ''}</Text>
+                    {o.turfName && <Text style={styles.subText}>@{o.username}</Text>}
+                  </View>
+                </TouchableOpacity>
+              );
+            }
+            // arenas
+            const c = item as CommunityItem;
+            return (
+              <View style={styles.userItem}>
+                <Text style={styles.username}>{c.name}</Text>
+                <Text style={styles.subText}>ID: {c.communityId}</Text>
+              </View>
+            );
+          }}
         />
       )}
     </View>
@@ -132,6 +302,23 @@ const styles = StyleSheet.create({
     color: '#666',
     marginTop: 2,
   },
+  arenaSection: { marginBottom: 16 },
+  card: { backgroundColor: '#f5f7fa', padding: 14, borderRadius: 10, marginBottom: 16, borderWidth: 1, borderColor: '#dde3ea' },
+  cardTitle: { fontSize: 16, fontWeight: '700', marginBottom: 6, color: '#222' },
+  metaText: { fontSize: 12, color: '#555', marginBottom: 2 },
+  renameRow: { flexDirection: 'row', alignItems: 'center', marginTop: 8 },
+  renameInput: { flex: 1, borderWidth: 1, borderColor: '#ccc', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6, marginRight: 8, backgroundColor: '#fff' },
+  smallBtn: { backgroundColor: '#007AFF', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6 },
+  smallBtnText: { color: '#fff', fontWeight: '600', fontSize: 12 },
+  leaveBtn: { marginTop: 10, backgroundColor: '#c62828', paddingVertical: 10, borderRadius: 8, alignItems: 'center' },
+  leaveBtnText: { color: '#fff', fontWeight: '600' },
+  membersList: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 10, gap: 6 },
+  memberPill: { backgroundColor: '#e0ecff', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 },
+  memberPillText: { fontSize: 12, color: '#034c8c' },
+  createBtn: { marginTop: 10, backgroundColor: '#007AFF', paddingVertical: 12, borderRadius: 8, alignItems: 'center' },
+  createBtnText: { color: '#fff', fontWeight: '700' },
+  helpText: { fontSize: 11, color: '#555', marginTop: 8, lineHeight: 14 },
+  infoText: { fontSize: 13, color: '#444' },
 });
 
 export default SearchComponent;

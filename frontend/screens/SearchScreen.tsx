@@ -10,7 +10,7 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 const SearchScreen: React.FC = () => {
   const navigation = useNavigation<NavigationProp>();
 
-  const [tab, setTab] = useState<'users' | 'turfs'>('users');
+  const [tab, setTab] = useState<'users' | 'turfs' | 'arenas'>('users');
 
   return (
     <SafeAreaView style={styles.container}>
@@ -35,6 +35,12 @@ const SearchScreen: React.FC = () => {
           onPress={() => setTab('turfs')}
         >
           <Text style={[styles.tabText, tab === 'turfs' && styles.tabTextActive]}>Turfs</Text>
+        </TouchableOpacity>
+        <TouchableOpacity 
+          style={[styles.tabButton, tab === 'arenas' && styles.tabActive]}
+          onPress={() => setTab('arenas')}
+        >
+          <Text style={[styles.tabText, tab === 'arenas' && styles.tabTextActive]}>Turf Arenas</Text>
         </TouchableOpacity>
       </View>
       <SearchComponent mode={tab} />

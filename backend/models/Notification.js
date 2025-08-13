@@ -2,10 +2,27 @@ const mongoose = require('mongoose');
 
 const notificationSchema = new mongoose.Schema(
   {
-    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }, // User receiving the notification
-    message: { type: String, required: true }, // The content of the notification
-    read: { type: Boolean, default: false }, // Whether the notification is read
-    post: { type: mongoose.Schema.Types.ObjectId, ref: 'Userpost', required: false }, // The post related to the notification (optional for connection notifications)
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }, // recipient
+    message: { type: String, required: true },
+    read: { type: Boolean, default: false },
+    post: { type: mongoose.Schema.Types.ObjectId, ref: 'Userpost' },
+    type: { 
+      type: String, 
+      enum: [
+        'generic',
+        'like',
+        'comment',
+        'connection',
+        'turfmate',
+        'community_invite',
+        'community_join',
+        'community_leave'
+      ],
+      default: 'generic'
+    },
+  community: { type: mongoose.Schema.Types.ObjectId, ref: 'Community' }, // optional community ref
+  fromUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // actor that triggered notification
+  invite: { type: mongoose.Schema.Types.ObjectId, ref: 'CommunityInvite' } // link to invite for actions
   },
   { timestamps: true }
 );

@@ -21,6 +21,7 @@ import type { RootStackParamList } from '../types/navigation';
 import PostDetailModal from './PostDetailModal';
 import ConnectButton from './ConnectButton';
 import MessageButton from './MessageButton';
+import { Alert } from 'react-native';
 
 const { width, height } = Dimensions.get('window');
 const isTablet = width > 768;
@@ -58,6 +59,10 @@ const UserProfileScreen = () => {
   const [profileImageModalVisible, setProfileImageModalVisible] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [connectionKey, setConnectionKey] = useState(0); // Key to force re-render of connection components
+  const [myCommunity, setMyCommunity] = useState<any>(null);
+  const [isInviting, setIsInviting] = useState(false);
+  const [invitePending, setInvitePending] = useState(false);
+  const [isMemberSameCommunity, setIsMemberSameCommunity] = useState(false);
 
   // Connection states for the viewed user
   const [myConnections, setMyConnections] = useState<any[]>([])
@@ -71,6 +76,8 @@ const UserProfileScreen = () => {
     fetchUserProfile();
     fetchUserPosts();
     fetchConnectionsData();
+  fetchMyCommunity();
+  checkInviteStatus();
   }, [userId]);
 
   const fetchCurrentUser = async () => {
@@ -161,6 +168,67 @@ const UserProfileScreen = () => {
       console.error("Error fetching connections data:", error)
     }
   }
+
+  const fetchMyCommunity = async () => {
+    try {
+      const token = await AsyncStorage.getItem('authToken');
+      if (!token) return;
+      const res = await axios.get(`${API_BASE_URL}/community/mine`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.data.success) setMyCommunity(res.data.community);
+    } catch (e) {
+      console.log('Error fetching my community', e);
+    }
+  };
+
+  const checkInviteStatus = async () => {
+    try {
+      if (!userData?.userId) return;
+      const token = await AsyncStorage.getItem('authToken');
+      if (!token || !myCommunity) return;
+      const res = await axios.get(`${API_BASE_URL}/community/${myCommunity.communityId}/invite-status/${userData.userId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.data.success) {
+        setInvitePending(res.data.pendingInvite);
+        setIsMemberSameCommunity(res.data.isMember);
+      }
+    } catch (e) {
+      // silent
+    }
+  };
+
+  const canInvite = () => {
+  if (!myCommunity || !currentUserId || !userData?.userId) return false;
+    // Already same user
+    if (currentUserId === userData.userId) return false;
+    // Is target already in my community?
+  const targetInCommunity = isMemberSameCommunity || myCommunity.members?.some((m: any) => m.user?.userId === userData.userId);
+    if (targetInCommunity) return false;
+    // Is current user head or subadmin?
+    const meEntry = myCommunity.members?.find((m: any) => m.user?.userId === currentUserId);
+    return meEntry && ['head','subadmin'].includes(meEntry.role);
+  };
+
+  const handleInvite = async () => {
+    if (!myCommunity) return;
+    try {
+      setIsInviting(true);
+      const token = await AsyncStorage.getItem('authToken');
+      const res = await axios.post(`${API_BASE_URL}/community/${myCommunity.communityId}/invite`, { targetUserId: userData?.userId }, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setInvitePending(true);
+      if (res.data.alreadyPending) {
+        Alert.alert('Already Invited', 'An invite is already pending for this user.');
+      } else {
+        Alert.alert('Invite Sent', 'Community invitation sent successfully');
+      }
+    } catch (e:any) {
+      Alert.alert('Error', e.response?.data?.error || 'Failed to send invite');
+    } finally {
+      setIsInviting(false);
+    }
+  };
 
   const handleGoBack = () => {
     if (navigation.canGoBack()) {
@@ -306,6 +374,16 @@ const UserProfileScreen = () => {
               targetUsername={userData.username}
               key={`message-${connectionKey}`}
             />
+            {canInvite() && !invitePending && (
+              <TouchableOpacity style={styles.inviteButton} onPress={handleInvite} disabled={isInviting}>
+                <Text style={styles.inviteButtonText}>{isInviting ? 'Inviting...' : 'Invite to Arena'}</Text>
+              </TouchableOpacity>
+            )}
+            {invitePending && (
+              <View style={[styles.inviteButton, { backgroundColor: '#888' }]}> 
+                <Text style={styles.inviteButtonText}>Invited</Text>
+              </View>
+            )}
           </View>
         )}
 
@@ -716,6 +794,18 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '500',
     color: '#262626',
+  },
+  inviteButton: {
+    backgroundColor: '#007AFF',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    marginLeft: 8,
+  },
+  inviteButtonText: {
+    color: '#fff',
+    fontWeight: '600',
+    fontSize: 14,
   },
 });
 
