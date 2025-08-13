@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { SafeAreaView, StyleSheet, View, TouchableOpacity, Text } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -9,6 +9,8 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 const SearchScreen: React.FC = () => {
   const navigation = useNavigation<NavigationProp>();
+
+  const [tab, setTab] = useState<'users' | 'turfs'>('users');
 
   return (
     <SafeAreaView style={styles.container}>
@@ -21,7 +23,21 @@ const SearchScreen: React.FC = () => {
           <Text style={styles.closeButtonText}>✕</Text>
         </TouchableOpacity>
       </View>
-      <SearchComponent />
+      <View style={styles.tabs}>
+        <TouchableOpacity 
+          style={[styles.tabButton, tab === 'users' && styles.tabActive]}
+          onPress={() => setTab('users')}
+        >
+          <Text style={[styles.tabText, tab === 'users' && styles.tabTextActive]}>Users</Text>
+        </TouchableOpacity>
+        <TouchableOpacity 
+          style={[styles.tabButton, tab === 'turfs' && styles.tabActive]}
+          onPress={() => setTab('turfs')}
+        >
+          <Text style={[styles.tabText, tab === 'turfs' && styles.tabTextActive]}>Turfs</Text>
+        </TouchableOpacity>
+      </View>
+      <SearchComponent mode={tab} />
     </SafeAreaView>
   );
 };
@@ -54,6 +70,30 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: 'bold',
     color: '#666',
+  },
+  tabs: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+    borderBottomColor: '#eee',
+    marginHorizontal: 12,
+    marginBottom: 8,
+  },
+  tabButton: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  tabActive: {
+    borderBottomColor: '#007AFF',
+  },
+  tabText: {
+    color: '#666',
+    fontWeight: '600',
+  },
+  tabTextActive: {
+    color: '#007AFF',
   },
 });
 

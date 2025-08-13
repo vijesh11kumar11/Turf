@@ -25,6 +25,7 @@ import FollowersFollowingScreen from "../screens/FollowersFollowingScreen"
 import NotificationScreen from "../screens/NotificationScreen"
 import PostViewScreen from "../screens/PostViewScreen"
 import SearchScreen from "../screens/SearchScreen"
+import OwnerSearchScreen from "../screens/OwnerSearchScreen"
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
 
@@ -53,9 +54,9 @@ const AppNavigator = () => {
         console.log('Navigation - Saved screen:', savedScreen)
         console.log('Navigation - User role:', userRole)
         
-        // Define valid screens for restoration based on role
-        const validUserScreens = ['Welcome', 'Profile', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'Notifications', 'Search', 'ChatList', 'Chat']
-        const validOwnerScreens = ['OwnerWelcome', 'TurfProfileView', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'OwnerDetails']
+  // Define valid screens for restoration based on role
+  const validUserScreens = ['Welcome', 'Profile', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'Notifications', 'Search', 'ChatList', 'Chat']
+  const validOwnerScreens = ['OwnerWelcome', 'TurfProfileView', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'OwnerDetails', 'OwnerSearch']
         const allValidScreens = [...validUserScreens, ...validOwnerScreens]
         
         console.log('Navigation - All valid screens:', allValidScreens)
@@ -173,6 +174,9 @@ const AppNavigator = () => {
 
         {/* Search Screen */}
         <Stack.Screen name="Search" component={SearchScreen} />
+
+  {/* Owner Search Screen */}
+  <Stack.Screen name="OwnerSearch" component={OwnerSearchScreen} />
 
         {/* Post View Screen */}
         <Stack.Screen name="PostView" component={PostViewScreen} />

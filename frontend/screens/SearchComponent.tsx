@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { View, TextInput, FlatList, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -9,16 +9,27 @@ import { RootStackParamList } from '../types/navigation';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
-interface User {
+interface UserItem {
   _id: string;
   username: string;
   userId: string;
 }
 
-const SearchComponent = () => {
+interface OwnerItem {
+  id: string;
+  username: string;
+  turfName?: string;
+  verified?: boolean;
+}
+
+type Props = {
+  mode?: 'users' | 'turfs';
+};
+
+const SearchComponent: React.FC<Props> = ({ mode = 'users' }) => {
   const navigation = useNavigation<NavigationProp>();
   const [searchQuery, setSearchQuery] = useState('');
-  const [suggestions, setSuggestions] = useState<User[]>([]);
+  const [suggestions, setSuggestions] = useState<Array<UserItem | OwnerItem>>([]);
   const [loading, setLoading] = useState(false);
 
   const handleSearch = async (query: string) => {
@@ -30,14 +41,18 @@ const SearchComponent = () => {
 
     setLoading(true);
     try {
-      const token = await AsyncStorage.getItem('authToken');
-      const response = await axios.get(`${API_BASE_URL}/user/search?query=${query}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      setSuggestions(response.data.users); // You can also include connected and turfmates here if you want
+      if (mode === 'users') {
+        const token = await AsyncStorage.getItem('authToken');
+        const response = await axios.get(`${API_BASE_URL}/user/search?query=${encodeURIComponent(query)}`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+        setSuggestions(response.data.users || []);
+      } else {
+        const response = await axios.get(`${API_BASE_URL}/owner/search?query=${encodeURIComponent(query)}`);
+        setSuggestions(response.data.owners || []);
+      }
     } catch (err) {
       console.error('Error fetching search results:', err);
     } finally {
@@ -49,7 +64,7 @@ const SearchComponent = () => {
     <View style={styles.container}>
       <TextInput
         style={styles.searchInput}
-        placeholder="Search users by username"
+        placeholder={mode === 'users' ? 'Search users by username' : 'Search turfs (owners)'}
         value={searchQuery}
         onChangeText={handleSearch}
       />
@@ -58,16 +73,30 @@ const SearchComponent = () => {
       ) : (
         <FlatList
           data={suggestions}
-          keyExtractor={(item) => item._id}
+          keyExtractor={(item) => (mode === 'users' ? (item as UserItem)._id : (item as OwnerItem).id)}
           renderItem={({ item }) => (
-            <TouchableOpacity 
-              style={styles.userItem} 
-              onPress={() => navigation.navigate('UserProfile', { 
-                userId: item.userId || item._id, 
-                username: item.username 
-              })}
+            <TouchableOpacity
+              style={styles.userItem}
+              onPress={() => {
+                if (mode === 'users') {
+                  const u = item as UserItem;
+                  navigation.navigate('UserProfile', { userId: u.userId || u._id, username: u.username });
+                } else {
+                  const o = item as OwnerItem;
+                  navigation.navigate('TurfProfileView', { ownerId: o.id });
+                }
+              }}
             >
-              <Text style={styles.username}>{item.username}</Text>
+              {mode === 'users' ? (
+                <Text style={styles.username}>{(item as UserItem).username}</Text>
+              ) : (
+                <View>
+                  <Text style={styles.username}>{(item as OwnerItem).turfName || (item as OwnerItem).username} {(item as OwnerItem).verified ? '✔️' : ''}</Text>
+                  {(item as OwnerItem).turfName && (
+                    <Text style={styles.subText}>@{(item as OwnerItem).username}</Text>
+                  )}
+                </View>
+              )}
             </TouchableOpacity>
           )}
         />
@@ -97,6 +126,11 @@ const styles = StyleSheet.create({
   },
   username: {
     fontSize: 16,
+  },
+  subText: {
+    fontSize: 12,
+    color: '#666',
+    marginTop: 2,
   },
 });
 

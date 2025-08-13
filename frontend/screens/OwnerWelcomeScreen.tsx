@@ -224,6 +224,13 @@ const OwnerWelcomeScreen = () => {
         </View>
         
         <View style={styles.headerRight}>
+          {/* Search Owners */}
+          <TouchableOpacity 
+            style={styles.headerIcon} 
+            onPress={() => navigation.navigate('OwnerSearch')}
+          >
+            <Text style={styles.iconText}>🔍</Text>
+          </TouchableOpacity>
           {/* Notifications */}
           <TouchableOpacity 
             style={styles.headerIcon} 

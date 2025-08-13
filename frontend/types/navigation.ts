@@ -16,6 +16,7 @@ export type RootStackParamList = {
   FollowersFollowing: { ownerId: string; profileName: string; initialTab: 'followers' | 'following' }
   Notifications: undefined
   Search: undefined
+  OwnerSearch: undefined
   Otp: {
     phone: string
     role: "user" | "owner"
