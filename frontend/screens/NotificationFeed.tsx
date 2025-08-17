@@ -69,13 +69,16 @@ const NotificationFeed = () => {
   const renderNotification = ({ item }: any) => {
     const inviteObj = typeof item.invite === 'object' ? item.invite : null;
     const isInvite = item.type === 'community_invite' && item.invite && (!inviteObj || inviteObj.status === 'pending');
+    const isRole = item.type === 'community_role';
     return (
-      <View style={[styles.notificationContainer, item.read && styles.readNotification]}>
+      <View style={[styles.notificationContainer, item.read && styles.readNotification, isRole && styles.roleNotification]}>
         <TouchableOpacity onPress={() => markAsRead(item._id)}>
-          <Text style={styles.message}>{item.message}</Text>
+          <Text style={[styles.message, isRole && styles.roleMessage]}>
+            {item.message}
+          </Text>
           <Text style={styles.timestamp}>{new Date(item.createdAt).toLocaleString()}</Text>
         </TouchableOpacity>
-  {isInvite && (
+        {isInvite && (
           <View style={styles.actionsRow}>
             <TouchableOpacity style={[styles.actionBtn, styles.acceptBtn]} onPress={() => respondInvite(item.invite, 'accept', item._id)}>
               <Text style={styles.actionText}>Accept</Text>
@@ -137,10 +140,17 @@ const styles = StyleSheet.create({
   readNotification: {
     backgroundColor: '#e9ecef',
   },
+  roleNotification: {
+    borderColor: '#4a90e2',
+    backgroundColor: '#eef6ff'
+  },
   message: {
     fontSize: 14,
     fontWeight: '500',
     color: '#333',
+  },
+  roleMessage: {
+    color: '#0d47a1'
   },
   timestamp: {
     fontSize: 12,

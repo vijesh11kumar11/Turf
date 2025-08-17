@@ -17,6 +17,9 @@ const notificationSchema = new mongoose.Schema(
         'community_invite',
         'community_join',
         'community_leave'
+  ,'community_role'
+  ,'community_rename'
+  ,'community_remove'
       ],
       default: 'generic'
     },

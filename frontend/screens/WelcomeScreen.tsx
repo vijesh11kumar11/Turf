@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useEffect, useState } from "react"
-import { View, Text, StyleSheet, TouchableOpacity, Image, Dimensions, StatusBar, ScrollView, FlatList, ActivityIndicator } from "react-native"
+import { View, Text, StyleSheet, TouchableOpacity, Image, Dimensions, StatusBar, ScrollView, FlatList, ActivityIndicator, Alert, TextInput, Platform } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { useNavigation, useFocusEffect } from "@react-navigation/native"
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack"
@@ -52,63 +52,52 @@ const SafeWelcomeScreen = () => {
   const [currentOwnerId, setCurrentOwnerId] = useState<string>("")
   const [shareModalVisible, setShareModalVisible] = useState(false)
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null)
+  // Community state (users only)
+  const [myCommunity, setMyCommunity] = useState<any>(null)
+  const [communityLoading, setCommunityLoading] = useState(false)
+  const [manageOpen, setManageOpen] = useState(false)
+  const [roleActionUserId, setRoleActionUserId] = useState<string | null>(null)
+  const [deletingCommunity, setDeletingCommunity] = useState(false)
+  const [leavingCommunity, setLeavingCommunity] = useState(false)
+  const [loadingManageData, setLoadingManageData] = useState(false)
+  const [manageCommunityData, setManageCommunityData] = useState<any>(null)
+  const [renaming, setRenaming] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [inviting, setInviting] = useState(false)
+  const [inviteUserId, setInviteUserId] = useState('')
+  // New UI state for enhanced community interactions
+  const [showInvitePanel, setShowInvitePanel] = useState(false)
+  const [inviteLoading, setInviteLoading] = useState(false)
+  const [inviteCandidates, setInviteCandidates] = useState<any[]>([])
+  const [showMembersPanel, setShowMembersPanel] = useState(false)
+  const [managingMemberId, setManagingMemberId] = useState<string|null>(null)
+  // Removed View Users feature (per request)
 
   const fetchProfileData = async () => {
-    const username = await AsyncStorage.getItem("username")
-    const profilePhoto = await AsyncStorage.getItem("profilePhoto")
-    const bio = await AsyncStorage.getItem("bio")
-
-    console.log("WelcomeScreen - Loading stored data:")
-    console.log("Username:", username)
-    console.log("Profile Photo:", profilePhoto)
-    console.log("Bio:", bio)
-
-    if ((!bio || bio === "null") && (!profilePhoto || profilePhoto === "null")) {
-      console.log("WelcomeScreen - Profile data missing, fetching from server...")
-      try {
-        const token = await AsyncStorage.getItem("authToken")
-        if (token && token !== 'null') {
-          const response = await axios.get(`${API_BASE_URL}/user/profile`, {
-            headers: { Authorization: `Bearer ${token}` },
-          })
-
-          if (response.data.success) {
-            const serverBio = response.data.user.bio || ""
-            const serverProfilePhoto = response.data.user.profilePhoto || ""
-
-            await AsyncStorage.setItem("bio", serverBio)
-            if (serverProfilePhoto) {
-              const fullPhotoUrl = serverProfilePhoto.startsWith("http")
-                ? serverProfilePhoto
-                : `${API_BASE_URL}${serverProfilePhoto}`
-              await AsyncStorage.setItem("profilePhoto", fullPhotoUrl)
-            }
-
-            setProfileData({
-              username: username || "",
-              profilePhoto: serverProfilePhoto
-                ? serverProfilePhoto.startsWith("http")
-                  ? serverProfilePhoto
-                  : `${API_BASE_URL}${serverProfilePhoto}`
-                : "",
-              bio: serverBio || "",
-            })
-            return
-          }
-        }
-      } catch (error: any) {
-        console.log(
-          "WelcomeScreen - Could not fetch profile data from server:",
-          error.response?.data?.error || error.message,
-        )
+    try {
+      const token = await AsyncStorage.getItem('authToken')
+      const localUsername = await AsyncStorage.getItem('username')
+      const localPhoto = await AsyncStorage.getItem('profilePhoto')
+      const localBio = await AsyncStorage.getItem('bio')
+      let serverUser: any = null
+      if (token && token !== 'null') {
+        try {
+          const res = await axios.get(`${API_BASE_URL}/user/profile`, { headers: { Authorization: `Bearer ${token}` } })
+          if (res.data.success) serverUser = res.data.user
+        } catch (e:any) { console.log('Fetch profile server fail', e.response?.data?.error||e.message) }
       }
+      const profilePhotoResolved = serverUser?.profilePhoto
+        ? (serverUser.profilePhoto.startsWith('http') ? serverUser.profilePhoto : `${API_BASE_URL}${serverUser.profilePhoto}`)
+        : (localPhoto || '')
+      setProfileData({
+        userId: serverUser?.userId, // ensure userId present for role resolution
+        username: serverUser?.username || localUsername || 'User',
+        profilePhoto: profilePhotoResolved,
+        bio: serverUser?.bio ?? localBio ?? ''
+      })
+    } catch (e) {
+      console.log('fetchProfileData error', e)
     }
-
-    setProfileData({
-      username: username || "",
-      profilePhoto: profilePhoto || "",
-      bio: bio || "",
-    })
   }
 
   const fetchFeed = async () => {
@@ -227,6 +216,7 @@ const SafeWelcomeScreen = () => {
     fetchUnreadCount()
     fetchMessageUnreadCount()
     getCurrentOwnerId()
+  fetchMyCommunity()
   }, [])
 
   useFocusEffect(
@@ -235,6 +225,7 @@ const SafeWelcomeScreen = () => {
       fetchFeed()
       fetchUnreadCount()
       fetchMessageUnreadCount()
+  fetchMyCommunity()
     }, []),
   )
 
@@ -258,6 +249,222 @@ const SafeWelcomeScreen = () => {
       console.error('WelcomeScreen - Error during logout:', error);
     }
   }
+
+  const fetchMyCommunity = async () => {
+    try {
+      setCommunityLoading(true)
+      const token = await AsyncStorage.getItem('authToken')
+      if (!token || token==='null') return
+      const res = await axios.get(`${API_BASE_URL}/community/mine`, { headers: { Authorization: `Bearer ${token}` } })
+      if (res.data.success) setMyCommunity(res.data.community)
+    } catch (e) {
+      console.log('WelcomeScreen community load error', e)
+    } finally {
+      setCommunityLoading(false)
+    }
+  }
+
+  const loadManageCommunity = async () => {
+    if (!myCommunity) return
+    try {
+      setLoadingManageData(true)
+      const token = await AsyncStorage.getItem('authToken')
+      if (!token) return
+      // For head we fetch full manage view; for others we reuse /community/mine which already has members populated
+      if (isHead()) {
+        const res = await axios.get(`${API_BASE_URL}/community/manage/mine`, { headers: { Authorization: `Bearer ${token}` } })
+        if (res.data.success) setManageCommunityData(res.data.community)
+      } else {
+        // ensure we have latest myCommunity
+        await fetchMyCommunity()
+        setManageCommunityData(myCommunity)
+      }
+    } catch (e) { console.log('manage load fail', e) } finally { setLoadingManageData(false) }
+  }
+
+  const deleteCommunity = async () => {
+    if (!myCommunity) return
+    const proceed = Platform.OS === 'web' ? window.confirm('Delete arena permanently?') : null
+    if (Platform.OS === 'web') {
+      if (!proceed) return
+      try {
+        setDeletingCommunity(true)
+        const token = await AsyncStorage.getItem('authToken')
+        await axios.delete(`${API_BASE_URL}/community/${myCommunity.communityId}`, { headers: { Authorization: `Bearer ${token}` } })
+        console.log('Arena deleted')
+        setMyCommunity(null)
+        setManageCommunityData(null)
+        setManageOpen(false)
+      } catch (e:any) { console.log('delete fail', e.response?.data?.error || e.message) } finally { setDeletingCommunity(false) }
+      return
+    }
+    Alert.alert('Delete Arena','Are you sure? This cannot be undone.',[
+      { text:'Cancel', style:'cancel' },
+      { text:'Delete', style:'destructive', onPress: async () => {
+        try {
+          setDeletingCommunity(true)
+          const token = await AsyncStorage.getItem('authToken')
+          await axios.delete(`${API_BASE_URL}/community/${myCommunity.communityId}`, { headers: { Authorization: `Bearer ${token}` } })
+          console.log('Arena deleted')
+          setMyCommunity(null)
+          setManageCommunityData(null)
+          setManageOpen(false)
+        } catch (e:any) { console.log('delete fail', e.response?.data?.error || e.message) } finally { setDeletingCommunity(false) }
+      }}
+    ])
+  }
+
+  const leaveCommunity = async () => {
+    try {
+      if (Platform.OS === 'web') {
+        if (!window.confirm('Leave this arena?')) return
+        setLeavingCommunity(true)
+        try {
+          const token = await AsyncStorage.getItem('authToken')
+          await axios.post(`${API_BASE_URL}/community/leave`, {}, { headers: { Authorization: `Bearer ${token}` } })
+          console.log('Left arena')
+          await fetchMyCommunity()
+          setManageOpen(false)
+        } catch (e:any) { console.log('leave fail', e.response?.data?.error||e.message) } finally { setLeavingCommunity(false) }
+        return
+      }
+      Alert.alert('Leave Arena','Leave this arena?',[
+        { text:'Cancel', style:'cancel' },
+        { text:'Leave', style:'destructive', onPress: async () => {
+          setLeavingCommunity(true)
+          try {
+            const token = await AsyncStorage.getItem('authToken')
+            await axios.post(`${API_BASE_URL}/community/leave`, {}, { headers: { Authorization: `Bearer ${token}` } })
+            console.log('Left arena')
+            await fetchMyCommunity()
+            setManageOpen(false)
+          } catch (e:any) { console.log('leave fail', e.response?.data?.error||e.message) } finally { setLeavingCommunity(false) }
+        }}
+      ])
+    } catch {}
+  }
+
+  const changeRole = async (targetUserId:string, role:'subadmin'|'member') => {
+    if (!myCommunity) return
+    const actionLabel = role==='subadmin' ? 'Promote to Subadmin' : 'Demote to Member'
+    const proceedWeb = Platform.OS === 'web' ? window.confirm(`${actionLabel}?`) : null
+    const doAction = async () => {
+      try {
+        setRoleActionUserId(targetUserId)
+        const token = await AsyncStorage.getItem('authToken')
+        await axios.post(`${API_BASE_URL}/community/${myCommunity.communityId}/role`, { targetUserId, role }, { headers: { Authorization: `Bearer ${token}` } })
+        console.log('Role updated')
+        await loadManageCommunity()
+        await fetchMyCommunity()
+      } catch (e:any) { console.log('role change fail', e.response?.data?.error||e.message) } finally { setRoleActionUserId(null) }
+    }
+    if (Platform.OS === 'web') { if (proceedWeb) await doAction(); return }
+    Alert.alert(actionLabel, `Are you sure you want to ${actionLabel.toLowerCase()}?`, [
+      { text:'Cancel', style:'cancel' },
+      { text:'Yes', onPress: () => { doAction() } }
+    ])
+  }
+
+  const removeMember = async (targetUserId:string) => {
+    if (!myCommunity) return
+    const doRemove = async () => {
+      try {
+        const token = await AsyncStorage.getItem('authToken')
+        await axios.post(`${API_BASE_URL}/community/${myCommunity.communityId}/remove-member`, { targetUserId }, { headers: { Authorization: `Bearer ${token}` } })
+        console.log('Member removed')
+        await loadManageCommunity()
+        await fetchMyCommunity()
+      } catch (e:any) { console.log('remove fail', e.response?.data?.error||e.message) }
+    }
+    if (Platform.OS === 'web') { if (window.confirm('Remove this member?')) await doRemove(); return }
+    Alert.alert('Remove Member','Remove this member from the arena?',[
+      { text:'Cancel', style:'cancel' },
+      { text:'Remove', style:'destructive', onPress: () => { doRemove() } }
+    ])
+  }
+  const renameCommunity = async () => {
+    if (!myCommunity || !newName.trim()) return
+    try {
+      setRenaming(true)
+      const token = await AsyncStorage.getItem('authToken')
+      await axios.patch(`${API_BASE_URL}/community/${myCommunity.communityId}/rename`, { name: newName.trim() }, { headers: { Authorization: `Bearer ${token}` } })
+  console.log('Arena renamed')
+      setNewName('')
+      await fetchMyCommunity()
+      await loadManageCommunity()
+    } catch (e:any) { console.log('rename fail', e.response?.data?.error||e.message) } finally { setRenaming(false) }
+  }
+
+  const inviteUser = async () => {
+    if (!myCommunity || !inviteUserId.trim()) return
+    try {
+      setInviting(true)
+      const token = await AsyncStorage.getItem('authToken')
+      await axios.post(`${API_BASE_URL}/community/${myCommunity.communityId}/invite`, { targetUserId: inviteUserId.trim() }, { headers: { Authorization: `Bearer ${token}` } })
+      setInviteUserId('')
+    } catch (e:any) { console.log('invite fail', e.response?.data?.error||e.message) } finally { setInviting(false) }
+  }
+
+  // Fetch connection-based invite candidates (my connections, connectors, turfmates)
+  const loadInviteCandidates = async () => {
+    if (!profileData?.userId) return
+    try {
+      setInviteLoading(true)
+      const token = await AsyncStorage.getItem('authToken')
+      if (!token) return
+      const res = await axios.get(`${API_BASE_URL}/user/connections/${profileData.userId}`, { headers: { Authorization: `Bearer ${token}` } })
+      if (res.data.success !== false) {
+        const { myConnections = [], connectors = [], turfmates = [] } = res.data
+        // Merge and dedupe by userId
+        const map: Record<string, any> = {}
+        ;[...myConnections, ...connectors, ...turfmates].forEach((u:any)=> { if (u?.userId) map[u.userId]=u })
+        // Exclude users already members
+        const memberIds = new Set((myCommunity?.members||[]).map((m:any)=> m.user?.userId))
+        const candidates = Object.values(map).filter((u:any)=> !memberIds.has(u.userId) && u.userId !== profileData.userId)
+        setInviteCandidates(candidates as any[])
+      }
+    } catch(e:any) { console.log('loadInviteCandidates fail', e.response?.data?.error||e.message) } finally { setInviteLoading(false) }
+  }
+
+  const openInvitePanel = async () => {
+    if (!showInvitePanel) await loadInviteCandidates()
+    setShowInvitePanel(prev=>!prev)
+    setShowMembersPanel(false)
+  // setShowUsersPanel removed
+  }
+
+  const sendInvite = async (targetUserId:string) => {
+    if (!myCommunity) return
+    try {
+      setInviting(true)
+      const token = await AsyncStorage.getItem('authToken')
+      await axios.post(`${API_BASE_URL}/community/${myCommunity.communityId}/invite`, { targetUserId }, { headers: { Authorization: `Bearer ${token}` } })
+      // Remove invited from list
+      setInviteCandidates(prev=> prev.filter(u=> u.userId !== targetUserId))
+    } catch(e:any) { console.log('invite fail', e.response?.data?.error||e.message) } finally { setInviting(false) }
+  }
+
+  const toggleMembersPanel = async () => {
+    setShowMembersPanel(prev=>!prev)
+    setShowInvitePanel(false)
+  // setShowUsersPanel removed
+    setManagingMemberId(null)
+    if (!showMembersPanel) await loadManageCommunity()
+  }
+
+  // Removed toggleUsersPanel (View Users feature)
+
+  const myRole = () => {
+    if (!myCommunity) return undefined
+    // Prefer userId match
+    const byId = myCommunity.members?.find((m:any)=> profileData?.userId && m.user?.userId === profileData.userId)
+    if (byId) return byId.role
+    // Fallback by username if userId missing
+    const byName = myCommunity.members?.find((m:any)=> m.user?.username === profileData?.username)
+    return byName?.role
+  }
+  const isHead = () => myRole()==='head'
+  const isSubadmin = () => myRole()==='subadmin'
 
   const renderPost = ({ item }: { item: FeedPost }) => (
     <View style={styles.postContainer}>
@@ -358,6 +565,20 @@ const SafeWelcomeScreen = () => {
             >
               <Text style={styles.notificationIcon}>🔍</Text>
             </TouchableOpacity>
+            {/* Community quick panel trigger (users only) */}
+            <TouchableOpacity
+              style={[styles.notificationButton, myCommunity ? styles.communityBadge : null]}
+              onPress={async () => {
+                if (!myCommunity) return
+                if (!manageOpen) await loadManageCommunity()
+                setManageOpen(prev=>!prev)
+              }}
+              disabled={!myCommunity}
+            >
+              <Text style={styles.notificationIcon}>
+                {communityLoading ? '⏳' : myCommunity ? (isHead() ? '👑' : isSubadmin() ? '🛡️' : '👥') : '🏟️'}
+              </Text>
+            </TouchableOpacity>
             <TouchableOpacity 
               style={styles.notificationButton}
               onPress={handleMessageToggle}
@@ -394,6 +615,123 @@ const SafeWelcomeScreen = () => {
             </TouchableOpacity>
           </View>
           <NotificationFeed />
+        </View>
+      )}
+
+      {/* Community Manage Panel */}
+  {manageOpen && myCommunity && (
+        <View style={styles.notificationsPanel}>
+          <View style={styles.notificationsHeader}>
+            <Text style={styles.notificationsTitle}>Arena: {myCommunity.name}</Text>
+            <TouchableOpacity onPress={()=> setManageOpen(false)}><Text style={styles.closeButton}>✕</Text></TouchableOpacity>
+          </View>
+          <Text style={styles.communityRoleLine}>Your Role: {myRole()}</Text>
+          {isHead() && (
+            <View style={styles.communityActionsRow}>
+              <TouchableOpacity style={[styles.commActionBtn, styles.deleteCommBtn, deletingCommunity && {opacity:0.6}]} disabled={deletingCommunity} onPress={deleteCommunity}>
+                <Text style={styles.commActionText}>{deletingCommunity? 'Deleting...' : 'Delete'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.commActionBtn, styles.manageCommBtn, renaming && {opacity:0.6}]} disabled={renaming} onPress={renameCommunity}>
+                <Text style={styles.commActionText}>{renaming? 'Renaming...' : 'Rename'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.commActionBtn, styles.manageCommBtn]} onPress={openInvitePanel}>
+                <Text style={styles.commActionText}>Invite</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.commActionBtn, styles.manageCommBtn]} onPress={toggleMembersPanel}>
+                <Text style={styles.commActionText}>View Members</Text>
+              </TouchableOpacity>
+              {/* View Users removed */}
+            </View>
+          )}
+          {isHead() && (
+            <View style={{ flexDirection:'row', marginBottom:10 }}>
+              <TextInput
+                style={styles.inputSmall}
+                placeholder='New arena name'
+                value={newName}
+                onChangeText={setNewName}
+              />
+            </View>
+          )}
+          {/* Subadmin quick access to Invite / Members */}
+          {isSubadmin() && (
+            <View style={[styles.communityActionsRow,{flexWrap:'wrap'}]}>
+              <TouchableOpacity style={[styles.commActionBtn, styles.manageCommBtn]} onPress={openInvitePanel}>
+                <Text style={styles.commActionText}>Invite</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.commActionBtn, styles.manageCommBtn]} onPress={toggleMembersPanel}>
+                <Text style={styles.commActionText}>View Members</Text>
+              </TouchableOpacity>
+              {/* View Users removed */}
+            </View>
+          )}
+          {['subadmin','member'].includes(myRole()) && (
+            <TouchableOpacity style={[styles.commActionBtn, styles.leaveCommBtn, leavingCommunity && {opacity:0.6}]} disabled={leavingCommunity} onPress={leaveCommunity}>
+              <Text style={styles.commActionText}>{leavingCommunity? 'Leaving...' : 'Leave Arena'}</Text>
+            </TouchableOpacity>
+          )}
+          {/* Invite Panel */}
+          {showInvitePanel && (
+            <View style={styles.inlinePanel}>
+              <View style={styles.inlinePanelHeader}>
+                <Text style={styles.inlinePanelTitle}>Invite Players</Text>
+                <TouchableOpacity onPress={()=> setShowInvitePanel(false)}><Text style={styles.closeButton}>✕</Text></TouchableOpacity>
+              </View>
+              {inviteLoading ? <ActivityIndicator size="small" color="#1976d2" /> : inviteCandidates.length===0 ? (
+                <Text style={styles.emptyText}>No players available to invite</Text>
+              ) : inviteCandidates.map(u=>(
+                <View key={u.userId} style={styles.inviteRow}>
+                  <Text style={styles.inviteName}>{u.username}</Text>
+                  <TouchableOpacity style={[styles.roleBtn, inviting && {opacity:0.5}]} disabled={inviting} onPress={()=> sendInvite(u.userId)}>
+                    <Text style={styles.roleBtnText}>Invite</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+          )}
+          {/* Members Panel (on demand) */}
+          {showMembersPanel && (manageCommunityData || myCommunity) && myCommunity.members && (
+            <View style={styles.inlinePanel}>
+              <View style={styles.inlinePanelHeader}>
+                <Text style={styles.inlinePanelTitle}>Members</Text>
+                <TouchableOpacity onPress={()=> setShowMembersPanel(false)}><Text style={styles.closeButton}>✕</Text></TouchableOpacity>
+              </View>
+              {( (isHead() && manageCommunityData?.members) ? manageCommunityData.members : myCommunity.members)
+                .filter((m:any)=> m.user?.userId !== profileData?.userId)
+                .map((m:any)=>(
+                  <View key={m.user.userId} style={styles.memberRow}>
+                    <TouchableOpacity style={{flex:1}} onPress={()=> navigation.navigate('UserProfile',{ userId:m.user.userId, username:m.user.username })}>
+                      <Text style={styles.memberName}>{m.user.username}</Text>
+                    </TouchableOpacity>
+                    <Text style={styles.memberRole}>{m.role}</Text>
+                    { (isHead() || (isSubadmin() && m.role==='member')) && (
+                      <TouchableOpacity style={[styles.roleBtn, {backgroundColor:'#1976d2'}]} onPress={()=> setManagingMemberId(prev=> prev===m.user.userId? null : m.user.userId)}>
+                        <Text style={styles.roleBtnText}>{managingMemberId===m.user.userId? 'Close' : 'Manage'}</Text>
+                      </TouchableOpacity>
+                    )}
+                    {managingMemberId===m.user.userId && (
+                      <View style={styles.manageInlineActions}>
+                        {isHead() && (
+                          <TouchableOpacity
+                            style={[styles.roleBtn, roleActionUserId===m.user.userId && {opacity:0.5}, {marginTop:6}]}
+                            disabled={roleActionUserId===m.user.userId}
+                            onPress={()=> changeRole(m.user.userId, m.role==='subadmin'? 'member':'subadmin')}
+                          >
+                            <Text style={styles.roleBtnText}>{m.role==='subadmin'? 'Demote to Member':'Promote to Subadmin'}</Text>
+                          </TouchableOpacity>
+                        )}
+                        { (isHead() || (isSubadmin() && m.role==='member')) && (
+                          <TouchableOpacity style={[styles.roleBtn, { backgroundColor:'#e53935', marginTop:6 }]} onPress={()=> removeMember(m.user.userId)}>
+                            <Text style={styles.roleBtnText}>Remove</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                ))}
+            </View>
+          )}
+          {/* View Users Panel removed */}
         </View>
       )}
 
@@ -539,6 +877,10 @@ const styles = StyleSheet.create({
   },
   notificationIcon: {
     fontSize: 24,
+  },
+  communityBadge: {
+    borderWidth: 2,
+    borderColor: '#3498db'
   },
   redDot: {
     position: "absolute",
@@ -830,6 +1172,82 @@ const styles = StyleSheet.create({
   captionUsername: {
     fontWeight: 'bold',
     color: '#3498db',
+  },
+  communityRoleLine: {
+    fontSize: 13,
+    color: '#333',
+    marginBottom: 10
+  },
+  communityActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 10
+  },
+  commActionBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    alignItems: 'center'
+  },
+  deleteCommBtn: { backgroundColor: '#c62828' },
+  manageCommBtn: { backgroundColor: '#1976d2' },
+  leaveCommBtn: { backgroundColor: '#ff9800', marginBottom: 10 },
+  commActionText: { color: '#fff', fontWeight: '600', fontSize: 13 },
+  membersList: { marginTop: 8, borderTopWidth:1, borderTopColor:'#eee', paddingTop:8 },
+  memberRow: { flexDirection:'row', alignItems:'center', paddingVertical:6, borderBottomWidth:1, borderBottomColor:'#f3f3f3' },
+  memberName: { flex:1, fontSize:13, fontWeight:'500' },
+  memberRole: { marginRight:10, fontSize:12, color:'#555', textTransform:'capitalize' },
+  roleBtn: { backgroundColor:'#3498db', paddingVertical:6, paddingHorizontal:10, borderRadius:6 },
+  roleBtnText: { color:'#fff', fontSize:12, fontWeight:'600' },
+  inputSmall: {
+    flex:1,
+    borderWidth:1,
+    borderColor:'#ccc',
+    borderRadius:8,
+    paddingHorizontal:10,
+    marginRight:8,
+    backgroundColor:'#fff',
+    height:40
+  },
+  // New inline panel styles (Invite, Members, Users)
+  inlinePanel: {
+    marginTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#eee',
+    paddingTop: 10,
+  },
+  inlinePanelHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  inlinePanelTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#2c3e50'
+  },
+  emptyText: {
+    fontSize: 12,
+    color: '#777',
+    paddingVertical: 6
+  },
+  inviteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f3f3f3'
+  },
+  inviteName: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '500'
+  },
+  manageInlineActions: {
+    flex: 1,
+    marginLeft: 8,
+    flexDirection: 'column'
   },
 })
 

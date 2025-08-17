@@ -64,7 +64,7 @@ exports.renameCommunity = async (req, res) => {
     const currentUser = await findUserByCustomId(req.userId);
     const { communityId } = req.params;
     const { name } = req.body;
-    const community = await Community.findOne({ communityId }).populate('head');
+    const community = await Community.findOne({ communityId }).populate('head members.user');
     if (!community) return res.status(404).json({ error: 'Community not found' });
     if (community.head._id.toString() !== currentUser._id.toString()) {
       return res.status(403).json({ error: 'Only head can rename' });
@@ -72,6 +72,15 @@ exports.renameCommunity = async (req, res) => {
     if (!name) return res.status(400).json({ error: 'Name required' });
     community.name = name;
     await community.save();
+    // Notify other members about rename
+    const notifyUsers = community.members.filter(m => m.user._id.toString() !== community.head._id.toString()).map(m => m.user._id);
+    await Notification.insertMany(notifyUsers.map(u => ({
+      user: u,
+      fromUser: currentUser._id,
+      community: community._id,
+      type: 'community_rename',
+      message: `${currentUser.username} renamed the arena to ${name}`
+    })));
     res.json({ success: true, community });
   } catch (e) {
     console.error('Rename error', e);
@@ -241,6 +250,106 @@ exports.searchCommunities = async (req, res) => {
   }
 };
 
+// Get community info for a specific userId (custom id)
+exports.getCommunityByUser = async (req, res) => {
+  try {
+    const { userId } = req.params; // custom userId
+    const user = await findUserByCustomId(userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    const community = await Community.findOne({ 'members.user': user._id })
+      .populate('members.user', 'userId username profilePhoto')
+      .select('communityId name members head');
+    if (!community) return res.json({ success: true, community: null });
+    const memberEntry = community.members.find(m => m.user._id.toString() === user._id.toString());
+    res.json({
+      success: true,
+      community: {
+        communityId: community.communityId,
+        name: community.name,
+        role: memberEntry?.role,
+        membersCount: community.members.length,
+        head: community.head,
+      },
+    });
+  } catch (e) {
+    console.error('Get community by user error', e);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Delete community (head only)
+exports.deleteCommunity = async (req, res) => {
+  try {
+    const currentUser = await findUserByCustomId(req.userId);
+    const { communityId } = req.params;
+    const community = await Community.findOne({ communityId });
+    if (!community) return res.status(404).json({ error: 'Community not found' });
+    if (community.head.toString() !== currentUser._id.toString()) {
+      return res.status(403).json({ error: 'Only head can delete community' });
+    }
+    await CommunityInvite.deleteMany({ community: community._id });
+    await community.deleteOne();
+    res.json({ success: true });
+  } catch (e) {
+    console.error('Delete community error', e);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Get full community (for management) if requester is head
+exports.getManageCommunity = async (req, res) => {
+  try {
+    const currentUser = await findUserByCustomId(req.userId);
+    const community = await Community.findOne({ 'members.user': currentUser._id })
+      .populate('members.user', 'userId username profilePhoto');
+    if (!community) return res.status(404).json({ error: 'No community' });
+    if (community.head.toString() !== currentUser._id.toString()) {
+      return res.status(403).json({ error: 'Only head can manage' });
+    }
+    res.json({ success: true, community });
+  } catch (e) {
+    console.error('Manage community fetch error', e);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Promote member to subadmin or demote back to member (head only)
+exports.setRole = async (req, res) => {
+  try {
+    const currentUser = await findUserByCustomId(req.userId);
+    const { communityId } = req.params;
+    const { targetUserId, role } = req.body; // role: 'subadmin' | 'member'
+    if (!['subadmin','member'].includes(role)) return res.status(400).json({ error: 'Invalid role' });
+    const community = await Community.findOne({ communityId }).populate('members.user');
+    if (!community) return res.status(404).json({ error: 'Community not found' });
+    if (community.head.toString() !== currentUser._id.toString()) {
+      return res.status(403).json({ error: 'Only head can change roles' });
+    }
+    const targetUser = await findUserByCustomId(targetUserId);
+    if (!targetUser) return res.status(404).json({ error: 'Target user not found' });
+    const memberEntry = community.members.find(m => m.user._id.toString() === targetUser._id.toString());
+    if (!memberEntry) return res.status(404).json({ error: 'User not in community' });
+    if (memberEntry.user._id.toString() === community.head.toString()) {
+      return res.status(400).json({ error: 'Cannot modify head role' });
+    }
+    memberEntry.role = role;
+    await community.save();
+
+    await Notification.create({
+      user: targetUser._id,
+      fromUser: currentUser._id,
+      community: community._id,
+      type: 'community_role',
+      message: `Your role in ${community.name} is now ${role}`
+    });
+
+    res.json({ success: true });
+  } catch (e) {
+    console.error('Set role error', e);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
 // Remove a member (head only) from community
 exports.removeMember = async (req, res) => {
   try {
@@ -249,14 +358,23 @@ exports.removeMember = async (req, res) => {
     const { targetUserId } = req.body;
     const community = await Community.findOne({ communityId }).populate('members.user head');
     if (!community) return res.status(404).json({ error: 'Community not found' });
-    if (community.head._id.toString() !== currentUser._id.toString()) {
-      return res.status(403).json({ error: 'Only head can remove members' });
-    }
+    const requesterEntry = community.members.find(m => m.user._id.toString() === currentUser._id.toString());
+    if (!requesterEntry) return res.status(403).json({ error: 'Not a member' });
     if (!targetUserId) return res.status(400).json({ error: 'targetUserId required' });
     const targetUser = await findUserByCustomId(targetUserId);
     if (!targetUser) return res.status(404).json({ error: 'Target user not found' });
+    const targetEntry = community.members.find(m => m.user._id.toString() === targetUser._id.toString());
+    if (!targetEntry) return res.status(404).json({ error: 'User not a member' });
     if (targetUser._id.toString() === community.head._id.toString()) {
       return res.status(400).json({ error: 'Cannot remove head' });
+    }
+    // Permission logic: head can remove anyone (not head); subadmin can remove members only
+    if (requesterEntry.role === 'subadmin') {
+      if (targetEntry.role !== 'member') {
+        return res.status(403).json({ error: 'Subadmin can remove only members' });
+      }
+    } else if (requesterEntry.role !== 'head') {
+      return res.status(403).json({ error: 'Not allowed to remove' });
     }
     const beforeCount = community.members.length;
     community.members = community.members.filter(m => m.user.toString() !== targetUser._id.toString());
@@ -264,6 +382,14 @@ exports.removeMember = async (req, res) => {
       return res.status(404).json({ error: 'User not a member' });
     }
     await community.save();
+    // Notify removed user
+    await Notification.create({
+      user: targetUser._id,
+      fromUser: currentUser._id,
+      community: community._id,
+      type: 'community_remove',
+      message: `You were removed from ${community.name}`
+    });
     res.json({ success: true });
   } catch (e) {
     console.error('Remove member error', e);

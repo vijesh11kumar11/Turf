@@ -63,6 +63,14 @@ const UserProfileScreen = () => {
   const [isInviting, setIsInviting] = useState(false);
   const [invitePending, setInvitePending] = useState(false);
   const [isMemberSameCommunity, setIsMemberSameCommunity] = useState(false);
+  const [viewedUserCommunity, setViewedUserCommunity] = useState<any>(null);
+  const [communityLoading, setCommunityLoading] = useState(false);
+  const [deletingCommunity, setDeletingCommunity] = useState(false);
+  const [leavingCommunity, setLeavingCommunity] = useState(false);
+  const [manageCommunityData, setManageCommunityData] = useState<any>(null);
+  const [loadingManage, setLoadingManage] = useState(false);
+  const [roleActionUserId, setRoleActionUserId] = useState<string | null>(null);
+  const [showSubadminManage, setShowSubadminManage] = useState(false);
 
   // Connection states for the viewed user
   const [myConnections, setMyConnections] = useState<any[]>([])
@@ -77,8 +85,30 @@ const UserProfileScreen = () => {
     fetchUserPosts();
     fetchConnectionsData();
   fetchMyCommunity();
-  checkInviteStatus();
+  // defer invite status until we know both sides
+  fetchViewedUserCommunity();
   }, [userId]);
+
+  // Re-run community related lookups once userData is loaded or myCommunity changes
+  useEffect(() => {
+    if (userData) {
+      fetchViewedUserCommunity();
+      checkInviteStatus();
+    }
+  }, [userData, myCommunity]);
+
+  // Fallback: once all ids known, ensure viewedUserCommunity filled for own profile
+  useEffect(() => {
+    if (userData && currentUserId && userData.userId === currentUserId && myCommunity && !viewedUserCommunity) {
+      const meEntry = myCommunity.members?.find((m:any)=> m.user?.userId === currentUserId);
+      console.log('Applying fallback community mapping for own profile');
+      setViewedUserCommunity({
+        communityId: myCommunity.communityId,
+        name: myCommunity.name,
+        role: meEntry?.role || 'member'
+      });
+    }
+  }, [userData, currentUserId, myCommunity, viewedUserCommunity]);
 
   const fetchCurrentUser = async () => {
     try {
@@ -174,7 +204,18 @@ const UserProfileScreen = () => {
       const token = await AsyncStorage.getItem('authToken');
       if (!token) return;
       const res = await axios.get(`${API_BASE_URL}/community/mine`, { headers: { Authorization: `Bearer ${token}` } });
-      if (res.data.success) setMyCommunity(res.data.community);
+      if (res.data.success) {
+        setMyCommunity(res.data.community);
+        // If viewing own profile and we don't yet have viewedUserCommunity, hydrate it
+        if (res.data.community && userData?.userId === currentUserId && !viewedUserCommunity) {
+          const meEntry = res.data.community.members?.find((m:any)=> m.user?.userId === currentUserId);
+          setViewedUserCommunity({
+            communityId: res.data.community.communityId,
+            name: res.data.community.name,
+            role: meEntry?.role || 'member'
+          });
+        }
+      }
     } catch (e) {
       console.log('Error fetching my community', e);
     }
@@ -194,6 +235,91 @@ const UserProfileScreen = () => {
       }
     } catch (e) {
       // silent
+    }
+  };
+
+  const fetchViewedUserCommunity = async () => {
+    try {
+      setCommunityLoading(true);
+      const token = await AsyncStorage.getItem('authToken');
+  if (!token) return;
+  const targetUserId = userData?.userId || userId; // use route param as fallback
+  if (!targetUserId) return;
+  const res = await axios.get(`${API_BASE_URL}/community/user/${targetUserId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.data.success) {
+        setViewedUserCommunity(res.data.community);
+      }
+    } catch (e) {
+      console.log('Error fetching viewed user community', e);
+    } finally {
+      setCommunityLoading(false);
+    }
+  };
+
+  const leaveCommunity = async () => {
+    try {
+      setLeavingCommunity(true);
+      const token = await AsyncStorage.getItem('authToken');
+      await axios.post(`${API_BASE_URL}/community/leave`, {}, { headers: { Authorization: `Bearer ${token}` } });
+      await fetchMyCommunity();
+      await fetchViewedUserCommunity();
+      setIsMemberSameCommunity(false);
+      setInvitePending(false);
+    } catch (e:any) {
+      Alert.alert('Error', e.response?.data?.error || 'Failed to leave');
+    } finally {
+      setLeavingCommunity(false);
+    }
+  };
+
+  const deleteCommunity = async () => {
+    if (!myCommunity) return;
+    Alert.alert('Delete Arena', 'Are you sure you want to delete your arena? This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: async () => {
+        try {
+          setDeletingCommunity(true);
+          const token = await AsyncStorage.getItem('authToken');
+            await axios.delete(`${API_BASE_URL}/community/${myCommunity.communityId}`, { headers: { Authorization: `Bearer ${token}` } });
+          await fetchMyCommunity();
+          if (userData?.userId === currentUserId) setViewedUserCommunity(null);
+        } catch (e:any) {
+          Alert.alert('Error', e.response?.data?.error || 'Failed to delete');
+        } finally {
+          setDeletingCommunity(false);
+        }
+      }}
+    ]);
+  };
+
+  const loadManageCommunity = async () => {
+    try {
+      if (!userData?.userId || userData.userId !== currentUserId) return;
+      setLoadingManage(true);
+      const token = await AsyncStorage.getItem('authToken');
+      if (!token) return;
+      const res = await axios.get(`${API_BASE_URL}/community/manage/mine`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.data.success) setManageCommunityData(res.data.community);
+    } catch (e) {
+      // silent
+    } finally {
+      setLoadingManage(false);
+    }
+  };
+
+  const changeRole = async (targetUserId: string, role: 'subadmin' | 'member') => {
+    try {
+      if (!myCommunity) return;
+      setRoleActionUserId(targetUserId);
+      const token = await AsyncStorage.getItem('authToken');
+      await axios.post(`${API_BASE_URL}/community/${myCommunity.communityId}/role`, { targetUserId, role }, { headers: { Authorization: `Bearer ${token}` } });
+      await loadManageCommunity();
+    } catch (e:any) {
+      Alert.alert('Error', e.response?.data?.error || 'Failed to update role');
+    } finally {
+      setRoleActionUserId(null);
     }
   };
 
@@ -359,6 +485,82 @@ const UserProfileScreen = () => {
           <Text style={[styles.bioText, isDesktop && styles.desktopBioText]}>
             {userData?.bio || 'No bio available'}
           </Text>
+          {/* Community Info */}
+      {communityLoading ? (
+            <Text style={styles.communityInfoText}>Loading arena...</Text>
+      ) : (viewedUserCommunity || (userData?.userId === currentUserId && myCommunity)) ? (
+            <View style={styles.communityCard}>
+        <Text style={styles.communityName}>{(viewedUserCommunity || myCommunity)?.name}</Text>
+        <Text style={styles.communityRole}>Role: {viewedUserCommunity?.role || (myCommunity?.members?.find((m:any)=> m.user?.userId === currentUserId)?.role) || 'member'}</Text>
+
+              {/* Head own profile: manage + delete */}
+        {(viewedUserCommunity?.role === 'head' || (!viewedUserCommunity && userData?.userId === currentUserId && myCommunity?.members?.some((m:any)=> m.user?.userId === currentUserId && m.role==='head'))) && userData?.userId === currentUserId && (
+                <>
+                  <View style={styles.manageRow}>
+                    <TouchableOpacity style={[styles.manageButton, deletingCommunity && { opacity: 0.6 }]} onPress={deleteCommunity} disabled={deletingCommunity}>
+                      <Text style={styles.manageButtonText}>{deletingCommunity ? 'Deleting...' : 'Delete Arena'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={[styles.secondaryButton]} onPress={loadManageCommunity} disabled={loadingManage}>
+                      <Text style={styles.secondaryButtonText}>{loadingManage ? 'Loading...' : 'Manage Members'}</Text>
+                    </TouchableOpacity>
+                  </View>
+                  {manageCommunityData && (
+                    <View style={styles.membersManageList}>
+                      {manageCommunityData.members.filter((m:any) => m.user.userId !== currentUserId).map((m:any) => (
+                        <View key={m.user.userId} style={styles.memberManageRow}>
+                          <Text style={styles.memberManageName}>{m.user.username}</Text>
+                          <Text style={styles.memberManageRole}>{m.role}</Text>
+                          <TouchableOpacity
+                            style={[styles.promoteButton, roleActionUserId === m.user.userId && { opacity: 0.5 }]}
+                            disabled={roleActionUserId === m.user.userId}
+                            onPress={() => changeRole(m.user.userId, m.role === 'subadmin' ? 'member' : 'subadmin')}
+                          >
+                            <Text style={styles.promoteButtonText}>{m.role === 'subadmin' ? 'Demote' : 'Promote'}</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </>
+              )}
+
+              {/* Subadmin own profile: manage (placeholder - limited) + leave */}
+              {(viewedUserCommunity?.role === 'subadmin' || (!viewedUserCommunity && userData?.userId === currentUserId && myCommunity?.members?.some((m:any)=> m.user?.userId === currentUserId && m.role==='subadmin'))) && userData?.userId === currentUserId && (
+                <>
+                  <TouchableOpacity
+                    style={[styles.secondaryButton, { marginTop: 10 }]}
+                    onPress={() => setShowSubadminManage(prev => !prev)}
+                  >
+                    <Text style={styles.secondaryButtonText}>{showSubadminManage ? 'Hide Members' : 'Manage (View Members)'}</Text>
+                  </TouchableOpacity>
+                  {showSubadminManage && myCommunity?.members && (
+                    <View style={[styles.membersManageList, { marginTop: 10 }] }>
+                      {myCommunity.members.filter((m:any)=> m.user?.userId !== currentUserId).map((m:any)=> (
+                        <View key={m.user.userId} style={styles.memberManageRow}>
+                          <Text style={styles.memberManageName}>{m.user.username}</Text>
+                          <Text style={styles.memberManageRole}>{m.role}</Text>
+                        </View>
+                      ))}
+                      {myCommunity.members.length <= 1 && (
+                        <Text style={{ fontSize:12, color:'#666', textAlign:'center', paddingVertical:4 }}>No other members yet.</Text>
+                      )}
+                    </View>
+                  )}
+                </>
+              )}
+
+              {/* Leave button: subadmin/member viewing own profile */}
+              {userData?.userId === currentUserId && (['subadmin','member'].includes(viewedUserCommunity?.role) || (!viewedUserCommunity && myCommunity && myCommunity.members?.some((m:any)=> m.user?.userId===currentUserId && ['subadmin','member'].includes(m.role)))) && (
+                <TouchableOpacity style={[styles.leaveArenaButton, leavingCommunity && { opacity: 0.6 }]} onPress={leaveCommunity} disabled={leavingCommunity}>
+                  <Text style={styles.leaveArenaButtonText}>{leavingCommunity ? 'Leaving...' : 'Leave Arena'}</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          ) : (
+            userData?.userId === currentUserId && (
+              <Text style={styles.communityInfoText}>You are not in any arena yet.</Text>
+            )
+          )}
         </View>
 
         {/* Connect and Message Buttons - Only show if viewing someone else's profile */}
@@ -807,6 +1009,105 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: 14,
   },
+  communityInfoText: {
+    marginTop: 12,
+    fontSize: 13,
+    color: '#555'
+  },
+  communityCard: {
+    marginTop: 12,
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: '#f3f7fb',
+    borderWidth: 1,
+    borderColor: '#d8e3ec'
+  },
+  communityName: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1d3557'
+  },
+  communityRole: {
+    marginTop: 4,
+    fontSize: 13,
+    color: '#333'
+  },
+  manageRow: {
+    flexDirection: 'row',
+    marginTop: 10,
+    gap: 8
+  },
+  manageButton: {
+    backgroundColor: '#c62828',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 8
+  },
+  manageButtonText: {
+    color: '#fff',
+    fontWeight: '600'
+  },
+  leaveArenaButton: {
+    marginTop: 12,
+    backgroundColor: '#ff9800',
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center'
+  },
+  leaveArenaButtonText: {
+    color: '#fff',
+    fontWeight: '600'
+  },
+  secondaryButton: {
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#007bff',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 6,
+    marginLeft: 8
+  },
+  secondaryButtonText: {
+    color: '#007bff',
+    fontWeight: '600'
+  },
+  membersManageList: {
+    marginTop: 12,
+    backgroundColor: '#fff',
+    borderRadius: 8,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: '#e0e0e0'
+  },
+  memberManageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0'
+  },
+  memberManageName: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '500'
+  },
+  memberManageRole: {
+    marginRight: 10,
+    fontSize: 12,
+    color: '#555',
+    textTransform: 'capitalize'
+  },
+  promoteButton: {
+    backgroundColor: '#007bff',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 4
+  },
+  promoteButtonText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600'
+  }
 });
 
 export default UserProfileScreen;

@@ -12,5 +12,9 @@ router.get('/:communityId/invite-status/:targetUserId', verifyToken, communityCo
 router.post('/invites/:inviteId/respond', verifyToken, communityController.respondInvite); // accept/decline
 router.post('/leave', verifyToken, communityController.leaveCommunity); // leave
 router.get('/search', verifyToken, communityController.searchCommunities); // search by name
+router.get('/user/:userId', verifyToken, communityController.getCommunityByUser); // community info for user
+router.delete('/:communityId', verifyToken, communityController.deleteCommunity); // delete community (head)
+router.get('/manage/mine', verifyToken, communityController.getManageCommunity); // head management view
+router.post('/:communityId/role', verifyToken, communityController.setRole); // promote/demote
 
 module.exports = router;
