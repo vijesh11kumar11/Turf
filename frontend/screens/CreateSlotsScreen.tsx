@@ -34,7 +34,7 @@ const formatRulePreview = (r:{ action:'CLOSE'|'PRICE'; price?:number; date_start
 
 const CreateSlotsScreen: React.FC = () => {
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const [mode,setMode] = useState<'today'|'tomorrow'|'week'|'custom'>('today');
+  const [mode,setMode] = useState<'today'|'week'|'custom'>('today');
   const [startDate,setStartDate] = useState('');
   const [endDate,setEndDate] = useState('');
   const [durations,setDurations] = useState<number[]>([30,60,120]);
@@ -57,6 +57,84 @@ const CreateSlotsScreen: React.FC = () => {
   const [commitMessage,setCommitMessage] = useState('');
   // Pending (staged) hour selections before confirmation
   const [pendingHours,setPendingHours] = useState<number[]>([]);
+  // --- TODAY MODE STATE & HELPERS ---
+  const todayISO = new Date().toISOString().slice(0,10);
+  const todayDowIndex = (()=> { const d=new Date(); const js=d.getDay(); return (js+6)%7 +1; })(); // 1..7
+  // Switch to half-hour segments (48 segments). idx 0 = 00:00-00:30, 1 = 00:30-01:00, ... 47 = 23:30-24:00
+  const HALF_SEGMENTS = 48;
+  type TodaySlot = { idx:number; status:'open'|'closed'|'priced'; price?:number; pending?:boolean; pendingAction?:'CLOSE'|'PRICE'|'OPEN'; pendingPrice?:number };
+  const [todaySlots,setTodaySlots] = useState<TodaySlot[]>(Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'})));
+  const [todaySelected,setTodaySelected] = useState<number[]>([]); // segment indices
+  const [todayEditorMode,setTodayEditorMode] = useState<'PRICE'|'CLOSE'|'OPEN'>('PRICE');
+  const [todayPriceInput,setTodayPriceInput] = useState('');
+  type StagedToday = { id:string; hours:number[]; action:'CLOSE'|'PRICE'|'OPEN'; price?:number; scopeLabel:string };
+  const [stagedToday,setStagedToday] = useState<StagedToday[]>([]);
+  const [todayDeletingIds,setTodayDeletingIds] = useState<string[]>([]);
+  const [showTodayEditor,setShowTodayEditor] = useState(false);
+  const [todayBasePrice,setTodayBasePrice] = useState('');
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const rebuildTodaySlots=()=> {
+    const affected = existingRules.filter(r=> {
+      if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return false;
+      const bit = 1 << (todayDowIndex-1);
+      if((r.days_of_week & bit)===0) return false;
+      if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return false;
+      return true;
+    });
+    const base:TodaySlot[] = Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'}));
+    affected.forEach(r=> {
+      const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+      ranges.forEach((tr:any)=> {
+        const [sh,sm]=tr.start.split(':').map(Number);
+        const [eh,em]=tr.end.split(':').map(Number);
+        const startIdx = sh*2 + (sm>=30?1:0);
+        const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
+        for(let i=startIdx; i<endIdx && i<HALF_SEGMENTS; i++){
+          if(r.action==='CLOSE') base[i].status='closed';
+          else if(r.action==='PRICE' && base[i].status!=='closed'){ base[i].status='priced'; base[i].price=r.price; }
+        }
+      });
+    });
+    stagedToday.forEach(st=> { st.hours.forEach(i=> { const slot=base[i]; if(!slot) return; slot.pending=true; slot.pendingAction= st.action==='OPEN'? 'OPEN': st.action; if(st.action==='PRICE') slot.pendingPrice=st.price; }); });
+    setTodaySlots(base);
+  };
+  const toggleTodayHour=(i:number)=> { setTodaySelected(prev=> prev.includes(i)? prev.filter(x=> x!==i): [...prev,i].sort((a,b)=>a-b)); setShowTodayEditor(true); };
+  const selectBlock=(from:number,to:number)=> { const range= from<=to? Array.from({length:(to-from+1)},(_,i)=> from+i): Array.from({length:(from-to+1)},(_,i)=> to+i); setTodaySelected(range); setShowTodayEditor(true); };
+  const clearTodaySelection=()=> { setTodaySelected([]); if(stagedToday.length===0) setShowTodayEditor(false); };
+  const idxToLabel=(i:number)=> { const h=Math.floor(i/2); const m=i%2?30:0; const period=h<12?'AM':'PM'; const hr12=(h%12)||12; return `${hr12}${m?':'+m.toString().padStart(2,'0'):''} ${period}`; };
+  const contiguousGroups=(indices:number[])=> { const sorted=[...indices].sort((a,b)=>a-b); const groups:number[][]=[]; let cur:number[]=[]; sorted.forEach(n=> { if(!cur.length || n===cur[cur.length-1]+1) cur.push(n); else { groups.push(cur); cur=[n]; } }); if(cur.length) groups.push(cur); return groups; };
+  const addStagedToday=(action:'CLOSE'|'PRICE'|'OPEN')=> { if(todaySelected.length===0) return; const groups = contiguousGroups(todaySelected); if(groups.some(g=> g.length===1)){ Alert.alert('Selection','Cannot apply to a single 30‑min block. Select at least 1 hour (>=2 blocks).'); return; } const hours=[...todaySelected]; const id='td-'+(stagedToday.length+1); const priceVal= action==='PRICE'? parseFloat(todayPriceInput||'0'): undefined; const labelRanges = groups.map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`); const scopeLabel= action==='CLOSE'? `${labelRanges.join(', ')} Closed` : action==='PRICE'? `${labelRanges.join(', ')} Price ₹${todayPriceInput}` : `Open ${labelRanges.join(', ')}`; setStagedToday(p=> [...p,{id,hours,action,price:priceVal,scopeLabel}]); setTodaySelected([]); setTodayPriceInput(''); };
+  const quickCloseAll=()=> {
+    const fullHours = Array.from({length:HALF_SEGMENTS},(_,i)=>i);
+    setStagedToday(p=> {
+      const existingIdx = p.findIndex(x=> x.action==='CLOSE' && x.hours.length===HALF_SEGMENTS);
+      if(existingIdx>=0){
+        // toggle off: remove existing full-day close
+        return p.filter((_,i)=> i!==existingIdx);
+      }
+      return [...p,{id:'td-'+(p.length+1), hours:fullHours, action:'CLOSE', scopeLabel:'All Day Closed'}];
+    });
+  };
+  const quickOpenAll=()=> {
+    const hours=Array.from({length:HALF_SEGMENTS},(_,i)=>i);
+    setStagedToday(p=> {
+      const existingIdx = p.findIndex(x=> x.action==='OPEN' && x.hours.length===HALF_SEGMENTS);
+      if(existingIdx>=0){
+        // toggle off open-all staged (and clear associated deletions)
+        setTodayDeletingIds(ids=> []);
+        return p.filter((_,i)=> i!==existingIdx);
+      }
+      const closeIds = existingRules.filter(r=> r.action==='CLOSE' && new Date(r.date_start)<=new Date(todayISO) && new Date(r.date_end)>=new Date(todayISO) && (r.days_of_week & (1 << (todayDowIndex-1)))!==0 ).map(r=> r._id);
+      setTodayDeletingIds(closeIds);
+      return [...p,{id:'td-'+(p.length+1), hours, action:'OPEN', scopeLabel:'All Day Open'}];
+    });
+  };
+  const quickSetBasePrice=()=> { if(!todayBasePrice.trim()) return; const openSegs = todaySlots.filter(s=> s.status!=='closed').map(s=> s.idx); setStagedToday(p=> [...p,{id:'td-'+(p.length+1), hours:openSegs, action:'PRICE', price:parseFloat(todayBasePrice), scopeLabel:`All Open Segments Price ₹${todayBasePrice}` }]); setTodayBasePrice(''); };
+  const removeStagedToday=(id:string)=> setStagedToday(p=> p.filter(x=> x.id!==id));
+  const editStagedToday=(id:string)=> { const item=stagedToday.find(s=> s.id===id); if(!item) return; setTodaySelected([...item.hours]); setTodayEditorMode(item.action==='OPEN'? 'OPEN': (item.action==='CLOSE'? 'CLOSE':'PRICE')); if(item.price) setTodayPriceInput(String(item.price)); removeStagedToday(id); setShowTodayEditor(true); };
+  const buildTodayRanges=(indices:number[])=> { if(!indices.length) return []; const sorted=[...indices].sort((a,b)=>a-b); const ranges:any[]=[]; let rs=sorted[0]; let prev=sorted[0]; for(let i=1;i<sorted.length;i++){ if(sorted[i]===prev+1){ prev=sorted[i]; continue;} const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); rs=sorted[i]; prev=sorted[i]; } const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); return ranges; };
+  const saveTodayChanges= async ()=> { if(stagedToday.length===0 && todayDeletingIds.length===0) return; try { const token = await AsyncStorage.getItem('authToken'); if(!token) return; await Promise.all(todayDeletingIds.map(id=> axios.delete(`${API_BASE_URL}/owner/slot-rules/${id}`, { headers:{ Authorization:`Bearer ${token}` }}).catch(()=> null))); const rulesPayload:any[]=[]; stagedToday.forEach(st=> { if(st.action==='OPEN') return; const ranges = buildTodayRanges(st.hours); rulesPayload.push({ action: st.action, price: st.action==='PRICE'? st.price: undefined, date_start: todayISO, date_end: todayISO, days_of_week: (1 << (todayDowIndex-1)), time_ranges: ranges, exclusions: [] }); }); if(rulesPayload.length) await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules: rulesPayload }, { headers:{ Authorization:`Bearer ${token}` }}); const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }}); if(res.data?.rules) setExistingRules(res.data.rules); setStagedToday([]); setTodayDeletingIds([]); setTodaySelected([]); setShowTodayEditor(false); } catch(e) { /* ignore */ } };
+  const undoLastToday=()=> setStagedToday(p=> p.slice(0,-1));
 
   // ==== Custom Mode Rule Builder State (5-part plan) ====
   type CustomStagedRule = { id:string; action:'CLOSE'|'PRICE'; price?:number; date_start:string; date_end:string; days:number[]; hours:number[]; timeRanges:{start:string; end:string;}[]; exclusions:string[] };
@@ -67,6 +145,8 @@ const CreateSlotsScreen: React.FC = () => {
   const [customExclusions,setCustomExclusions] = useState(''); // comma-separated YYYY-MM-DD
   const [customStaged,setCustomStaged] = useState<CustomStagedRule[]>([]);
   const [existingRules,setExistingRules] = useState<any[]>([]); // fetched for conflict display
+  // rebuild today slots after existingRules declared
+  useEffect(()=> { if(mode==='today') rebuildTodaySlots(); }, [existingRules, stagedToday, mode]);
   const [customConflicts,setCustomConflicts] = useState<any[]>([]);
   const [editingRuleId,setEditingRuleId] = useState<string|undefined>();
   const [retainLastPrice,setRetainLastPrice] = useState<boolean>(true);
@@ -218,7 +298,8 @@ const CreateSlotsScreen: React.FC = () => {
             { text:'Cancel', style:'cancel' }
           ]
         );
-        return; }
+        return;
+      }
     }
     // Duplicate signature prevention
     const signature = JSON.stringify({ ds:startDate, de:endDate, days:[...customDays].join('-'), hours:[...customHours].join('-'), act:customAction, p: customAction==='PRICE'? customPrice.trim():'' });
@@ -265,8 +346,8 @@ const CreateSlotsScreen: React.FC = () => {
   setLockOverride(false);
   setCustomConflicts([]);
     // reset transient selections except date range & days; optionally retain price
-    setCustomHours([]); setCustomAction(undefined); if(!(retainLastPrice && customAction==='PRICE')) setCustomPrice('');
-    if(!retainLastPrice) setCustomPrice('');
+    setCustomHours([]); setCustomAction(undefined); if(!(retainLastPrice && customAction==='PRICE')) setCustomPrice(''); 
+    if(!retainLastPrice) setCustomPrice(''); 
   };
   const removeStaged=(id:string)=> { const next = customStaged.filter(r=> r.id!==id); setCustomStaged(next); computeConflicts(next); };
   const editStaged=(id:string)=> {
@@ -296,7 +377,6 @@ const CreateSlotsScreen: React.FC = () => {
     if(stagedHas) setCustomStaged(prev=> prev.filter(r=> r.id!==editingRuleId));
     setEditingRuleId(undefined);
     setCustomHours([]); setCustomAction(undefined); setCustomPrice('');
-  computeConflicts(customStaged);
   };
   const clearAllCustom=()=> {
     Alert.alert(
@@ -674,7 +754,7 @@ const CreateSlotsScreen: React.FC = () => {
         if(!/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) { Alert.alert('Validation','Invalid start date format'); return; }
         body.startDate = cleaned;
       }
-      if(mode==='today'||mode==='tomorrow') body.singleDayPricing = singleDayPricing; else body.patternPricing = patternPricing;
+      if(mode==='today') body.singleDayPricing = singleDayPricing; else body.patternPricing = patternPricing;
       if(mode==='week' && weekRanges.length){
         const mr:any[] = [];
         weekRanges.forEach(r=> {
@@ -720,7 +800,7 @@ const CreateSlotsScreen: React.FC = () => {
       <Text style={styles.title}>Create Slots</Text>
       <Text style={styles.label}>Mode</Text>
       <View style={styles.rowWrap}>
-        {['today','tomorrow','week','custom'].map(m=> (
+        {['today','week','custom'].map(m=> (
           <TouchableOpacity key={m} style={[styles.modeBtn, mode===m && styles.modeBtnActive]} onPress={()=> setMode(m as any)}>
             <Text style={styles.modeText}>{m}</Text>
           </TouchableOpacity>
@@ -732,6 +812,86 @@ const CreateSlotsScreen: React.FC = () => {
           {mode==='custom' && <TextInput style={styles.input} placeholder='End YYYY-MM-DD' value={endDate} onChangeText={setEndDate}/>}
           {mode==='week' && (
             <TextInput editable={false} style={[styles.input,{backgroundColor:'#e9ecef'}]} placeholder='End (auto)' value={computedWeekEnd} />
+          )}
+        </View>
+      )}
+      {mode==='today' && (
+        <View style={[styles.section,{marginTop:16}]}> 
+          <Text style={styles.todayTitle}>Today</Text>
+          <View style={styles.todayDatePill}><Text style={styles.todayDateText}>{new Date().toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric', year:'numeric'})}</Text></View>
+          <View style={styles.rowWrap}>
+            {['Open Slots','Closed Slots','Priced Slots','Conflicts'].map(label=> {
+              let val='0';
+              if(label==='Open Slots') val = todaySlots.filter(s=> s.status==='open').length.toString();
+              if(label==='Closed Slots') val = todaySlots.filter(s=> s.status==='closed').length.toString();
+              if(label==='Priced Slots') val = todaySlots.filter(s=> s.status==='priced').length.toString();
+              if(label==='Conflicts') val = '0';
+              return <View key={label} style={styles.statusChip}><Text style={styles.statusChipText}>{label}: {val}</Text></View>;
+            })}
+          </View>
+          <View style={{flexDirection:'row', flexWrap:'wrap', gap:8, marginTop:12}}>
+            <TouchableOpacity onPress={quickCloseAll} style={styles.quickBtn}><Text style={styles.quickBtnText}>Close All</Text></TouchableOpacity>
+            <TouchableOpacity onPress={quickOpenAll} style={styles.quickBtn}><Text style={styles.quickBtnText}>Open All</Text></TouchableOpacity>
+            <View style={[styles.basePriceBox]}> 
+              <TextInput placeholder='Base Price' value={todayBasePrice} onChangeText={setTodayBasePrice} keyboardType='numeric' style={[styles.input,{flex:1, marginTop:0}]} />
+              <TouchableOpacity onPress={quickSetBasePrice} style={[styles.modeBtnSmall,{marginLeft:6}]}><Text style={styles.modeBtnSmallText}>Set Base</Text></TouchableOpacity>
+            </View>
+            <TouchableOpacity onPress={()=> selectBlock(6,9)} style={styles.presetBtn}><Text style={styles.presetText}>Morning 6–10</Text></TouchableOpacity>
+            <TouchableOpacity onPress={()=> selectBlock(17,21)} style={styles.presetBtn}><Text style={styles.presetText}>Evening 5–10</Text></TouchableOpacity>
+            <TouchableOpacity onPress={()=> selectBlock(18,21)} style={styles.presetBtn}><Text style={styles.presetText}>Peak 6–10</Text></TouchableOpacity>
+            <TouchableOpacity onPress={()=> { const hrs=[...Array(24).keys()].filter(h=> (h<6)||(h>=10 && h<17)||(h>=22)); selectBlock(hrs[0], hrs[hrs.length-1]); }} style={styles.presetBtn}><Text style={styles.presetText}>Off-peak</Text></TouchableOpacity>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginTop:16}}>
+            <View style={{flexDirection:'row'}}>
+              {todaySlots.map(slot=> {
+                const sel = todaySelected.includes(slot.idx);
+                const color = slot.pending? (slot.pendingAction==='CLOSE'? '#ff9800' : slot.pendingAction==='PRICE'? '#1976d2':'#4caf50') : (slot.status==='closed'? '#d32f2f' : (slot.status==='priced'? '#2e7d32':'#9e9e9e'));
+                return (
+                  <TouchableOpacity key={slot.idx} onPress={()=> toggleTodayHour(slot.idx)} style={[styles.todayHourBox, sel && styles.todayHourSelected, {backgroundColor:color}]}> 
+                    <Text style={styles.todayHourText}>{idxToLabel(slot.idx)}</Text>
+                    {slot.status==='priced' && !slot.pending && <Text style={styles.todayHourPrice}>₹{slot.price}</Text>}
+                    {slot.pending && slot.pendingAction==='PRICE' && <Text style={styles.todayHourPrice}>₹{slot.pendingPrice}</Text>}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </ScrollView>
+          {showTodayEditor && (
+            <View style={styles.todayEditor}> 
+              <View style={{flexDirection:'row', gap:8}}>
+                <TouchableOpacity onPress={()=> setTodayEditorMode('PRICE')} style={[styles.modeBtnSmall, todayEditorMode==='PRICE' && styles.modeBtnSmallActive]}><Text style={styles.modeBtnSmallText}>Price</Text></TouchableOpacity>
+                <TouchableOpacity onPress={()=> setTodayEditorMode('CLOSE')} style={[styles.modeBtnSmall, todayEditorMode==='CLOSE' && styles.modeBtnSmallActive]}><Text style={styles.modeBtnSmallText}>Close</Text></TouchableOpacity>
+                <TouchableOpacity onPress={()=> setTodayEditorMode('OPEN')} style={[styles.modeBtnSmall, todayEditorMode==='OPEN' && styles.modeBtnSmallActive]}><Text style={styles.modeBtnSmallText}>Open</Text></TouchableOpacity>
+              </View>
+              {todayEditorMode==='PRICE' && (
+                <TextInput placeholder='₹ Price' value={todayPriceInput} onChangeText={setTodayPriceInput} keyboardType='numeric' style={[styles.input,{marginTop:8}]} />
+              )}
+              <View style={{flexDirection:'row', gap:10, marginTop:10}}>
+                <TouchableOpacity onPress={()=> addStagedToday(todayEditorMode)} style={[styles.modeBtnSmall,{backgroundColor:'#455a64', borderColor:'#455a64'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Stage Change</Text></TouchableOpacity>
+                <TouchableOpacity onPress={clearTodaySelection} style={[styles.modeBtnSmall,{backgroundColor:'#b0bec5', borderColor:'#90a4ae'}]}><Text style={styles.modeBtnSmallText}>Cancel</Text></TouchableOpacity>
+              </View>
+              {todaySelected.length>0 && <Text style={{fontSize:11, marginTop:6}}>Selected: {contiguousGroups(todaySelected).map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`).join(', ')}</Text>}
+            </View>
+          )}
+          {stagedToday.length>0 && (
+            <View style={styles.todayStagedBar}>
+              <Text style={{fontSize:12, fontWeight:'700'}}>{stagedToday.length} change(s) staged</Text>
+              <View style={{flexDirection:'row', flexWrap:'wrap', gap:6, marginTop:6}}>
+                {stagedToday.map(sc=> (
+                  <View key={sc.id} style={styles.stagedChip}> 
+                    <Text style={styles.stagedChipText}>{sc.scopeLabel}</Text>
+                    <View style={{flexDirection:'row', gap:4}}>
+                      <TouchableOpacity onPress={()=> editStagedToday(sc.id)}><Text style={{fontSize:11, color:'#1976d2'}}>Edit</Text></TouchableOpacity>
+                      <TouchableOpacity onPress={()=> removeStagedToday(sc.id)}><Text style={{fontSize:11, color:'#d32f2f'}}>✕</Text></TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+              </View>
+              <View style={{flexDirection:'row', gap:10, marginTop:10}}>
+                <TouchableOpacity disabled={stagedToday.length===0} onPress={undoLastToday} style={[styles.modeBtnSmall, stagedToday.length===0 && {opacity:0.4}]}><Text style={styles.modeBtnSmallText}>Undo Last</Text></TouchableOpacity>
+                <TouchableOpacity onPress={saveTodayChanges} style={[styles.modeBtnSmall,{backgroundColor:'#2e7d32', borderColor:'#2e7d32'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Save All</Text></TouchableOpacity>
+              </View>
+            </View>
           )}
         </View>
       )}
@@ -747,7 +907,7 @@ const CreateSlotsScreen: React.FC = () => {
           </TouchableOpacity>
         </View>
       )}
-  {(mode==='today'||mode==='tomorrow') && (
+  {mode==='today' && (
         <>
           <Text style={styles.label}>Durations</Text>
           <View style={styles.rowWrap}>
@@ -831,7 +991,7 @@ const CreateSlotsScreen: React.FC = () => {
                 <View style={{marginTop:16}}>
                   <Text style={{fontWeight:'700', fontSize:13}}>Staged Rules ({customStaged.length})</Text>
                   {customStaged.map(r=> (
-                    <View key={r.id} style={{marginTop:6, backgroundColor:'#fafafa', padding:10, borderRadius:10, borderWidth:2, borderColor: focusRuleId===r.id? '#ff9800':'#e0e0e0'}}>
+                    <View key={r.id} style={{marginTop:6, backgroundColor:'#fafafa', padding:10, borderRadius:10, borderWidth:2, borderColor: focusRuleId===r.id? '#ff9800' :'#e0e0e0'}}>
                       <View style={{flexDirection:'row', justifyContent:'space-between', alignItems:'flex-start'}}>
                         <Text style={{flex:1, fontSize:12, fontWeight:'600'}}>{formatRulePreview(r)}</Text>
                         <View style={{flexDirection:'row', marginLeft:8, gap:6}}>
@@ -1119,6 +1279,24 @@ const styles = StyleSheet.create({
   ,okBtn:{ backgroundColor:'#2e7d32', borderColor:'#2e7d32' }
   ,commitMsgBox:{ marginTop:10, backgroundColor:'#e8f5e9', padding:8, borderRadius:8, borderWidth:1, borderColor:'#c8e6c9' },
   commitMsg:{ fontSize:11, color:'#2e7d32', fontWeight:'600' }
+  ,todayTitle:{ fontSize:20, fontWeight:'700' }
+  ,todayDatePill:{ backgroundColor:'#eceff1', paddingVertical:6, paddingHorizontal:12, borderRadius:20, alignSelf:'flex-start', marginTop:6 }
+  ,todayDateText:{ fontSize:12, fontWeight:'600', color:'#37474f' }
+  ,statusChip:{ backgroundColor:'#ffffff', borderWidth:1, borderColor:'#cfd8dc', paddingVertical:4, paddingHorizontal:10, borderRadius:18 }
+  ,statusChipText:{ fontSize:11, fontWeight:'600' }
+  ,quickBtn:{ backgroundColor:'#455a64', paddingVertical:6, paddingHorizontal:12, borderRadius:20 }
+  ,quickBtnText:{ color:'#fff', fontSize:11, fontWeight:'600' }
+  ,basePriceBox:{ flexDirection:'row', alignItems:'center', backgroundColor:'#fff', padding:6, borderRadius:12, borderWidth:1, borderColor:'#cfd8dc' }
+  ,presetBtn:{ backgroundColor:'#ffffff', borderWidth:1, borderColor:'#cfd8dc', paddingVertical:6, paddingHorizontal:12, borderRadius:20 }
+  ,presetText:{ fontSize:11, fontWeight:'600' }
+  ,todayHourBox:{ width:80, height:70, marginRight:6, borderRadius:10, padding:6, justifyContent:'space-between' }
+  ,todayHourSelected:{ borderWidth:2, borderColor:'#ff9800' }
+  ,todayHourText:{ fontSize:11, fontWeight:'700', color:'#fff' }
+  ,todayHourPrice:{ fontSize:11, color:'#fff' }
+  ,todayEditor:{ marginTop:16, backgroundColor:'#fff', padding:12, borderRadius:12, borderWidth:1, borderColor:'#e0e0e0' }
+  ,todayStagedBar:{ marginTop:18, backgroundColor:'#fff3e0', padding:12, borderRadius:12, borderWidth:1, borderColor:'#ffe0b2' }
+  ,stagedChip:{ flexDirection:'row', alignItems:'center', backgroundColor:'#fafafa', borderWidth:1, borderColor:'#e0e0e0', paddingVertical:4, paddingHorizontal:8, borderRadius:16, gap:6 }
+  ,stagedChipText:{ fontSize:11, fontWeight:'600', marginRight:4 }
 });
 
 export default CreateSlotsScreen;
