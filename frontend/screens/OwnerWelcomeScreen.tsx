@@ -339,6 +339,24 @@ const OwnerWelcomeScreen = () => {
 
           <TouchableOpacity
             style={[styles.actionCard, styles.tertiaryAction]}
+            onPress={() => navigation.navigate('CreateSlots')}
+          >
+            <Text style={styles.actionIcon}>🕒</Text>
+            <Text style={styles.actionTitle}>Create Slots</Text>
+            <Text style={styles.actionSubtitle}>Generate booking slots</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.actionCard, styles.primaryAction]}
+            onPress={() => navigation.navigate('OwnerSlots')}
+          >
+            <Text style={styles.actionIcon}>📋</Text>
+            <Text style={styles.actionTitle}>Manage Slots</Text>
+            <Text style={styles.actionSubtitle}>View & update slots</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.actionCard, styles.quaternaryAction]}
             onPress={handleMessageToggle}
           >
             <Text style={styles.actionIcon}>💬</Text>
@@ -347,7 +365,7 @@ const OwnerWelcomeScreen = () => {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.actionCard, styles.quaternaryAction]}
+            style={[styles.actionCard, styles.secondaryAction]}
             onPress={() => navigation.navigate('FollowersFollowing', { 
               ownerId: currentOwnerId, 
               profileName: ownerData?.turfName || 'My Turf',

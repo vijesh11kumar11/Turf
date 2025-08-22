@@ -1,0 +1,32 @@
+const mongoose = require('mongoose');
+
+const SlotSchema = new mongoose.Schema({
+  owner: { type: mongoose.Schema.Types.ObjectId, ref: 'Owner', required: true },
+  turf: { type: mongoose.Schema.Types.ObjectId, ref: 'Turf' },
+  date: { type: Date, required: true }, // midnight truncated (local)
+  startTime: { type: Date, required: true },
+  endTime: { type: Date, required: true },
+  durationMinutes: { type: Number, required: true, enum: [30,60,120] },
+  price: { type: Number, required: true },
+  baseComparisonPrice: { type: Number }, // used for discount display
+  // Booking lifecycle: available -> reserved (pending payment) -> booked (or closed by owner)
+  status: { type: String, enum: ['available','reserved','booked','closed'], default: 'available', index: true },
+  reservedByUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  bookedByUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  paidAt: { type: Date },
+  pricingMeta: {
+    dayType: { type: String, enum: ['weekday','weekend'] },
+    timeBand: { type: String, enum: ['day','evening'] },
+  durationGroup: { type: String },
+  managedTag: { type: String },
+  },
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now }
+});
+
+SlotSchema.index({ owner:1, startTime:1, durationMinutes:1 }, { unique: true });
+SlotSchema.index({ date:1, owner:1 });
+
+SlotSchema.pre('save', function(next){ this.updatedAt = new Date(); next(); });
+
+module.exports = mongoose.model('Slot', SlotSchema);

@@ -71,6 +71,7 @@ const SafeWelcomeScreen = () => {
   const [inviteCandidates, setInviteCandidates] = useState<any[]>([])
   const [showMembersPanel, setShowMembersPanel] = useState(false)
   const [managingMemberId, setManagingMemberId] = useState<string|null>(null)
+  const [memberSearch, setMemberSearch] = useState('') // search text for members panel
   // Removed View Users feature (per request)
 
   const fetchProfileData = async () => {
@@ -696,8 +697,15 @@ const SafeWelcomeScreen = () => {
                 <Text style={styles.inlinePanelTitle}>Members</Text>
                 <TouchableOpacity onPress={()=> setShowMembersPanel(false)}><Text style={styles.closeButton}>✕</Text></TouchableOpacity>
               </View>
+              <TextInput
+                placeholder='Search members...'
+                value={memberSearch}
+                onChangeText={setMemberSearch}
+                style={[styles.inputSmall,{marginRight:0, marginBottom:6}]}
+              />
               {( (isHead() && manageCommunityData?.members) ? manageCommunityData.members : myCommunity.members)
                 .filter((m:any)=> m.user?.userId !== profileData?.userId)
+                .filter((m:any)=> !memberSearch.trim() || m.user?.username?.toLowerCase().includes(memberSearch.trim().toLowerCase()))
                 .map((m:any)=>(
                   <View key={m.user.userId} style={styles.memberRow}>
                     <TouchableOpacity style={{flex:1}} onPress={()=> navigation.navigate('UserProfile',{ userId:m.user.userId, username:m.user.username })}>

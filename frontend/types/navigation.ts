@@ -34,4 +34,7 @@ export type RootStackParamList = {
   TurfProfileView: {
     ownerId?: string
   }
+  CreateSlots: undefined
+  OwnerSlots: undefined
+  CustomRules: undefined
 }

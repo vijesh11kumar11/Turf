@@ -3,6 +3,7 @@ import { NavigationContainer } from "@react-navigation/native"
 import { createNativeStackNavigator } from "@react-navigation/native-stack"
 import type { RootStackParamList } from "../types/navigation"
 import { getAuthStatus } from "../utils/auth"
+import CustomRulesBuilder from "../components/CustomRulesBuilder"
 
 // Import all screens
 import SafeWelcomeScreen from "../screens/WelcomeScreen"
@@ -26,6 +27,8 @@ import NotificationScreen from "../screens/NotificationScreen"
 import PostViewScreen from "../screens/PostViewScreen"
 import SearchScreen from "../screens/SearchScreen"
 import OwnerSearchScreen from "../screens/OwnerSearchScreen"
+import CreateSlotsScreen from "../screens/CreateSlotsScreen"
+import OwnerSlotsScreen from "../screens/OwnerSlotsScreen"
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
 
@@ -180,6 +183,11 @@ const AppNavigator = () => {
 
         {/* Post View Screen */}
         <Stack.Screen name="PostView" component={PostViewScreen} />
+  {/* Owner Slot Creation */}
+  <Stack.Screen name="CreateSlots" component={CreateSlotsScreen} />
+  <Stack.Screen name="OwnerSlots" component={OwnerSlotsScreen} />
+        {/* Custom Rules Builder */}
+        <Stack.Screen name="CustomRules" component={CustomRulesBuilder} />
       </Stack.Navigator>
     </NavigationContainer>
   )
