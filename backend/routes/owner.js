@@ -5,6 +5,9 @@ const authenticate = require('../middleware/authenticate');
 const { verifyToken } = require('../middleware/auth');
 const ownerController = require('../controllers/ownerController');
 const slotController = require('../controllers/slotController');
+// Layout controllers
+const layoutController = require('../controllers/layoutController');
+const layoutPreviewController = require('../controllers/layoutPreviewController');
 
 
 router.post(
@@ -76,3 +79,17 @@ router.get('/slot-rules/evaluate', slotController.evaluate); // public evaluatio
 
 
 module.exports = router;
+// ===== Layout Feature Routes (mounted under /owner/layout/*) =====
+// NOTE: We append after module.exports so existing exports stay valid; Express already captured router reference.
+
+router.post('/layout/enable', authenticate, layoutController.enableLayout);
+router.post('/layout/disable', authenticate, layoutController.disableLayout);
+router.get('/layout/units', authenticate, layoutController.listUnits);
+router.post('/layout/units', authenticate, layoutController.createUnit);
+router.patch('/layout/units/:id', authenticate, layoutController.updateUnit);
+router.delete('/layout/units/:id', authenticate, layoutController.deleteUnit);
+router.post('/layout/apply-template', authenticate, layoutController.applySportTemplate);
+router.get('/layout/preview', authenticate, layoutPreviewController.preview);
+// Dynamic football split/merge
+router.post('/layout/football/split', authenticate, layoutController.splitFootball);
+router.post('/layout/football/merge', authenticate, layoutController.mergeFootball);

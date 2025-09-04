@@ -1,0 +1,236 @@
+import React from 'react';
+import { View, Text, ScrollView, TextInput } from 'react-native';
+import LockIcon from '../icons/LockIcon';
+import UnlockIcon from '../icons/UnlockIcon';
+import SunriseIcon from '../icons/SunriseIcon';
+import EveningIcon from '../icons/EveningIcon';
+import PeakIcon from '../icons/PeakIcon';
+import OffPeakIcon from '../icons/OffPeakIcon';
+import TouchableOpacity from '../../components/common/TouchableOpacity';
+import MiniPitch from './MiniPitch';
+
+// Types for props (kept loose to avoid deep coupling with parent file types)
+export interface TodaySlotsPanelProps {
+  styles: any;
+  todaySlots: any[];
+  todaySelected: number[];
+  todayEditorMode: 'PRICE'|'CLOSE'|'OPEN';
+  todayPriceInput: string;
+  todayBasePrice: string;
+  stagedToday: any[];
+  editingTodayId?: string;
+  appliedToday?: any[]; // persisted after save
+  showTodayEditor: boolean;
+  setTodayEditorMode: (m: 'PRICE'|'CLOSE'|'OPEN')=> void;
+  setTodayPriceInput: (v: string)=> void;
+  setTodayBasePrice: (v: string)=> void;
+  setShowTodayEditor: (b: boolean)=> void;
+  quickCloseAll: ()=> void;
+  quickOpenAll: ()=> void;
+  quickSetBasePrice: ()=> void;
+  selectBlock: (from:number,to:number)=> void;
+  toggleTodayHour: (idx:number)=> void;
+  clearTodaySelection: ()=> void;
+  addStagedToday: (action:'CLOSE'|'PRICE'|'OPEN')=> void;
+  editStagedToday: (id:string)=> void;
+  removeStagedToday: (id:string)=> void;
+  editAppliedToday?: (id:string)=> void;
+  deleteAppliedToday?: (id:string)=> void;
+  undoLastToday: ()=> void;
+  saveTodayChanges: ()=> Promise<void> | void;
+  contiguousGroups: (indices:number[])=> number[][];
+  idxToLabel: (i:number)=> string;
+  theme?: 'light' | 'stadium'; // optional dark variant when embedded in Stadium View
+}
+
+const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
+  const {
+    styles,
+    todaySlots,
+    todaySelected,
+    todayEditorMode,
+    todayPriceInput,
+    todayBasePrice,
+  stagedToday,
+  editingTodayId,
+  appliedToday=[],
+    showTodayEditor,
+    setTodayEditorMode,
+    setTodayPriceInput,
+    setTodayBasePrice,
+    quickCloseAll,
+    quickOpenAll,
+    quickSetBasePrice,
+    selectBlock,
+    toggleTodayHour,
+    clearTodaySelection,
+    addStagedToday,
+    editStagedToday,
+  removeStagedToday,
+  editAppliedToday,
+  deleteAppliedToday,
+    undoLastToday,
+    saveTodayChanges,
+    contiguousGroups,
+    idxToLabel,
+    theme='light'
+  } = props;
+
+  const isStadium = theme==='stadium';
+  // Reusable dark overrides
+  const darkChip = { backgroundColor:'#17364d', borderColor:'#275372' } as const;
+  const darkChipText = { color:'#dce9f3' } as const;
+  const darkBtn = { backgroundColor:'#17364d', borderColor:'#275372' } as const;
+  const darkBtnActive = { backgroundColor:'#1976d2', borderColor:'#1976d2' } as const;
+  const darkBtnText = { color:'#e1f5fe' } as const;
+  const darkInput = { backgroundColor:'#10293d', color:'#e1f5fe', borderColor:'#275372' } as const;
+
+  return (
+    <View style={[styles.section,{marginTop:16}, isStadium && {backgroundColor:'transparent', borderWidth:0, paddingHorizontal:0, paddingTop:0}]}> 
+      <Text style={styles.todayTitle}>Today</Text>
+      <View style={[styles.todayDatePill, isStadium && {backgroundColor:'#17364d', borderColor:'#275372'}]}><Text style={[styles.todayDateText, isStadium && {color:'#e1f5fe'}]}>{new Date().toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric', year:'numeric'})}</Text></View>
+      <View style={styles.rowWrap}>
+        {['Open Slots','Closed Slots','Priced Slots','Conflicts'].map(label=> {
+          let val='0';
+          if(label==='Open Slots') val = todaySlots.filter(s=> s.status==='open').length.toString();
+          if(label==='Closed Slots') val = todaySlots.filter(s=> s.status==='closed').length.toString();
+          if(label==='Priced Slots') val = todaySlots.filter(s=> s.status==='priced').length.toString();
+          if(label==='Conflicts') val = '0';
+          return <View key={label} style={[styles.statusChip, isStadium && darkChip]}><Text style={[styles.statusChipText, isStadium && darkChipText]}>{label}: {val}</Text></View>;
+        })}
+      </View>
+      <View style={{flexDirection:'row', flexWrap:'wrap', gap:8, marginTop:12}}>
+        <TouchableOpacity onPress={quickCloseAll} style={[styles.quickBtn, isStadium && {backgroundColor:'#c62828', flexDirection:'row', alignItems:'center', gap:6}]}>
+          <LockIcon size={14} color="#fff" />
+          <Text style={styles.quickBtnText}>Close</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={quickOpenAll} style={[styles.quickBtn, isStadium && {backgroundColor:'#2e7d32', flexDirection:'row', alignItems:'center', gap:6}]}>
+          <UnlockIcon size={14} color="#fff" />
+          <Text style={styles.quickBtnText}>Open</Text>
+        </TouchableOpacity>
+        <View style={[styles.basePriceBox, isStadium && {backgroundColor:'#10293d', borderColor:'#275372'}]}> 
+          <TextInput placeholder='Base Price' placeholderTextColor={isStadium? '#5d7b91': undefined} value={todayBasePrice} onChangeText={setTodayBasePrice} keyboardType='numeric' style={[styles.input,{flex:1, marginTop:0}, isStadium && darkInput]} />
+          <TouchableOpacity onPress={quickSetBasePrice} style={[styles.modeBtnSmall,{marginLeft:6}, isStadium && darkBtn]}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Set Base</Text></TouchableOpacity>
+        </View>
+        {/* Off Peak: 1 AM - 5 AM => half-hour indices 2 .. 11 */}
+        <TouchableOpacity onPress={()=> selectBlock(2,11)} style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}>
+          <OffPeakIcon size={14} color={isStadium? '#90caf9':'#64b5f6'} />
+          <Text style={[styles.presetText, isStadium && darkChipText]}>Off Peak</Text>
+        </TouchableOpacity>
+        {/* Morning: 6 AM - 11 AM => indices 12 .. 23 */}
+        <TouchableOpacity onPress={()=> selectBlock(12,23)} style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}>
+          <SunriseIcon size={14} color={isStadium? '#ffa726':'#ff9800'} />
+          <Text style={[styles.presetText, isStadium && darkChipText]}>Morning</Text>
+        </TouchableOpacity>
+        {/* Afternoon: 12 PM - 5 PM => indices 24 .. 35 */}
+        <TouchableOpacity onPress={()=> selectBlock(24,35)} style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}>
+          <PeakIcon size={14} color={isStadium? '#ef5350':'#e53935'} />
+          <Text style={[styles.presetText, isStadium && darkChipText]}>Afternoon</Text>
+        </TouchableOpacity>
+        {/* Evening: 6 PM - 12 AM => indices 36 .. 47 */}
+        <TouchableOpacity onPress={()=> selectBlock(36,47)} style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}>
+          <EveningIcon size={14} color={isStadium? '#ffb300':'#ffa000'} />
+          <Text style={[styles.presetText, isStadium && darkChipText]}>Evening</Text>
+        </TouchableOpacity>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginTop:16}}>
+        <View style={{flexDirection:'row'}}>
+          {todaySlots.map(slot=> {
+            const sel = todaySelected.includes(slot.idx);
+            // Determine overlay tint per status / pending
+            let overlay: string | undefined;
+            if(slot.status==='closed') overlay='rgba(0,0,0,0.45)';
+            else if(slot.status==='priced') overlay='rgba(25,118,210,0.28)';
+            if(slot.pending){
+              if(slot.pendingAction==='CLOSE') overlay='rgba(255,152,0,0.55)';
+              else if(slot.pendingAction==='PRICE') overlay='rgba(25,118,210,0.55)';
+              else if(slot.pendingAction==='OPEN') overlay='rgba(46,125,50,0.35)';
+            }
+            return (
+              <TouchableOpacity
+                key={slot.idx}
+                onPress={()=> toggleTodayHour(slot.idx)}
+                style={([
+                  styles.todayHourBox,
+                  {backgroundColor:'transparent', padding:4, justifyContent:'flex-start', alignItems:'center'},
+                  isStadium && {borderWidth:1, borderColor:'#1d3c56'},
+                  sel && styles.todayHourSelected, // apply selection AFTER base/dark overrides
+                  sel && isStadium && {borderColor:'#64b5f6', borderWidth:2} // high-contrast selection in dark mode
+                ]).filter(Boolean)}
+              > 
+                <MiniPitch width={72} height={48} dim={!sel && !slot.pending && slot.status==='open'} overlayColor={overlay} />
+                <View style={{marginTop:4, backgroundColor: isStadium? '#0d2233':'rgba(0,0,0,0.45)', paddingHorizontal:6, paddingVertical:2, borderRadius:6}}>
+                  <Text style={{fontSize:10, fontWeight:'600', color:'#fff'}}>{idxToLabel(slot.idx)}</Text>
+                </View>
+                {(slot.status==='priced' && !slot.pending) && (
+                  <View style={{position:'absolute', top:4, right:4, backgroundColor:'#0d47a1', paddingHorizontal:4, paddingVertical:2, borderRadius:6}}>
+                    <Text style={{fontSize:9, fontWeight:'700', color:'#fff'}}>₹{slot.price}</Text>
+                  </View>
+                )}
+                {slot.pending && slot.pendingAction==='PRICE' && (
+                  <View style={{position:'absolute', top:4, right:4, backgroundColor:'#1976d2', paddingHorizontal:4, paddingVertical:2, borderRadius:6}}>
+                    <Text style={{fontSize:9, fontWeight:'700', color:'#fff'}}>₹{slot.pendingPrice}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </ScrollView>
+      {showTodayEditor && (
+        <View style={[styles.todayEditor, isStadium && {backgroundColor:'#17364d', borderColor:'#275372'}]}> 
+          <View style={{flexDirection:'row', gap:8}}>
+            <TouchableOpacity onPress={()=> setTodayEditorMode('PRICE')} style={([styles.modeBtnSmall, todayEditorMode==='PRICE' && styles.modeBtnSmallActive, isStadium && darkBtn, isStadium && todayEditorMode==='PRICE' && darkBtnActive]).filter(Boolean)}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Price</Text></TouchableOpacity>
+            <TouchableOpacity onPress={()=> setTodayEditorMode('CLOSE')} style={([styles.modeBtnSmall, todayEditorMode==='CLOSE' && styles.modeBtnSmallActive, isStadium && darkBtn, isStadium && todayEditorMode==='CLOSE' && darkBtnActive]).filter(Boolean)}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Close</Text></TouchableOpacity>
+            <TouchableOpacity onPress={()=> setTodayEditorMode('OPEN')} style={([styles.modeBtnSmall, todayEditorMode==='OPEN' && styles.modeBtnSmallActive, isStadium && darkBtn, isStadium && todayEditorMode==='OPEN' && darkBtnActive]).filter(Boolean)}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Open</Text></TouchableOpacity>
+          </View>
+          {todayEditorMode==='PRICE' && (
+            <TextInput placeholder='₹ Price' placeholderTextColor={isStadium? '#5d7b91': undefined} value={todayPriceInput} onChangeText={setTodayPriceInput} keyboardType='numeric' style={[styles.input,{marginTop:8}, isStadium && darkInput]} />
+          )}
+          <View style={{flexDirection:'row', gap:10, marginTop:10}}>
+            <TouchableOpacity onPress={()=> addStagedToday(todayEditorMode)} style={[styles.modeBtnSmall,{backgroundColor:'#1976d2', borderColor:'#1976d2'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>{editingTodayId? 'Update':'Stage'}</Text></TouchableOpacity>
+            <TouchableOpacity onPress={clearTodaySelection} style={[styles.modeBtnSmall,{backgroundColor:isStadium? '#455a64':'#b0bec5', borderColor:isStadium? '#455a64':'#90a4ae'}]}><Text style={[styles.modeBtnSmallText, isStadium && {color:'#fff'}]}>Cancel</Text></TouchableOpacity>
+          </View>
+          {todaySelected.length>0 && <Text style={{fontSize:11, marginTop:6, color:isStadium? '#e1f5fe':'#000'}}>Selected: {contiguousGroups(todaySelected).map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`).join(', ')}</Text>}
+        </View>
+      )}
+    {(stagedToday.length>0 || appliedToday.length>0) && (
+        <View style={[styles.todayStagedBar, isStadium && {backgroundColor:'#10293d', borderColor:'#275372'}]}>
+      <Text style={{fontSize:12, fontWeight:'700', color:isStadium? '#e1f5fe':'#000'}}>{appliedToday.length} applied{stagedToday.length? ` • ${stagedToday.length} staging` : ''}</Text>
+          {appliedToday.length>0 && (
+            <View style={{flexDirection:'row', flexWrap:'wrap', gap:6, marginTop:6}}>
+              {appliedToday.map(sc=> (
+                <View key={'ap-'+sc.id} style={[styles.stagedChip, {opacity:0.6}, isStadium && {backgroundColor:'#17364d', borderColor:'#275372'}, editingTodayId===sc.id && {borderColor:'#64b5f6', borderWidth:2}]}> 
+                  <Text style={[styles.stagedChipText, isStadium && {color:'#e1f5fe'}]}>{sc.scopeLabel}</Text>
+                  <View style={{flexDirection:'row', gap:4}}>
+                    {editAppliedToday && <TouchableOpacity onPress={()=> editAppliedToday(sc.id)}><Text style={{fontSize:11, color:'#64b5f6'}}>Edit</Text></TouchableOpacity>}
+                    {deleteAppliedToday && <TouchableOpacity onPress={()=> deleteAppliedToday(sc.id)}><Text style={{fontSize:11, color:'#ef5350'}}>✕</Text></TouchableOpacity>}
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+          <View style={{flexDirection:'row', flexWrap:'wrap', gap:6, marginTop:6}}>
+            {stagedToday.map(sc=> (
+              <View key={sc.id} style={[styles.stagedChip, isStadium && {backgroundColor:'#17364d', borderColor:'#275372'}, editingTodayId===sc.id && {borderColor:'#64b5f6', borderWidth:2}]}> 
+                <Text style={[styles.stagedChipText, isStadium && {color:'#e1f5fe'}]}>{sc.scopeLabel}</Text>
+                <View style={{flexDirection:'row', gap:4}}>
+                  <TouchableOpacity onPress={()=> editStagedToday(sc.id)}><Text style={{fontSize:11, color:'#64b5f6'}}>Edit</Text></TouchableOpacity>
+                  <TouchableOpacity onPress={()=> removeStagedToday(sc.id)}><Text style={{fontSize:11, color:'#ef5350'}}>✕</Text></TouchableOpacity>
+                </View>
+              </View>
+            ))}
+          </View>
+          {stagedToday.length>0 && (
+            <View style={{flexDirection:'row', gap:10, marginTop:10}}>
+              <TouchableOpacity disabled={stagedToday.length===0} onPress={undoLastToday} style={([styles.modeBtnSmall, stagedToday.length===0 && {opacity:0.4}, isStadium && darkBtn]).filter(Boolean)}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Undo</Text></TouchableOpacity>
+              <TouchableOpacity onPress={saveTodayChanges} style={[styles.modeBtnSmall,{backgroundColor:'#2e7d32', borderColor:'#2e7d32'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Save</Text></TouchableOpacity>
+            </View>
+          )}
+        </View>
+      )}
+    </View>
+  );
+};
+
+export default TodaySlotsPanel;

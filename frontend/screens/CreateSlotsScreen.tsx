@@ -1,5 +1,14 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, StyleSheet, TouchableOpacity, TextInput, Alert, Platform } from 'react-native';
+import React, { useState, useEffect, useMemo } from 'react';
+import { View, Text, ScrollView, StyleSheet, TextInput, Alert, Platform, ActivityIndicator, Switch } from 'react-native';
+import TouchableOpacity from '../components/common/TouchableOpacity';
+import { useToast } from '../components/common/ToastProvider';
+import FieldCanvas from '../components/layout/FieldCanvas';
+import SlotDetailModal from '../components/layout/SlotDetailModal';
+import StadiumDashboard from '../components/layout/StadiumDashboard';
+import LegendBar from '../components/layout/LegendBar';
+import TodaySlotsPanel from '../components/slots/TodaySlotsPanel';
+import WeekSlotsPanel from '../components/slots/WeekSlotsPanel';
+import CustomRulesPanel from '../components/slots/CustomRulesPanel';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
 import { API_BASE_URL } from '../config/env';
@@ -67,12 +76,355 @@ const CreateSlotsScreen: React.FC = () => {
   const [todaySelected,setTodaySelected] = useState<number[]>([]); // segment indices
   const [todayEditorMode,setTodayEditorMode] = useState<'PRICE'|'CLOSE'|'OPEN'>('PRICE');
   const [todayPriceInput,setTodayPriceInput] = useState('');
-  type StagedToday = { id:string; hours:number[]; action:'CLOSE'|'PRICE'|'OPEN'; price?:number; scopeLabel:string };
+  type StagedToday = { id:string; hours:number[]; action:'CLOSE'|'PRICE'|'OPEN'; price?:number; scopeLabel:string; originalRuleId?:string; isPseudoOpen?:boolean };
   const [stagedToday,setStagedToday] = useState<StagedToday[]>([]);
+  // Persisted / applied rules for today (visible even after Save)
+  const [appliedToday,setAppliedToday] = useState<StagedToday[]>([]);
+  const [editingTodayId,setEditingTodayId] = useState<string|undefined>();
   const [todayDeletingIds,setTodayDeletingIds] = useState<string[]>([]);
   const [showTodayEditor,setShowTodayEditor] = useState(false);
   const [todayBasePrice,setTodayBasePrice] = useState('');
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  // ==== Advanced Layout & Bundle Support (units) ====
+  const [layoutUnits,setLayoutUnits] = useState<any[]>([]); // fetched units
+  const toast = useToast();
+  const [layoutLoading,setLayoutLoading] = useState(false);
+  const [selectedUnitIds,setSelectedUnitIds] = useState<string[]>([]);
+  const [includeBundles,setIncludeBundles] = useState(true);
+  const [bundlePricingStrategy,setBundlePricingStrategy] = useState<'EXPLICIT'|'SUM'|'SUM_MULTIPLIER'>('EXPLICIT');
+  const [sumMultiplier,setSumMultiplier] = useState('1');
+  const [layoutEnabled,setLayoutEnabled] = useState(false);
+  const [applyingTemplate,setApplyingTemplate] = useState(false);
+  const [lastTemplate,setLastTemplate] = useState<string|undefined>();
+  const [selectedCanvasUnit,setSelectedCanvasUnit] = useState<string|undefined>();
+  const [slotsMap,setSlotsMap] = useState<Record<string, any[]>>({}); // unitId -> slots[] (today or range depending mode)
+  const [slotLoading,setSlotLoading] = useState(false);
+  const [utilizationPct,setUtilizationPct] = useState(0);
+  const [revenueGoal,setRevenueGoal] = useState<number|undefined>();
+  const [revenueActual,setRevenueActual] = useState<number|undefined>();
+  // Removed Time Blocks toggle (always show blocks in canvas)
+  const showTimeBlocks = true;
+  const [showHeatmap,setShowHeatmap] = useState(false);
+  // Removed Apply All Units toggle (replication disabled; user chooses unit explicitly)
+  const applyAllUnits = false;
+  const [slotDetail,setSlotDetail] = useState<{ unitId:string; hour:number; date:string }|null>(null);
+  const [conflictUnits,setConflictUnits] = useState<Set<string>>(new Set());
+  // Multi-sport filtering (advanced enhancement)
+  const [selectedSports,setSelectedSports] = useState<string[]>([]); // empty => all
+  // Multi-day timeline toggle
+  const [showMultiTimeline,setShowMultiTimeline] = useState(false);
+  // Calendar overlay for custom date selection
+  const [showCalendar,setShowCalendar] = useState(false);
+  const [calendarCursor,setCalendarCursor] = useState(()=> new Date());
+  const [calendarSelectingEnd,setCalendarSelectingEnd] = useState(false);
+  // Quick hour double-tap action mode (CLOSE or PRICE)
+  const [quickActionMode,setQuickActionMode] = useState<'CLOSE'|'PRICE'>('CLOSE');
+  const [quickPrice,setQuickPrice] = useState('');
+  // Conflict explanation modal
+  const [conflictExplain,setConflictExplain] = useState<{ unitId:string; title:string; lines:string[] }|null>(null);
+
+  useEffect(()=> { // fetch units once to know if layout enabled
+    (async()=> {
+      try {
+        setLayoutLoading(true);
+        const token = await AsyncStorage.getItem('authToken');
+        if(!token) return;
+        const res = await axios.get(`${API_BASE_URL}/owner/layout/units`, { headers:{ Authorization:`Bearer ${token}` }});
+        if(Array.isArray(res.data?.units)){
+          setLayoutUnits(res.data.units);
+          const enabled = !!res.data.layoutEnabled || res.data.units.length>0; // fall back: legacy existing units
+          setLayoutEnabled(enabled);
+          if(res.data.appliedTemplate){ setLastTemplate(res.data.appliedTemplate); }
+          if(typeof res.data.revenueGoal === 'number') setRevenueGoal(res.data.revenueGoal);
+          if(enabled){
+            // Preselect atomic units by default
+            const atomic = res.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
+            setSelectedUnitIds(atomic);
+          }
+        }
+      } catch(e){ /* silent */ } finally { setLayoutLoading(false); }
+    })();
+  },[]);
+
+  // One-time migration: if old football template (HALF_A/HALF_B/FULL) present but no TURF_MAIN and user hasn't added 2nd turf yet, auto-merge to single
+  const autoMergedRef = React.useRef(false);
+  useEffect(()=> {
+    if(autoMergedRef.current) return;
+    const hasHalfA = layoutUnits.some(u=> u.code==='HALF_A' && u.active!==false);
+    const hasHalfB = layoutUnits.some(u=> u.code==='HALF_B' && u.active!==false);
+    const hasFull = layoutUnits.some(u=> u.code==='FULL' && u.active!==false);
+    const hasSingle = layoutUnits.some(u=> u.code==='TURF_MAIN' && u.active!==false);
+    if(hasHalfA && hasHalfB && hasFull && !hasSingle){
+      (async()=> {
+        try {
+          const token = await AsyncStorage.getItem('authToken'); if(!token) return;
+          await axios.post(`${API_BASE_URL}/owner/layout/football/merge`, {}, { headers:{ Authorization:`Bearer ${token}` }});
+          const unitsRes = await axios.get(`${API_BASE_URL}/owner/layout/units`, { headers:{ Authorization:`Bearer ${token}` }});
+          if(Array.isArray(unitsRes.data?.units)){
+            setLayoutUnits(unitsRes.data.units);
+            const atomic = unitsRes.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
+            setSelectedUnitIds(atomic);
+          }
+          autoMergedRef.current = true;
+        } catch(e){ /* ignore */ }
+      })();
+    }
+  },[layoutUnits]);
+
+  // Fetch slots for visualization when mode/date/unit selection changes (simplified: only today or current week start)
+  useEffect(()=> {
+    (async()=> {
+      if(!layoutEnabled || selectedUnitIds.length===0) return;
+      try {
+        setSlotLoading(true);
+        const token = await AsyncStorage.getItem('authToken');
+        if(!token) return;
+        // Determine from/to
+        let from: string|undefined; let to: string|undefined;
+        if(mode==='today'){
+          const d = new Date(); from = d.toISOString().slice(0,10); to=from; }
+        if(mode==='week'){
+          if(startDate){ from = startDate; const end = new Date(startDate); end.setDate(end.getDate()+6); to = end.toISOString().slice(0,10); }
+        }
+        // For custom we use startDate..endDate if both
+        if(mode==='custom' && startDate && endDate){ from=startDate; to=endDate; }
+        const qParams: any = {};
+        if(from) qParams.from = from; if(to) qParams.to = to;
+        const qp = Object.entries(qParams).map(([k,v])=> `${k}=${v}`).join('&');
+        const res = await axios.get(`${API_BASE_URL}/owner/slots${qp? ('?'+qp):''}`, { headers:{ Authorization:`Bearer ${token}` }});
+        if(Array.isArray(res.data?.slots)){
+          const byUnit: Record<string, any[]> = {};
+            res.data.slots.forEach((s:any)=> { const u = s.unit || 'legacy'; if(!byUnit[u]) byUnit[u]=[]; byUnit[u].push(s); });
+          setSlotsMap(byUnit);
+          // Utilization & revenue approximations
+          let totalPlayable=0, booked=0, revenue=0;
+          Object.values(byUnit).forEach(list=> {
+            list.forEach(s=> {
+              totalPlayable++;
+              if(s.status==='booked') { booked++; revenue += s.price||0; }
+              if(s.status==='reserved') { totalPlayable++; } // reserved counts as occupied slot window
+            });
+          });
+          setUtilizationPct(totalPlayable? Math.round((booked/totalPlayable)*100):0);
+          setRevenueActual(revenue);
+        }
+      } catch(e){ /* ignore */ } finally { setSlotLoading(false); }
+    })();
+  },[layoutEnabled, selectedUnitIds.join(','), mode, startDate, endDate]);
+
+  const canvasUnits = useMemo(()=> {
+    if(!layoutEnabled) return [] as any[];
+  // Start from active units only (exclude deactivated halves/full after merge)
+  const rawAll = selectedSports.length? layoutUnits.filter((u:any)=> selectedSports.includes(u.metadata?.sport||'')) : layoutUnits;
+  const all = rawAll.filter((u:any)=> u.active !== false);
+    // If single football turf active (TURF_MAIN active) keep only that for canvas to avoid showing halves/full prematurely
+    const singleFootballActive = all.some((u:any)=> u.code==='TURF_MAIN' && u.active !== false);
+    let sourceUnits = all;
+    if(singleFootballActive){
+      const main = all.filter((u:any)=> u.code==='TURF_MAIN');
+      if(main.length){ sourceUnits = main; }
+    }
+    const count = sourceUnits.length || 1;
+    return sourceUnits.map((u:any, idx:number)=> {
+      const pos = u.metadata?.position;
+      const base = { x:0.05, y: (idx*(0.9/count))+0.05, w:0.4, h:0.8/count };
+      const isSelected = selectedCanvasUnit === u._id || selectedUnitIds.includes(u._id);
+      return {
+        id: u._id,
+        name: u.name,
+        kind: u.kind,
+        x: typeof pos?.x === 'number'? pos.x: base.x,
+        y: typeof pos?.y === 'number'? pos.y: base.y,
+        w: typeof pos?.w === 'number'? pos.w: base.w,
+        h: typeof pos?.h === 'number'? pos.h: base.h,
+        selected: isSelected,
+        color: u.kind==='BUNDLE'? '#6c5ce7':'#0984e3'
+      };
+    });
+  },[layoutUnits, selectedCanvasUnit, selectedUnitIds.join(','), layoutEnabled, selectedSports]);
+
+  // Multi-sport grid mode whenever >1 active sport (either all or filtered selection)
+  const distinctSports = useMemo(()=> Array.from(new Set(layoutUnits.map(u=> u.metadata?.sport).filter(Boolean))), [layoutUnits]);
+  const activeSports = useMemo(()=> {
+    if(selectedSports.length){
+      return Array.from(new Set(layoutUnits.filter(u=> selectedSports.includes(u.metadata?.sport||''))
+        .map(u=> u.metadata?.sport)
+        .filter(Boolean)));
+    }
+    return distinctSports;
+  },[selectedSports, layoutUnits, distinctSports]);
+  const multiSportGridMode = layoutEnabled && activeSports.length>1;
+  const sportCanvasMap = useMemo(()=> {
+    if(!multiSportGridMode) return {} as Record<string, any[]>;
+    const map: Record<string, any[]> = {};
+    activeSports.forEach(sp=> {
+  const sportUnits = layoutUnits.filter(u=> u.metadata?.sport===sp && u.active !== false);
+      const count = sportUnits.length || 1;
+      map[sp as string] = sportUnits.map((u:any, idx:number)=> {
+        const base = { x:0.05, y: (idx*(0.9/count))+0.05, w:0.4, h:0.8/count };
+        const pos = u.metadata?.position;
+        const isSelected = selectedCanvasUnit === u._id || selectedUnitIds.includes(u._id);
+        return {
+          id: u._id,
+          name: u.name,
+          kind: u.kind,
+          x: typeof pos?.x === 'number'? pos.x: base.x,
+          y: typeof pos?.y === 'number'? pos.y: base.y,
+          w: typeof pos?.w === 'number'? pos.w: base.w,
+          h: typeof pos?.h === 'number'? pos.h: base.h,
+          selected: isSelected,
+          color: u.kind==='BUNDLE'? '#6c5ce7':'#0984e3'
+        };
+      });
+    });
+    return map;
+  },[multiSportGridMode, layoutUnits, selectedCanvasUnit, selectedUnitIds.join(','), activeSports]);
+
+  // Unified card dimensions for multi-sport row (keeps visual rhythm)
+  const SPORT_CANVAS_W = 320;
+  const SPORT_CANVAS_H = 180;
+
+  const unitSlotStatus = (unitId:string) => {
+    const slots = slotsMap[unitId]||[];
+    const anyBooked = slots.some(s=> s.status==='booked');
+    const anyClosed = slots.some(s=> s.status==='closed');
+    if(anyBooked) return 'booked'; if(anyClosed) return 'closed'; return 'available';
+  };
+
+  // ===== Multi-Day Timeline (week/custom) =====
+  const dateList = useMemo(()=> {
+    // Build chronological date array based on mode and selected range
+    let from:string|undefined; let to:string|undefined;
+    if(mode==='week' && startDate){
+      from = startDate; const end = new Date(startDate); end.setDate(end.getDate()+6); to = end.toISOString().slice(0,10);
+    } else if(mode==='custom' && startDate && endDate){
+      from = startDate; to = endDate;
+    }
+    if(!from || !to) return [] as string[];
+    const arr:string[]=[]; const s=new Date(from); const e=new Date(to);
+    for(let d=new Date(s); d<=e; d.setDate(d.getDate()+1)) arr.push(d.toISOString().slice(0,10));
+    return arr;
+  },[mode,startDate,endDate]);
+
+  const perUnitPerDate = useMemo(()=> {
+    if(!dateList.length) return {} as Record<string, Record<string,{ total:number; booked:number; reserved:number; closed:number }>>;
+    const out: Record<string, Record<string,{ total:number; booked:number; reserved:number; closed:number }>> = {};
+    Object.entries(slotsMap).forEach(([unitId, list])=> {
+      list.forEach((s:any)=> {
+        const d = new Date(s.startTime).toISOString().slice(0,10);
+        if(!dateList.includes(d)) return; // outside current window
+        if(!out[unitId]) out[unitId] = {};
+        if(!out[unitId][d]) out[unitId][d] = { total:0, booked:0, reserved:0, closed:0 };
+        const cell = out[unitId][d];
+        cell.total++;
+        if(s.status==='booked') cell.booked++; else if(s.status==='reserved') cell.reserved++; else if(s.status==='closed') cell.closed++;
+      });
+    });
+    return out;
+  },[slotsMap,dateList]);
+
+  const occupancyColor = (ratio:number) => {
+    // 0 => green, 1 => red gradient
+    const clamp = Math.max(0,Math.min(1,ratio));
+    const r = Math.round(46 + (231-46)*clamp); // 0x2e -> 0xe7
+    const g = Math.round(204 + (76-204)*clamp); // 0xcc -> 0x4c
+    const b = Math.round(113 + (60-113)*clamp); // 0x71 -> 0x3c
+    return `rgb(${r},${g},${b})`;
+  };
+
+  // Removed quickActions (Close All, Set Prices, Evening Slots, Tournament) per UX request.
+
+  const toggleSelectUnit=(id:string)=> {
+    const unit = layoutUnits.find(u=> u._id===id);
+    if(!unit){ setSelectedUnitIds(prev=> prev); return; }
+    setSelectedUnitIds(prev=> {
+      const has = prev.includes(id);
+      // Bundle logic: selecting bundle selects all children; deselecting removes them
+      if(unit.kind==='BUNDLE' && Array.isArray(unit.childUnits)){
+        const childIds = unit.childUnits.map((c:any)=> c.toString());
+        if(has){
+          // remove bundle and its children
+            return prev.filter(x=> x!==id && !childIds.includes(x));
+        } else {
+          const next = new Set([...prev, id, ...childIds]);
+          return Array.from(next);
+        }
+      }
+      // Non-bundle: toggle and optionally auto-select parent bundle if all children selected
+      let next = has? prev.filter(x=> x!==id) : [...prev,id];
+      // Auto promote to bundle selection when all children of a bundle are selected
+      layoutUnits.filter(u=> u.kind==='BUNDLE').forEach(b=> {
+        const childIds = (b.childUnits||[]).map((c:any)=> c.toString());
+        if(childIds.length && childIds.every((cid:string)=> next.includes(cid))){
+          if(!next.includes(b._id)) next.push(b._id); // add bundle
+        } else if(next.includes(b._id) && childIds.some((cid:string)=> !next.includes(cid))){
+          // if bundle selected but not all children, we can keep or remove; choose keep for clarity
+        }
+      });
+      return next;
+    });
+  };
+  const selectAllKind=(kind:'UNIT'|'BUNDLE')=> {
+    const ids = layoutUnits.filter(u=> u.kind===kind).map(u=> u._id);
+    const allSelected = ids.every(id=> selectedUnitIds.includes(id));
+    if(allSelected){ setSelectedUnitIds(prev=> prev.filter(id=> !ids.includes(id))); }
+    else { setSelectedUnitIds(prev=> Array.from(new Set([...prev, ...ids]))); }
+  };
+  const explainConflictForUnit = (unitId:string) => {
+    if(!conflictUnits.has(unitId)) return;
+    const unit = layoutUnits.find(u=> u._id===unitId);
+    if(!unit) return;
+    const lines:string[]=[];
+    if(unit.kind==='BUNDLE'){
+      // find child statuses
+      const childIds = (unit.childUnits||[]).map((c:any)=> c.toString());
+  childIds.forEach((cid:string)=> {
+        const statusSet = new Set((slotsMap[cid]||[]).map(s=> s.status));
+        if(statusSet.has('booked')||statusSet.has('reserved')) lines.push(`Child ${layoutUnits.find(u=> u._id===cid)?.name||cid} booked/reserved`);
+        if(statusSet.has('closed')) lines.push(`Child ${layoutUnits.find(u=> u._id===cid)?.name||cid} closed`);
+      });
+      if(!lines.length) lines.push('Status mismatch between bundle and children');
+    } else {
+      // atomic: show parent bundles that are booked/reserved causing conflict
+      const parentBundles = layoutUnits.filter(u=> u.kind==='BUNDLE' && (u.childUnits||[]).some((c:any)=> c.toString()===unitId));
+      parentBundles.forEach(pb=> {
+        const bStatuses = new Set((slotsMap[pb._id]||[]).map(s=> s.status));
+        if(bStatuses.has('booked')||bStatuses.has('reserved')) lines.push(`Parent bundle ${pb.name} booked/reserved`);
+        if(bStatuses.has('closed')) lines.push(`Parent bundle ${pb.name} closed`);
+      });
+      if(!lines.length) lines.push('Bundle-child availability mismatch');
+    }
+    setConflictExplain({ unitId, title: unit.name||'Unit', lines });
+  };
+  const allAtomicSelected = layoutUnits.filter(u=> u.kind==='UNIT').every(u=> selectedUnitIds.includes(u._id));
+  const allBundleSelected = layoutUnits.filter(u=> u.kind==='BUNDLE').every(u=> selectedUnitIds.includes(u._id));
+  // Dynamic football split state (halves + full bundle active)
+  const footballSplitActive = useMemo(()=> {
+    const halfA = layoutUnits.find(u=> u.code==='HALF_A' && u.active !== false);
+    const halfB = layoutUnits.find(u=> u.code==='HALF_B' && u.active !== false);
+    const full = layoutUnits.find(u=> u.code==='FULL' && u.active !== false && u.kind==='BUNDLE');
+    return !!(halfA && halfB && full);
+  },[layoutUnits]);
+  const toggleFootballSplit = async ()=> {
+    try {
+      const token = await AsyncStorage.getItem('authToken'); if(!token) return;
+      const endpoint = footballSplitActive? 'merge' : 'split';
+      await axios.post(`${API_BASE_URL}/owner/layout/football/${endpoint}`, {}, { headers:{ Authorization:`Bearer ${token}` }});
+      const unitsRes = await axios.get(`${API_BASE_URL}/owner/layout/units`, { headers:{ Authorization:`Bearer ${token}` }});
+      if(Array.isArray(unitsRes.data?.units)){
+        setLayoutUnits(unitsRes.data.units);
+        // When splitting, auto-select halves; when merging, remove inactive ones
+        if(!footballSplitActive){
+          const halves = unitsRes.data.units.filter((u:any)=> ['HALF_A','HALF_B'].includes(u.code)).map((u:any)=> u._id);
+          setSelectedUnitIds(prev=> Array.from(new Set([...prev, ...halves])));
+        } else {
+          setSelectedUnitIds(prev=> prev.filter(id=> unitsRes.data.units.some((u:any)=> u._id===id && u.active!==false)));
+        }
+      }
+      toast.show(footballSplitActive? 'Halves merged (deactivated)' : 'Halves + Full bundle created', { kind:'success' });
+    } catch(e:any){ Alert.alert('Football Split', e.response?.data?.error || e.message); }
+  };
   const rebuildTodaySlots=()=> {
     const affected = existingRules.filter(r=> {
       if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return false;
@@ -95,15 +447,146 @@ const CreateSlotsScreen: React.FC = () => {
         }
       });
     });
-    stagedToday.forEach(st=> { st.hours.forEach(i=> { const slot=base[i]; if(!slot) return; slot.pending=true; slot.pendingAction= st.action==='OPEN'? 'OPEN': st.action; if(st.action==='PRICE') slot.pendingPrice=st.price; }); });
+    // Apply staged (pending) changes for immediate visual feedback (optimistic UI)
+    stagedToday.forEach(st=> {
+      st.hours.forEach(i=> {
+        const slot=base[i]; if(!slot) return;
+        slot.pending=true; slot.pendingAction= st.action==='OPEN'? 'OPEN': st.action;
+        if(st.action==='PRICE') { slot.pendingPrice=st.price; slot.status='priced'; slot.price=st.price; }
+        else if(st.action==='CLOSE') { slot.status='closed'; delete slot.price; }
+        else if(st.action==='OPEN') { slot.status='open'; delete slot.price; }
+      });
+    });
     setTodaySlots(base);
+  };
+  // Build persistent applied list from existing saved rules for today
+  const rebuildAppliedToday=()=> {
+    const bit = 1 << (todayDowIndex-1);
+    const todayDate = new Date(todayISO);
+    const toHalfIdx=(h:number,m:number)=> h*2 + (m>=30?1:0);
+    const dedupMap: Record<string, StagedToday> = {};
+    existingRules.forEach(r=> {
+      if(new Date(r.date_start) > todayDate || new Date(r.date_end) < todayDate) return;
+      if((r.days_of_week & bit)===0) return;
+      if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return;
+      // If layout enabled and user selected units, include only those units but merge duplicates across them
+      if(layoutEnabled && selectedUnitIds.length && r.unit && !selectedUnitIds.includes(r.unit)) return;
+      const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+      const hours:number[]=[];
+      ranges.forEach((tr:any)=> {
+        const [sh,sm]=tr.start.split(':').map(Number);
+        const [eh,em]=tr.end.split(':').map(Number);
+        const s = toHalfIdx(sh,sm); const e = toHalfIdx(eh,em>0?em:0)+(em>0 && em<30?0:0);
+        for(let i=s;i<e && i<HALF_SEGMENTS;i++) hours.push(i);
+      });
+      if(!hours.length) return;
+      const key = `${r.action}|${r.price||''}|${hours.sort((a,b)=>a-b).join('_')}`;
+      if(!dedupMap[key]){
+        const contiguousGroups=(indices:number[])=> { const sorted=[...indices].sort((a,b)=>a-b); const groups:number[][]=[]; let cur:number[]=[]; sorted.forEach(n=> { if(!cur.length || n===cur[cur.length-1]+1) cur.push(n); else { groups.push(cur); cur=[n]; } }); if(cur.length) groups.push(cur); return groups; };
+        const idxToLabel=(i:number)=> { const h=Math.floor(i/2); const m=i%2?30:0; const period=h<12?'AM':'PM'; const hr12=(h%12)||12; return `${hr12}${m?':'+m.toString().padStart(2,'0'):''} ${period}`; };
+        const labelRanges = contiguousGroups(hours).map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`);
+        const scopeLabel = r.action==='CLOSE'? `${labelRanges.join(', ')} Closed` : `${labelRanges.join(', ')} Price ₹${r.price}`;
+        dedupMap[key] = { id:r._id, hours:Array.from(new Set(hours)), action: r.action==='CLOSE'?'CLOSE':'PRICE', price: r.action==='PRICE'? r.price: undefined, scopeLabel, originalRuleId:r._id };
+      }
+    });
+    // Preserve existing pseudo OPEN entries (isPseudoOpen)
+    const pseudoOpens = appliedToday.filter(a=> a.isPseudoOpen);
+    setAppliedToday([...Object.values(dedupMap), ...pseudoOpens]);
   };
   const toggleTodayHour=(i:number)=> { setTodaySelected(prev=> prev.includes(i)? prev.filter(x=> x!==i): [...prev,i].sort((a,b)=>a-b)); setShowTodayEditor(true); };
   const selectBlock=(from:number,to:number)=> { const range= from<=to? Array.from({length:(to-from+1)},(_,i)=> from+i): Array.from({length:(from-to+1)},(_,i)=> to+i); setTodaySelected(range); setShowTodayEditor(true); };
-  const clearTodaySelection=()=> { setTodaySelected([]); if(stagedToday.length===0) setShowTodayEditor(false); };
+  const clearTodaySelection=()=> { setTodaySelected([]); setEditingTodayId(undefined); if(stagedToday.length===0) setShowTodayEditor(false); };
   const idxToLabel=(i:number)=> { const h=Math.floor(i/2); const m=i%2?30:0; const period=h<12?'AM':'PM'; const hr12=(h%12)||12; return `${hr12}${m?':'+m.toString().padStart(2,'0'):''} ${period}`; };
   const contiguousGroups=(indices:number[])=> { const sorted=[...indices].sort((a,b)=>a-b); const groups:number[][]=[]; let cur:number[]=[]; sorted.forEach(n=> { if(!cur.length || n===cur[cur.length-1]+1) cur.push(n); else { groups.push(cur); cur=[n]; } }); if(cur.length) groups.push(cur); return groups; };
-  const addStagedToday=(action:'CLOSE'|'PRICE'|'OPEN')=> { if(todaySelected.length===0) return; const groups = contiguousGroups(todaySelected); if(groups.some(g=> g.length===1)){ Alert.alert('Selection','Cannot apply to a single 30‑min block. Select at least 1 hour (>=2 blocks).'); return; } const hours=[...todaySelected]; const id='td-'+(stagedToday.length+1); const priceVal= action==='PRICE'? parseFloat(todayPriceInput||'0'): undefined; const labelRanges = groups.map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`); const scopeLabel= action==='CLOSE'? `${labelRanges.join(', ')} Closed` : action==='PRICE'? `${labelRanges.join(', ')} Price ₹${todayPriceInput}` : `Open ${labelRanges.join(', ')}`; setStagedToday(p=> [...p,{id,hours,action,price:priceVal,scopeLabel}]); setTodaySelected([]); setTodayPriceInput(''); };
+  const addStagedToday=async (action:'CLOSE'|'PRICE'|'OPEN')=> {
+    if(todaySelected.length===0) return;
+    const groups = contiguousGroups(todaySelected);
+    // Previously we blocked single 30‑min blocks; now allow them.
+    const hours=[...todaySelected];
+    const id = editingTodayId || ('td-'+(stagedToday.length+1));
+    const priceVal= action==='PRICE'? parseFloat(todayPriceInput||'0'): undefined;
+    const labelRanges = groups.map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`);
+    const scopeLabel= action==='CLOSE'? `${labelRanges.join(', ')} Closed` : action==='PRICE'? `${labelRanges.join(', ')} Price ₹${todayPriceInput}` : `Open ${labelRanges.join(', ')}`;
+    // If opening specific segments, collect overlapping existing CLOSE rule ids for deletion
+    if(action==='OPEN'){
+      const openSet = new Set(hours);
+      const overlappingCloseIds: string[] = [];
+      existingRules.forEach(r=> {
+        if(r.action!=='CLOSE') return;
+        if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return;
+        const bit = 1 << (todayDowIndex-1);
+        if((r.days_of_week & bit)===0) return;
+        if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return;
+        // Expand rule's time ranges to half-hour indices
+        const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+        let intersects = false;
+        ranges.forEach((tr:any)=> {
+          const [sh,sm]=tr.start.split(':').map(Number);
+            const [eh,em]=tr.end.split(':').map(Number);
+            const startIdx = sh*2 + (sm>=30?1:0);
+            const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
+            for(let i=startIdx; i<endIdx && i<HALF_SEGMENTS; i++){
+              if(openSet.has(i)) { intersects=true; break; }
+            }
+        });
+        if(intersects) overlappingCloseIds.push(r._id);
+      });
+      if(overlappingCloseIds.length){
+        setTodayDeletingIds(prev=> Array.from(new Set([...prev, ...overlappingCloseIds])));
+      }
+    }
+    const finalizeStage=()=> { setTodaySelected([]); setTodayPriceInput(''); };
+    // Fast path: immediate persist for CLOSE/OPEN when not editing and not PRICE
+    if(!editingTodayId && action!=='PRICE'){
+      // Build a temp staged item and persist immediately
+      const temp:StagedToday={ id, hours, action, price:priceVal, scopeLabel };
+      try {
+        const token = await AsyncStorage.getItem('authToken'); if(!token) return finalizeStage();
+        // For OPEN: delete overlapping CLOSE rules
+        if(action==='OPEN'){
+          const openSet = new Set(hours);
+          const overlappingCloseIds: string[] = [];
+          existingRules.forEach(r=> {
+            if(r.action!=='CLOSE') return;
+            if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return;
+            const bit = 1 << (todayDowIndex-1);
+            if((r.days_of_week & bit)===0) return;
+            if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return;
+            const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+            let intersects=false;
+            ranges.forEach((tr:any)=> {
+              const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number);
+              const startIdx = sh*2 + (sm>=30?1:0); const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
+              for(let i=startIdx;i<endIdx && i<HALF_SEGMENTS;i++){ if(openSet.has(i)){ intersects=true; break; } }
+            });
+            if(intersects) overlappingCloseIds.push(r._id);
+          });
+          await Promise.all(overlappingCloseIds.map(id=> axios.delete(`${API_BASE_URL}/owner/slot-rules/${id}`, { headers:{ Authorization:`Bearer ${token}` }}).catch(()=> null)));
+          // Add pseudo open entry
+          setAppliedToday(prev=> [...prev, { ...temp, id: temp.id+'_po', isPseudoOpen:true }]);
+        } else if(action==='CLOSE'){
+          const ranges = buildTodayRanges(hours);
+          const payload = { action:'CLOSE', date_start: todayISO, date_end: todayISO, days_of_week: (1 << (todayDowIndex-1)), time_ranges: ranges, exclusions: [] };
+          await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules:[payload] }, { headers:{ Authorization:`Bearer ${token}` }});
+        }
+        // Refresh rules
+        const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }});
+        if(res.data?.rules) setExistingRules(res.data.rules);
+        rebuildAppliedToday();
+        rebuildTodaySlots();
+      } catch(e){ /* ignore */ }
+      finalizeStage();
+      return;
+    }
+    // Normal staging path (editing or PRICE)
+    if(editingTodayId){
+      setStagedToday(p=> p.map(item=> item.id===editingTodayId? { ...item, id, hours, action, price:priceVal, scopeLabel }: item));
+      setEditingTodayId(undefined);
+    } else {
+      setStagedToday(p=> [...p,{id,hours,action,price:priceVal,scopeLabel}]);
+    }
+    finalizeStage();
+  };
   const quickCloseAll=()=> {
     const fullHours = Array.from({length:HALF_SEGMENTS},(_,i)=>i);
     setStagedToday(p=> {
@@ -130,14 +613,75 @@ const CreateSlotsScreen: React.FC = () => {
     });
   };
   const quickSetBasePrice=()=> { if(!todayBasePrice.trim()) return; const openSegs = todaySlots.filter(s=> s.status!=='closed').map(s=> s.idx); setStagedToday(p=> [...p,{id:'td-'+(p.length+1), hours:openSegs, action:'PRICE', price:parseFloat(todayBasePrice), scopeLabel:`All Open Segments Price ₹${todayBasePrice}` }]); setTodayBasePrice(''); };
-  const removeStagedToday=(id:string)=> setStagedToday(p=> p.filter(x=> x.id!==id));
-  const editStagedToday=(id:string)=> { const item=stagedToday.find(s=> s.id===id); if(!item) return; setTodaySelected([...item.hours]); setTodayEditorMode(item.action==='OPEN'? 'OPEN': (item.action==='CLOSE'? 'CLOSE':'PRICE')); if(item.price) setTodayPriceInput(String(item.price)); removeStagedToday(id); setShowTodayEditor(true); };
+  const removeStagedToday=(id:string)=> { setStagedToday(p=> p.filter(x=> x.id!==id)); if(editingTodayId===id){ setEditingTodayId(undefined); setTodaySelected([]); setShowTodayEditor(false);} };
+  const editStagedToday=(id:string)=> { const item=stagedToday.find(s=> s.id===id); if(!item) return; setTodaySelected([...item.hours]); setTodayEditorMode(item.action==='OPEN'? 'OPEN': (item.action==='CLOSE'? 'CLOSE':'PRICE')); setTodayPriceInput(item.price? String(item.price):''); setEditingTodayId(id); setShowTodayEditor(true); };
+  const editAppliedToday=(id:string)=> {
+    const item = appliedToday.find(a=> a.id===id);
+    if(!item) return;
+    setTodaySelected([...item.hours]);
+    setTodayEditorMode(item.action==='OPEN'? 'OPEN': (item.action==='CLOSE'? 'CLOSE':'PRICE'));
+    setTodayPriceInput(item.price? String(item.price):'');
+    // Stage it for editing (keep originalRuleId so we can replace)
+    setStagedToday([{ ...item, originalRuleId:item.originalRuleId }]);
+    setAppliedToday(prev=> prev.filter(x=> x.id!==id));
+    setEditingTodayId(item.id);
+    setShowTodayEditor(true);
+  };
+  const deleteAppliedToday=(id:string)=> {
+    const target = appliedToday.find(a=> a.id===id);
+    if(!target){ setAppliedToday(p=> p.filter(x=> x.id!==id)); return; }
+    if(target.originalRuleId){
+      (async()=> {
+        try { const token = await AsyncStorage.getItem('authToken'); if(!token) return; await axios.delete(`${API_BASE_URL}/owner/slot-rules/${target.originalRuleId}`, { headers:{ Authorization:`Bearer ${token}` }}); const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }}); if(res.data?.rules) setExistingRules(res.data.rules); rebuildAppliedToday(); } catch(e) { /* ignore */ } finally { setAppliedToday(p=> p.filter(x=> x.id!==id)); }
+      })();
+    } else {
+      setAppliedToday(p=> p.filter(x=> x.id!==id));
+    }
+  };
   const buildTodayRanges=(indices:number[])=> { if(!indices.length) return []; const sorted=[...indices].sort((a,b)=>a-b); const ranges:any[]=[]; let rs=sorted[0]; let prev=sorted[0]; for(let i=1;i<sorted.length;i++){ if(sorted[i]===prev+1){ prev=sorted[i]; continue;} const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); rs=sorted[i]; prev=sorted[i]; } const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); return ranges; };
-  const saveTodayChanges= async ()=> { if(stagedToday.length===0 && todayDeletingIds.length===0) return; try { const token = await AsyncStorage.getItem('authToken'); if(!token) return; await Promise.all(todayDeletingIds.map(id=> axios.delete(`${API_BASE_URL}/owner/slot-rules/${id}`, { headers:{ Authorization:`Bearer ${token}` }}).catch(()=> null))); const rulesPayload:any[]=[]; stagedToday.forEach(st=> { if(st.action==='OPEN') return; const ranges = buildTodayRanges(st.hours); rulesPayload.push({ action: st.action, price: st.action==='PRICE'? st.price: undefined, date_start: todayISO, date_end: todayISO, days_of_week: (1 << (todayDowIndex-1)), time_ranges: ranges, exclusions: [] }); }); if(rulesPayload.length) await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules: rulesPayload }, { headers:{ Authorization:`Bearer ${token}` }}); const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }}); if(res.data?.rules) setExistingRules(res.data.rules); setStagedToday([]); setTodayDeletingIds([]); setTodaySelected([]); setShowTodayEditor(false); } catch(e) { /* ignore */ } };
+  const saveTodayChanges= async ()=> {
+    if(stagedToday.length===0 && todayDeletingIds.length===0) return;
+    try {
+      const token = await AsyncStorage.getItem('authToken'); if(!token) return;
+      // Delete any selected CLOSE rules (for OPEN all scenario)
+      const deleteIds = new Set<string>(todayDeletingIds);
+      stagedToday.forEach(st=> { if(st.originalRuleId && st.action!=='OPEN') deleteIds.add(st.originalRuleId); });
+      await Promise.all(Array.from(deleteIds).map(id=> axios.delete(`${API_BASE_URL}/owner/slot-rules/${id}`, { headers:{ Authorization:`Bearer ${token}` }}).catch(()=> null)));
+      const baseRules:any[]=[];
+      stagedToday.forEach(st=> {
+        if(st.action==='OPEN') return; // OPEN just removes prior CLOSE
+        const ranges = buildTodayRanges(st.hours);
+        baseRules.push({ action: st.action, price: st.action==='PRICE'? st.price: undefined, date_start: todayISO, date_end: todayISO, days_of_week: (1 << (todayDowIndex-1)), time_ranges: ranges, exclusions: [] });
+      });
+      let finalRules = baseRules;
+      if(layoutEnabled && selectedUnitIds.length){
+        if(selectedUnitIds.length===1){
+          finalRules = baseRules.map(r=> ({ ...r, unit: selectedUnitIds[0] }));
+        } else {
+          finalRules = [];
+            selectedUnitIds.forEach(uid=> {
+              baseRules.forEach(r=> finalRules.push({ ...r, unit: uid }));
+            });
+        }
+      }
+      if(finalRules.length){
+        await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules: finalRules }, { headers:{ Authorization:`Bearer ${token}` }});
+      }
+      const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }});
+      if(res.data?.rules) setExistingRules(res.data.rules);
+      // Build applied list (include pseudo OPEN entries)
+      rebuildAppliedToday();
+      const pseudoOpens = stagedToday.filter(st=> st.action==='OPEN');
+      if(pseudoOpens.length){
+        setAppliedToday(prev=> [...prev, ...pseudoOpens.map(po=> ({ ...po, id: po.id+'_po', isPseudoOpen:true }))]);
+      }
+      setStagedToday([]); setTodayDeletingIds([]); setTodaySelected([]); setShowTodayEditor(false); setEditingTodayId(undefined);
+    } catch(e){ /* ignore */ }
+  };
   const undoLastToday=()=> setStagedToday(p=> p.slice(0,-1));
 
   // ==== Custom Mode Rule Builder State (5-part plan) ====
-  type CustomStagedRule = { id:string; action:'CLOSE'|'PRICE'; price?:number; date_start:string; date_end:string; days:number[]; hours:number[]; timeRanges:{start:string; end:string;}[]; exclusions:string[] };
+  type CustomStagedRule = { id:string; action:'CLOSE'|'PRICE'; price?:number; date_start:string; date_end:string; days:number[]; hours:number[]; timeRanges:{start:string; end:string;}[]; exclusions:string[]; unit?:string };
   const [customDays,setCustomDays] = useState<number[]>([1,2,3,4,5]); // Mon-Fri default
   const [customHours,setCustomHours] = useState<number[]>([]);
   const [customAction,setCustomAction] = useState<'CLOSE'|'PRICE'|undefined>();
@@ -146,7 +690,7 @@ const CreateSlotsScreen: React.FC = () => {
   const [customStaged,setCustomStaged] = useState<CustomStagedRule[]>([]);
   const [existingRules,setExistingRules] = useState<any[]>([]); // fetched for conflict display
   // rebuild today slots after existingRules declared
-  useEffect(()=> { if(mode==='today') rebuildTodaySlots(); }, [existingRules, stagedToday, mode]);
+  useEffect(()=> { if(mode==='today'){ rebuildTodaySlots(); rebuildAppliedToday(); } }, [existingRules, stagedToday, mode]);
   const [customConflicts,setCustomConflicts] = useState<any[]>([]);
   const [editingRuleId,setEditingRuleId] = useState<string|undefined>();
   const [retainLastPrice,setRetainLastPrice] = useState<boolean>(true);
@@ -328,21 +872,23 @@ const CreateSlotsScreen: React.FC = () => {
         }
       }
     } catch(e){ /* silent network fail */ }
-    const rule:CustomStagedRule={ id: editingRuleId || ('csr'+(customStaged.length+1)), action:customAction, price: customAction==='PRICE'? parseFloat(customPrice): undefined, date_start:startDate, date_end:endDate, days:[...customDays], hours:[...customHours], timeRanges:ranges, exclusions: validExclusions };
-    let next:CustomStagedRule[] = customStaged;
-    if(editingRuleId){
-      const idx = customStaged.findIndex(r=> r.id===editingRuleId);
-      if(idx>=0){
-        next = customStaged.map(r=> r.id===editingRuleId? rule: r);
-      } else {
-        // Editing a persisted rule not yet staged – add it
-        next = [...customStaged, rule];
-      }
-      setEditingRuleId(undefined);
-    } else {
-      next = [...customStaged, rule];
+    // Determine focal unit (canvas selected or single selection) for base rule
+    let baseUnit: string | undefined = undefined;
+    if(layoutEnabled){
+      if(selectedCanvasUnit && selectedUnitIds.includes(selectedCanvasUnit)) baseUnit = selectedCanvasUnit;
+      else if(selectedUnitIds.length===1) baseUnit = selectedUnitIds[0];
     }
-  setCustomStaged(next); // conflicts no longer displayed; we prevent before staging
+    const baseRule:CustomStagedRule={ id: editingRuleId || ('csr'+(customStaged.length+1)), action:customAction, price: customAction==='PRICE'? parseFloat(customPrice): undefined, date_start:startDate, date_end:endDate, days:[...customDays], hours:[...customHours], timeRanges:ranges, exclusions: validExclusions, unit: baseUnit };
+    // Replicate across selected units if applyAllUnits
+  const replicated:CustomStagedRule[] = [baseRule]; // replication removed
+    let next:CustomStagedRule[] = customStaged.slice();
+    if(editingRuleId){
+      // Remove original being edited then add replicas
+      next = next.filter(r=> r.id!==editingRuleId && !r.id.startsWith(editingRuleId+'-u'));
+      setEditingRuleId(undefined);
+    }
+    next = next.concat(replicated);
+    setCustomStaged(next); // conflicts no longer displayed; we prevent before staging
   setLockOverride(false);
   setCustomConflicts([]);
     // reset transient selections except date range & days; optionally retain price
@@ -721,6 +1267,7 @@ const CreateSlotsScreen: React.FC = () => {
             exclusions: r.exclusions,
             priority: 20
           };
+          if(r.unit) (payload as any).unit = r.unit; // include unit scoping if defined
           if(r.id.startsWith('csr')){ // new temporary id
             newRulesPayload.push(payload);
           } else {
@@ -732,13 +1279,20 @@ const CreateSlotsScreen: React.FC = () => {
           await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules: newRulesPayload }, { headers:{ Authorization:`Bearer ${token}` }});
         }
         const savedCount = customStaged.length;
-        Alert.alert('Success', `Saved ${savedCount} custom rule(s)`);
-        setCustomSuccess(`Saved ${savedCount} rule(s)`);
+  toast.show(`Saved ${savedCount} custom rule(s)`, { kind:'success' });
+  setCustomSuccess(`Saved ${savedCount} rule(s)`);
   setTimeout(()=> setCustomSuccess(''),3000);
         setCustomStaged([]); setCustomConflicts([]);
         return;
       }
       const body:any = { mode };
+      // Attach unit generation context if layout enabled and user selected some units
+      if(layoutEnabled && selectedUnitIds.length){
+        body.unitIds = selectedUnitIds;
+        body.includeBundles = includeBundles;
+        body.bundlePricingStrategy = bundlePricingStrategy;
+        if(bundlePricingStrategy==='SUM_MULTIPLIER') body.sumMultiplier = parseFloat(sumMultiplier)||1;
+      }
       if(mode==='week'){
         body.durations = [60,120];
         body.eveningCutoff = '18:00';
@@ -776,9 +1330,9 @@ const CreateSlotsScreen: React.FC = () => {
       if(mode==='week'){
         // lock all existing ranges
         setWeekRanges(prev=> prev.map(r=> ({...r, locked:true})));
-        Alert.alert('Saved','Week management saved. You can only edit in My Slots or add new ranges later.');
+  toast.show('Week management saved', { kind:'success' });
       } else {
-        Alert.alert('Success','Slots generated');
+  toast.show('Slots generated', { kind:'success' });
         nav.goBack();
       }
     } catch(e:any){ Alert.alert('Error', e.response?.data?.error|| e.message); } finally { setSubmitting(false); }
@@ -795,17 +1349,441 @@ const CreateSlotsScreen: React.FC = () => {
     return lines.join(' | ');
   };
 
+  // ===== Conflict Detection (bundle ↔ child availability) =====
+  useEffect(()=> {
+    if(!layoutEnabled || !layoutUnits.length) { setConflictUnits(new Set()); return; }
+    const bundles = layoutUnits.filter(u=> u.kind==='BUNDLE' && Array.isArray(u.childUnits) && u.childUnits.length);
+    if(!bundles.length){ setConflictUnits(new Set()); return; }
+    // Build index: key -> map(unitId -> status)
+    const index = new Map<string, Map<string,string>>();
+    Object.entries(slotsMap).forEach(([unitId, list])=> {
+      list.forEach((s:any)=> {
+        const key = s.startTime + '|' + s.endTime + '|' + (s.durationMinutes||0);
+        if(!index.has(key)) index.set(key, new Map());
+        index.get(key)!.set(unitId, s.status);
+      });
+    });
+    const conflicts = new Set<string>();
+    for(const b of bundles){
+      const childIds: string[] = (b.childUnits||[]).map((id:any)=> id.toString());
+      for(const [, map] of index.entries()){
+        const bStatus: string | undefined = map.get(b._id.toString());
+        const childStatuses: (string|undefined)[] = childIds.map((cid:string)=> map.get(cid));
+        const anyChildBooked = childStatuses.some((st: string | undefined)=> st==='booked' || st==='reserved');
+        const anyChildClosed = childStatuses.some((st: string | undefined)=> st==='closed');
+        if(bStatus==='booked' || bStatus==='reserved'){
+          // children blocked by bundle booking
+            childIds.forEach((cid:string)=> conflicts.add(cid));
+        }
+        if(bStatus && anyChildBooked && (bStatus==='available' || bStatus==='closed')){
+          conflicts.add(b._id.toString());
+        }
+        if(!bStatus && anyChildBooked){
+          conflicts.add(b._id.toString());
+        }
+        if(bStatus==='available' && anyChildClosed){
+          conflicts.add(b._id.toString());
+        }
+      }
+    }
+    setConflictUnits(conflicts);
+  },[slotsMap, layoutUnits, layoutEnabled]);
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Create Slots</Text>
       <Text style={styles.label}>Mode</Text>
       <View style={styles.rowWrap}>
         {['today','week','custom'].map(m=> (
-          <TouchableOpacity key={m} style={[styles.modeBtn, mode===m && styles.modeBtnActive]} onPress={()=> setMode(m as any)}>
+          <TouchableOpacity key={m} style={([styles.modeBtn, mode===m && styles.modeBtnActive]).filter(Boolean)} onPress={()=> setMode(m as any)}>
             <Text style={styles.modeText}>{m}</Text>
           </TouchableOpacity>
         ))}
       </View>
+
+      {layoutLoading && (
+        <View style={{marginTop:12, flexDirection:'row', alignItems:'center', gap:8}}>
+          <ActivityIndicator size="small" color="#1976d2" />
+          <Text style={{fontSize:12, color:'#555'}}>Loading layout units…</Text>
+        </View>
+      )}
+      {layoutEnabled && !layoutLoading && (
+        <View style={[styles.section,{marginTop:16}]}> 
+          <Text style={styles.subTitle}>Layout Units</Text>
+          <Text style={{fontSize:11, color:'#555'}}>Select which units to generate slots for. Bundles can be synthesized if Include Bundles is ON.</Text>
+          {/* Quick sport template application */}
+          <View style={{marginTop:10}}>
+            <Text style={styles.smallLabel}>Apply Sport Template</Text>
+            <View style={styles.rowWrap}>
+              {['football','cricket_nets','badminton'].map(sp=> {
+                const label = sp==='football'? 'turf' : sp.replace('_',' ');
+                const active = lastTemplate===sp;
+                return (
+                  <TouchableOpacity
+                    key={sp}
+                    disabled={applyingTemplate}
+                    onPress={async ()=> {
+                      // If already active, treat as deselect toggle (no API call)
+                      if(active){
+                        setLastTemplate(undefined);
+                        toast.show('Template deselected (units remain)', { kind:'info' });
+                        return;
+                      }
+                      try {
+                        setApplyingTemplate(true);
+                        const token = await AsyncStorage.getItem('authToken'); if(!token) return;
+                        const res = await axios.post(`${API_BASE_URL}/owner/layout/apply-template`, { sport: sp }, { headers:{ Authorization:`Bearer ${token}` }});
+                        if(res.data?.pricingPreset){
+                          if(mode==='today'){
+                            setSingleDayPricing(prev=> ({ ...prev, ...res.data.pricingPreset.singleDay }));
+                          } else {
+                            setPatternPricing((p:any)=> ({
+                              weekday:{
+                                day:{ ...p.weekday.day, ...(res.data.pricingPreset.pattern?.weekday?.day||{}) },
+                                evening:{ ...p.weekday.evening, ...(res.data.pricingPreset.pattern?.weekday?.evening||{}) }
+                              },
+                              weekend:{
+                                day:{ ...p.weekend.day, ...(res.data.pricingPreset.pattern?.weekend?.day||{}) },
+                                evening:{ ...p.weekend.evening, ...(res.data.pricingPreset.pattern?.weekend?.evening||{}) }
+                              }
+                            }));
+                          }
+                          if(res.data.pricingPreset.bundleDiscount){
+                            setBundlePricingStrategy('SUM_MULTIPLIER');
+                            setSumMultiplier(String(res.data.pricingPreset.bundleDiscount));
+                          }
+                        }
+                        setLastTemplate(sp);
+                        if(res.data?.alreadyApplied){
+                          toast.show('Template already applied earlier – pricing refreshed', { kind:'info' });
+                        } else {
+                          toast.show('Template applied', { kind:'success' });
+                        }
+                        try {
+                          const unitsRes = await axios.get(`${API_BASE_URL}/owner/layout/units`, { headers:{ Authorization:`Bearer ${token}` }});
+                          if(Array.isArray(unitsRes.data?.units)){
+                            setLayoutUnits(unitsRes.data.units);
+                            const atomic = unitsRes.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
+                            setSelectedUnitIds(atomic);
+                          }
+                        } catch(e) { /* ignore unit refresh error */ }
+                      } catch(e:any){
+                        Alert.alert('Template', e.response?.data?.error || e.message);
+                      } finally { setApplyingTemplate(false); }
+                    }}
+                    style={([styles.modeBtnSmall, active && styles.modeBtnSmallActive, applyingTemplate && {opacity:0.5}]).filter(Boolean)}
+                  >
+                    <Text style={styles.modeBtnSmallText}>{applyingTemplate && active? '...': label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {!!lastTemplate && <Text style={{fontSize:10, color:'#1976d2', marginTop:6}}>Applied {lastTemplate.replace('_',' ')} template. Review pricing below.</Text>}
+          </View>
+          {/* Dynamic Football Split / Merge Toggle */}
+          <View style={{marginTop:10}}>
+            <Text style={styles.smallLabel}>Turf (Football) Layout</Text>
+            <View style={styles.rowWrap}>
+              <TouchableOpacity onPress={toggleFootballSplit} style={([styles.modeBtnSmall, footballSplitActive && styles.modeBtnSmallActive]).filter(Boolean)}>
+                <Text style={styles.modeBtnSmallText}>{footballSplitActive? 'Remove 2nd Turf' : 'Add 2nd Turf'}</Text>
+              </TouchableOpacity>
+              {footballSplitActive && (
+                <Text style={{fontSize:10, color:'#1976d2', marginLeft:6, alignSelf:'center'}}>Halves + Full bundle active</Text>
+              )}
+            </View>
+          </View>
+          <View style={[styles.rowWrap,{marginTop:10}]}> 
+            <TouchableOpacity style={([styles.modeBtnSmall, allAtomicSelected && styles.modeBtnSmallActive]).filter(Boolean)} onPress={()=> selectAllKind('UNIT')}><Text style={styles.modeBtnSmallText}>{allAtomicSelected? 'Unselect':'All Units'}</Text></TouchableOpacity>
+            {layoutUnits.some(u=> u.kind==='BUNDLE') && (
+              <TouchableOpacity style={([styles.modeBtnSmall, allBundleSelected && styles.modeBtnSmallActive]).filter(Boolean)} onPress={()=> selectAllKind('BUNDLE')}><Text style={styles.modeBtnSmallText}>{allBundleSelected? 'Unselect':'All Bundles'}</Text></TouchableOpacity>
+            )}
+            <TouchableOpacity style={styles.modeBtnSmall} onPress={()=> setSelectedUnitIds([])}><Text style={styles.modeBtnSmallText}>Clear</Text></TouchableOpacity>
+          </View>
+          {/* Sport filter chips */}
+          {(() => {
+            const sportVals = Array.from(new Set(layoutUnits.map(u=> u.metadata?.sport).filter(Boolean)));
+            if(sportVals.length===0) return null;
+            return (
+              <View style={[styles.rowWrap,{marginTop:10}]}> 
+                <TouchableOpacity onPress={()=> setSelectedSports([])} style={([styles.modeBtnSmall, selectedSports.length===0 && styles.modeBtnSmallActive]).filter(Boolean)}>
+                  <Text style={styles.modeBtnSmallText}>All Sports</Text>
+                </TouchableOpacity>
+        {sportVals.map(sp=> {
+                  const active = selectedSports.includes(sp as string);
+                  return (
+                    <TouchableOpacity key={sp as string} onPress={()=> setSelectedSports(prev=> active? prev.filter(s=> s!==sp) : [...prev, sp as string])} style={([styles.modeBtnSmall, active && styles.modeBtnSmallActive]).filter(Boolean)}>
+          <Text style={styles.modeBtnSmallText}>{sp==='football'? 'turf': sp}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            );
+          })()}
+          <View style={styles.rowWrap}>
+            {(selectedSports.length? layoutUnits.filter(u=> selectedSports.includes(u.metadata?.sport||'')) : layoutUnits)
+              .filter(u=> {
+                // Hide halves & full until split active
+                if(['HALF_A','HALF_B','FULL'].includes(u.code) && !footballSplitActive) return false;
+                // Hide single main turf when split active
+                if(u.code==='TURF_MAIN' && footballSplitActive) return false;
+                return true;
+              })
+              .map(u=> {
+              const sel = selectedUnitIds.includes(u._id);
+              const isBundle = u.kind==='BUNDLE';
+              return (
+                <TouchableOpacity key={u._id} onPress={()=> toggleSelectUnit(u._id)} style={([styles.unitChip, sel && styles.unitChipActive, isBundle && {borderStyle:'dashed'}]).filter(Boolean)}> 
+                  <Text style={[styles.unitChipText, sel && {color:'#fff'}]}>{u.name || (u.label||u._id.slice(-4))}{isBundle? ' (B)': ''}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <View style={{marginTop:14}}>
+            <View style={{flexDirection:'row', justifyContent:'space-between', alignItems:'center'}}>
+              <Text style={{fontSize:13, fontWeight:'600'}}>Include Bundles</Text>
+              <Switch value={includeBundles} onValueChange={setIncludeBundles} />
+            </View>
+            {includeBundles && (
+              <View style={{marginTop:10}}>
+                <Text style={styles.smallLabel}>Bundle Pricing Strategy</Text>
+                <View style={styles.rowWrap}>
+                  {['EXPLICIT','SUM','SUM_MULTIPLIER'].map(ps=> (
+                    <TouchableOpacity key={ps} onPress={()=> setBundlePricingStrategy(ps as any)} style={([styles.modeBtnSmall, bundlePricingStrategy===ps && styles.modeBtnSmallActive]).filter(Boolean)}>
+                      <Text style={styles.modeBtnSmallText}>{ps.replace('_',' ')}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                {bundlePricingStrategy==='SUM_MULTIPLIER' && (
+                  <View style={{flexDirection:'row', alignItems:'center', marginTop:8, gap:8}}>
+                    <Text style={{fontSize:12, fontWeight:'600'}}>Multiplier</Text>
+                    <TextInput style={[styles.input,{flex:0, width:100, marginTop:0}]} value={sumMultiplier} onChangeText={setSumMultiplier} keyboardType='numeric' placeholder='e.g. 0.9' />
+                  </View>
+                )}
+              </View>
+            )}
+            <Text style={{marginTop:10, fontSize:11, color:'#555'}}>
+              {selectedUnitIds.length} unit(s) selected.
+              {selectedSports.length>0 && ` Filtering by ${selectedSports.join(', ')}.`}
+              {includeBundles? ' Bundle slots will be generated where all child units have slots.' : ' Bundles disabled.'}
+            </Text>
+          </View>
+        </View>
+      )}
+
+      {layoutEnabled && (
+        <View style={[styles.section,{backgroundColor:'#0f2234', borderColor:'#18364f', marginTop:16}]}> 
+          <Text style={[styles.subTitle,{color:'#fff'}]}>Stadium View</Text>
+          {mode==='today' && (
+            <View style={{marginTop:8, backgroundColor:'#0f2234', borderRadius:18, padding:14, borderWidth:1, borderColor:'#1d3c56'}}>
+              <TodaySlotsPanel
+                styles={styles}
+                todaySlots={todaySlots}
+                todaySelected={todaySelected}
+                todayEditorMode={todayEditorMode}
+                todayPriceInput={todayPriceInput}
+                todayBasePrice={todayBasePrice}
+                stagedToday={stagedToday}
+                editingTodayId={editingTodayId}
+                appliedToday={appliedToday}
+                showTodayEditor={showTodayEditor}
+                setShowTodayEditor={setShowTodayEditor}
+                setTodayEditorMode={setTodayEditorMode}
+                setTodayPriceInput={setTodayPriceInput}
+                setTodayBasePrice={setTodayBasePrice}
+                quickCloseAll={quickCloseAll}
+                quickOpenAll={quickOpenAll}
+                quickSetBasePrice={quickSetBasePrice}
+                selectBlock={selectBlock}
+                toggleTodayHour={toggleTodayHour}
+                clearTodaySelection={clearTodaySelection}
+                addStagedToday={addStagedToday}
+                editStagedToday={editStagedToday}
+                removeStagedToday={removeStagedToday}
+                editAppliedToday={editAppliedToday}
+                deleteAppliedToday={deleteAppliedToday}
+                undoLastToday={undoLastToday}
+                saveTodayChanges={saveTodayChanges}
+                contiguousGroups={contiguousGroups}
+                idxToLabel={idxToLabel}
+                theme="stadium"
+              />
+            </View>
+          )}
+      {multiSportGridMode ? (
+            <View style={styles.sportGridWrapper}>
+              {activeSports.map(sp=> {
+                const label = sp==='football'? 'turf' : String(sp).replace('_',' ');
+                return (
+                  <View key={sp as string} style={styles.sportCard}>
+                    <Text style={styles.sportCardLabel}>{label}</Text>
+                    <View style={{flex:1, justifyContent:'center', alignItems:'center', width:'100%'}}>
+                      <FieldCanvas
+                        width={SPORT_CANVAS_W}
+                        height={SPORT_CANVAS_H}
+                        units={sportCanvasMap[sp as string]||[]}
+                        onSelect={(id)=> { setSelectedCanvasUnit(id); if(conflictUnits.has(id)) explainConflictForUnit(id); }}
+                        heatmapEnabled={showHeatmap}
+                        heatmapCounts={showHeatmap? Object.fromEntries(Object.entries(slotsMap).map(([k,v])=> [k, v.length])): undefined}
+                        slotsByUnit={slotsMap}
+                        showTimeBlocks={showTimeBlocks}
+                        conflictUnits={conflictUnits}
+                        onHourPress={(unitId,h)=> {
+                          let dateFor = new Date();
+                          if(mode==='today') dateFor = new Date();
+                          else if(startDate) dateFor = new Date(startDate);
+                          const dateIso = dateFor.toISOString().slice(0,10);
+                          setSlotDetail({ unitId, hour:h, date: dateIso });
+                        }}
+                        onHourQuickAction={(unitId,h)=> {
+                          if(mode!=='custom' || !startDate || !endDate) return;
+                          const newRuleHours = [h];
+                          const ranges = buildRangesFromHours(newRuleHours);
+                          const baseId = 'quick'+Date.now();
+                          if(quickActionMode==='CLOSE'){
+                            const baseRule = { id: baseId, action:'CLOSE' as const, price:undefined, date_start:startDate, date_end:endDate, days:[...customDays], hours:newRuleHours, timeRanges:ranges, exclusions:[], unit: unitId };
+                            setCustomStaged(prev=> [...prev, baseRule]);
+                            setFocusRuleId(baseId);
+                          } else {
+                            if(!quickPrice.trim()) return; // need a price
+                            const priceNum = parseFloat(quickPrice);
+                            const baseRule = { id: baseId, action:'PRICE' as const, price:priceNum, date_start:startDate, date_end:endDate, days:[...customDays], hours:newRuleHours, timeRanges:ranges, exclusions:[], unit: unitId };
+                            setCustomStaged(prev=> [...prev, baseRule]);
+                            setFocusRuleId(baseId);
+                          }
+                        }}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ) : (
+            <FieldCanvas
+              units={canvasUnits}
+              onSelect={(id)=> { setSelectedCanvasUnit(id); if(conflictUnits.has(id)) explainConflictForUnit(id); }}
+              heatmapEnabled={showHeatmap}
+              heatmapCounts={showHeatmap? Object.fromEntries(Object.entries(slotsMap).map(([k,v])=> [k, v.length])): undefined}
+              slotsByUnit={slotsMap}
+              showTimeBlocks={showTimeBlocks}
+              conflictUnits={conflictUnits}
+              onHourPress={(unitId,h)=> {
+                let dateFor = new Date();
+                if(mode==='today') dateFor = new Date();
+                else if(startDate) dateFor = new Date(startDate);
+                const dateIso = dateFor.toISOString().slice(0,10);
+                setSlotDetail({ unitId, hour:h, date: dateIso });
+              }}
+              onHourQuickAction={(unitId,h)=> {
+                if(mode!=='custom' || !startDate || !endDate) return;
+                const newRuleHours = [h];
+                const ranges = buildRangesFromHours(newRuleHours);
+                const baseId = 'quick'+Date.now();
+                if(quickActionMode==='CLOSE'){
+                  const baseRule = { id: baseId, action:'CLOSE' as const, price:undefined, date_start:startDate, date_end:endDate, days:[...customDays], hours:newRuleHours, timeRanges:ranges, exclusions:[], unit: unitId };
+                  setCustomStaged(prev=> [...prev, baseRule]);
+                  setFocusRuleId(baseId);
+                } else {
+                  if(!quickPrice.trim()) return; // need a price
+                  const priceNum = parseFloat(quickPrice);
+                  const baseRule = { id: baseId, action:'PRICE' as const, price:priceNum, date_start:startDate, date_end:endDate, days:[...customDays], hours:newRuleHours, timeRanges:ranges, exclusions:[], unit: unitId };
+                  setCustomStaged(prev=> [...prev, baseRule]);
+                  setFocusRuleId(baseId);
+                }
+              }}
+            />
+          )}
+          {slotLoading && <ActivityIndicator size="small" color="#fff" style={{marginTop:8}} />}
+          <View style={{flexDirection:'row', flexWrap:'wrap', gap:12, marginTop:14}}>
+            {/* Time Blocks toggle removed */}
+            <View style={styles.toggleRow}><Text style={styles.toggleLabel}>Heatmap</Text><Switch value={showHeatmap} onValueChange={setShowHeatmap} /></View>
+            {/* Apply All Units toggle removed */}
+            {(mode==='week' || (mode==='custom' && startDate && endDate)) && (
+              <View style={styles.toggleRow}><Text style={styles.toggleLabel}>Multi-Day</Text><Switch value={showMultiTimeline} onValueChange={setShowMultiTimeline} /></View>
+            )}
+            {mode==='custom' && (
+              <View style={styles.toggleRow}><Text style={styles.toggleLabel}>Calendar</Text><Switch value={showCalendar} onValueChange={setShowCalendar} /></View>
+            )}
+            {mode==='custom' && (
+              <View style={styles.toggleRow}>
+                <TouchableOpacity onPress={()=> setQuickActionMode(m=> m==='CLOSE'?'PRICE':'CLOSE')}><Text style={[styles.toggleLabel,{textDecorationLine:'underline'}]}>{quickActionMode==='CLOSE'? 'Quick: Close':'Quick: Price'}</Text></TouchableOpacity>
+              </View>
+            )}
+          </View>
+          {mode==='custom' && quickActionMode==='PRICE' && (
+            <View style={{marginTop:10, flexDirection:'row', alignItems:'center', gap:8}}>
+              <Text style={{color:'#90caf9', fontSize:11, fontWeight:'600'}}>Quick Price</Text>
+              <TextInput value={quickPrice} onChangeText={setQuickPrice} keyboardType='numeric' placeholder='₹' style={[styles.input,{flex:0,width:100, backgroundColor:'#17364d', color:'#fff', borderColor:'#275372', height:36, marginTop:0}]} />
+              <Text style={{color:'#4fc3f7', fontSize:10}}>(Double-tap hour block)</Text>
+            </View>
+          )}
+          {/* Quick action buttons removed */}
+          <StadiumDashboard weekUtilizationPct={utilizationPct} revenueGoal={revenueGoal} revenueActual={revenueActual} />
+          {mode==='today' && (
+            <View style={{marginTop:14, marginBottom:4}}>
+              <TouchableOpacity onPress={submit} disabled={submitting} style={([styles.stadiumGenerateBtn, submitting && {opacity:0.5}]).filter(Boolean)}>
+                <Text style={styles.stadiumGenerateText}>{submitting? 'Submitting...' : 'Generate Slots'}</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+          <LegendBar compact />
+          {showMultiTimeline && dateList.length>0 && (
+            <View style={{marginTop:18}}>
+              <Text style={{color:'#fff', fontSize:13, fontWeight:'700'}}>Multi-Day Timeline</Text>
+              <ScrollView horizontal style={{marginTop:10}} showsHorizontalScrollIndicator={false}>
+                <View>
+                  {/* Header Row */}
+                  <View style={{flexDirection:'row', marginLeft:90}}>
+                    {dateList.map(d=> {
+                      const dt = new Date(d);
+                      const lbl = dt.toLocaleDateString(undefined,{ weekday:'short', month:'short', day:'numeric'});
+                      return (
+                        <View key={d} style={{width:90, paddingVertical:4, paddingHorizontal:4}}>
+                          <Text style={{color:'#fff', fontSize:10, fontWeight:'600', textAlign:'center'}}>{lbl}</Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                  {/* Unit Rows */}
+                  {canvasUnits.map(u=> {
+                    const unitDates = perUnitPerDate[u.id] || {};
+                    return (
+                      <View key={u.id} style={{flexDirection:'row', alignItems:'center'}}>
+                        <View style={{width:90, paddingVertical:6, paddingRight:6}}>
+                          <Text style={{color:'#fff', fontSize:11, fontWeight:'600'}} numberOfLines={1}>{u.name}</Text>
+                        </View>
+                        {dateList.map(d=> {
+                          const stats = unitDates[d];
+                          const occ = stats? (stats.booked + stats.reserved)/Math.max(1,stats.total) : 0;
+                          const col = stats? occupancyColor(occ) : 'rgba(255,255,255,0.08)';
+                          return (
+                            <TouchableOpacity
+                              key={u.id+':'+d}
+                              onPress={()=> {
+                                // open first hour (0) for that date for now
+                                setSlotDetail({ unitId:u.id, hour:0, date:d });
+                              }}
+                              style={{width:90, height:42, padding:4, borderWidth:1, borderColor:'#1d4262', backgroundColor:'#0e2234'}}>
+                              <View style={{flex:1, backgroundColor:col, borderRadius:6, alignItems:'center', justifyContent:'center'}}>
+                                {stats ? (
+                                  <Text style={{color:'#fff', fontSize:10, fontWeight:'600'}}>{Math.round(occ*100)}%</Text>
+                                ) : (
+                                  <Text style={{color:'#78909c', fontSize:9}}>—</Text>
+                                )}
+                              </View>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+              <Text style={{color:'#90caf9', fontSize:10, marginTop:6}}>Percent = (booked+reserved)/total slots for date. Tap cell to open details (hour 0).</Text>
+            </View>
+          )}
+          {/* Removed per request: unit status green badges */}
+        </View>
+      )}
       {(mode==='custom'||mode==='week') && (
         <View style={styles.row}>
           <TextInput style={styles.input} placeholder='Start YYYY-MM-DD' value={startDate} onChangeText={setStartDate}/>
@@ -815,262 +1793,127 @@ const CreateSlotsScreen: React.FC = () => {
           )}
         </View>
       )}
-      {mode==='today' && (
-        <View style={[styles.section,{marginTop:16}]}> 
-          <Text style={styles.todayTitle}>Today</Text>
-          <View style={styles.todayDatePill}><Text style={styles.todayDateText}>{new Date().toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric', year:'numeric'})}</Text></View>
-          <View style={styles.rowWrap}>
-            {['Open Slots','Closed Slots','Priced Slots','Conflicts'].map(label=> {
-              let val='0';
-              if(label==='Open Slots') val = todaySlots.filter(s=> s.status==='open').length.toString();
-              if(label==='Closed Slots') val = todaySlots.filter(s=> s.status==='closed').length.toString();
-              if(label==='Priced Slots') val = todaySlots.filter(s=> s.status==='priced').length.toString();
-              if(label==='Conflicts') val = '0';
-              return <View key={label} style={styles.statusChip}><Text style={styles.statusChipText}>{label}: {val}</Text></View>;
-            })}
-          </View>
-          <View style={{flexDirection:'row', flexWrap:'wrap', gap:8, marginTop:12}}>
-            <TouchableOpacity onPress={quickCloseAll} style={styles.quickBtn}><Text style={styles.quickBtnText}>Close All</Text></TouchableOpacity>
-            <TouchableOpacity onPress={quickOpenAll} style={styles.quickBtn}><Text style={styles.quickBtnText}>Open All</Text></TouchableOpacity>
-            <View style={[styles.basePriceBox]}> 
-              <TextInput placeholder='Base Price' value={todayBasePrice} onChangeText={setTodayBasePrice} keyboardType='numeric' style={[styles.input,{flex:1, marginTop:0}]} />
-              <TouchableOpacity onPress={quickSetBasePrice} style={[styles.modeBtnSmall,{marginLeft:6}]}><Text style={styles.modeBtnSmallText}>Set Base</Text></TouchableOpacity>
-            </View>
-            <TouchableOpacity onPress={()=> selectBlock(6,9)} style={styles.presetBtn}><Text style={styles.presetText}>Morning 6–10</Text></TouchableOpacity>
-            <TouchableOpacity onPress={()=> selectBlock(17,21)} style={styles.presetBtn}><Text style={styles.presetText}>Evening 5–10</Text></TouchableOpacity>
-            <TouchableOpacity onPress={()=> selectBlock(18,21)} style={styles.presetBtn}><Text style={styles.presetText}>Peak 6–10</Text></TouchableOpacity>
-            <TouchableOpacity onPress={()=> { const hrs=[...Array(24).keys()].filter(h=> (h<6)||(h>=10 && h<17)||(h>=22)); selectBlock(hrs[0], hrs[hrs.length-1]); }} style={styles.presetBtn}><Text style={styles.presetText}>Off-peak</Text></TouchableOpacity>
-          </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginTop:16}}>
-            <View style={{flexDirection:'row'}}>
-              {todaySlots.map(slot=> {
-                const sel = todaySelected.includes(slot.idx);
-                const color = slot.pending? (slot.pendingAction==='CLOSE'? '#ff9800' : slot.pendingAction==='PRICE'? '#1976d2':'#4caf50') : (slot.status==='closed'? '#d32f2f' : (slot.status==='priced'? '#2e7d32':'#9e9e9e'));
-                return (
-                  <TouchableOpacity key={slot.idx} onPress={()=> toggleTodayHour(slot.idx)} style={[styles.todayHourBox, sel && styles.todayHourSelected, {backgroundColor:color}]}> 
-                    <Text style={styles.todayHourText}>{idxToLabel(slot.idx)}</Text>
-                    {slot.status==='priced' && !slot.pending && <Text style={styles.todayHourPrice}>₹{slot.price}</Text>}
-                    {slot.pending && slot.pendingAction==='PRICE' && <Text style={styles.todayHourPrice}>₹{slot.pendingPrice}</Text>}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </ScrollView>
-          {showTodayEditor && (
-            <View style={styles.todayEditor}> 
-              <View style={{flexDirection:'row', gap:8}}>
-                <TouchableOpacity onPress={()=> setTodayEditorMode('PRICE')} style={[styles.modeBtnSmall, todayEditorMode==='PRICE' && styles.modeBtnSmallActive]}><Text style={styles.modeBtnSmallText}>Price</Text></TouchableOpacity>
-                <TouchableOpacity onPress={()=> setTodayEditorMode('CLOSE')} style={[styles.modeBtnSmall, todayEditorMode==='CLOSE' && styles.modeBtnSmallActive]}><Text style={styles.modeBtnSmallText}>Close</Text></TouchableOpacity>
-                <TouchableOpacity onPress={()=> setTodayEditorMode('OPEN')} style={[styles.modeBtnSmall, todayEditorMode==='OPEN' && styles.modeBtnSmallActive]}><Text style={styles.modeBtnSmallText}>Open</Text></TouchableOpacity>
-              </View>
-              {todayEditorMode==='PRICE' && (
-                <TextInput placeholder='₹ Price' value={todayPriceInput} onChangeText={setTodayPriceInput} keyboardType='numeric' style={[styles.input,{marginTop:8}]} />
-              )}
-              <View style={{flexDirection:'row', gap:10, marginTop:10}}>
-                <TouchableOpacity onPress={()=> addStagedToday(todayEditorMode)} style={[styles.modeBtnSmall,{backgroundColor:'#455a64', borderColor:'#455a64'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Stage Change</Text></TouchableOpacity>
-                <TouchableOpacity onPress={clearTodaySelection} style={[styles.modeBtnSmall,{backgroundColor:'#b0bec5', borderColor:'#90a4ae'}]}><Text style={styles.modeBtnSmallText}>Cancel</Text></TouchableOpacity>
-              </View>
-              {todaySelected.length>0 && <Text style={{fontSize:11, marginTop:6}}>Selected: {contiguousGroups(todaySelected).map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`).join(', ')}</Text>}
-            </View>
-          )}
-          {stagedToday.length>0 && (
-            <View style={styles.todayStagedBar}>
-              <Text style={{fontSize:12, fontWeight:'700'}}>{stagedToday.length} change(s) staged</Text>
-              <View style={{flexDirection:'row', flexWrap:'wrap', gap:6, marginTop:6}}>
-                {stagedToday.map(sc=> (
-                  <View key={sc.id} style={styles.stagedChip}> 
-                    <Text style={styles.stagedChipText}>{sc.scopeLabel}</Text>
-                    <View style={{flexDirection:'row', gap:4}}>
-                      <TouchableOpacity onPress={()=> editStagedToday(sc.id)}><Text style={{fontSize:11, color:'#1976d2'}}>Edit</Text></TouchableOpacity>
-                      <TouchableOpacity onPress={()=> removeStagedToday(sc.id)}><Text style={{fontSize:11, color:'#d32f2f'}}>✕</Text></TouchableOpacity>
-                    </View>
-                  </View>
-                ))}
-              </View>
-              <View style={{flexDirection:'row', gap:10, marginTop:10}}>
-                <TouchableOpacity disabled={stagedToday.length===0} onPress={undoLastToday} style={[styles.modeBtnSmall, stagedToday.length===0 && {opacity:0.4}]}><Text style={styles.modeBtnSmallText}>Undo Last</Text></TouchableOpacity>
-                <TouchableOpacity onPress={saveTodayChanges} style={[styles.modeBtnSmall,{backgroundColor:'#2e7d32', borderColor:'#2e7d32'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Save All</Text></TouchableOpacity>
-              </View>
-            </View>
-          )}
-        </View>
-      )}
-      {mode==='week' && parsedStart && (
-        <View style={{marginTop:8}}>
-          <Text style={{fontSize:12,fontWeight:'600'}}>Week Range: {startDate} ({startDayName}) to {computedWeekEnd} ({endDayName})</Text>
-        </View>
+  {mode==='today' && !layoutEnabled && (
+        <TodaySlotsPanel
+          styles={styles}
+          todaySlots={todaySlots}
+          todaySelected={todaySelected}
+          todayEditorMode={todayEditorMode}
+          todayPriceInput={todayPriceInput}
+          todayBasePrice={todayBasePrice}
+          stagedToday={stagedToday}
+          editingTodayId={editingTodayId}
+          appliedToday={appliedToday}
+          showTodayEditor={showTodayEditor}
+          setShowTodayEditor={setShowTodayEditor}
+          setTodayEditorMode={setTodayEditorMode}
+          setTodayPriceInput={setTodayPriceInput}
+          setTodayBasePrice={setTodayBasePrice}
+          quickCloseAll={quickCloseAll}
+          quickOpenAll={quickOpenAll}
+          quickSetBasePrice={quickSetBasePrice}
+          selectBlock={selectBlock}
+          toggleTodayHour={toggleTodayHour}
+          clearTodaySelection={clearTodaySelection}
+          addStagedToday={addStagedToday}
+          editStagedToday={editStagedToday}
+          removeStagedToday={removeStagedToday}
+          editAppliedToday={editAppliedToday}
+          deleteAppliedToday={deleteAppliedToday}
+          undoLastToday={undoLastToday}
+          saveTodayChanges={saveTodayChanges}
+          contiguousGroups={contiguousGroups}
+          idxToLabel={idxToLabel}
+        />
       )}
       {mode==='week' && (
-        <View style={{marginTop:12, flexDirection:'row', justifyContent:'flex-end'}}>
-          <TouchableOpacity onPress={()=> setShowManage(s=>!s)} style={styles.manageBtn}>
-            <Text style={styles.manageBtnText}>{showManage? 'Hide Manage':'Manage'}</Text>
-          </TouchableOpacity>
-        </View>
+        <WeekSlotsPanel
+          styles={styles}
+          parsedStart={parsedStart}
+          startDate={startDate}
+          computedWeekEnd={computedWeekEnd}
+          startDayName={startDayName}
+          endDayName={endDayName}
+          showManage={showManage}
+          setShowManage={setShowManage as any}
+          weekRanges={weekRanges}
+          activeRangeId={activeRangeId}
+          addWeekRange={addWeekRange}
+          removeWeekRange={removeWeekRange}
+          setActiveRangeId={setActiveRangeId as any}
+          updateWeekRange={updateWeekRange}
+          weekDates={weekDates}
+          selectDayChip={selectDayChip}
+          HOURS={HOURS}
+          hourLabel12={hourLabel12}
+          hourEditMode={hourEditMode}
+          setHourEditMode={setHourEditMode as any}
+          pendingHours={pendingHours}
+          setPendingHours={setPendingHours as any}
+          commitMessage={commitMessage}
+          togglePendingHour={togglePendingHour}
+          confirmCommitPending={confirmCommitPending}
+          cancelPending={cancelPending}
+          clearHourStates={clearHourStates}
+          updateDraftPrice={updateDraftPrice}
+          setCommitMessage={setCommitMessage as any}
+          submitting={submitting}
+        />
       )}
-  {mode==='today' && (
-        <>
-          <Text style={styles.label}>Durations</Text>
-          <View style={styles.rowWrap}>
-            {DURATIONS.map(d=> (
-              <TouchableOpacity key={d} style={[styles.chip, durations.includes(d) && styles.chipActive]} onPress={()=> toggleDuration(d)}>
-                <Text style={styles.chipText}>{d}m</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          <Text style={styles.label}>Evening Cutoff (HH:MM)</Text>
-          <TextInput style={styles.input} value={eveningCutoff} onChangeText={setEveningCutoff} />
-          <Text style={styles.label}>Closed Hours (tap to toggle)</Text>
-          <View style={styles.rowWrap}>
-            {HOURS.map(h=> (
-              <TouchableOpacity key={h} style={[styles.hourBox, closeHours.includes(h)&& styles.hourBoxClosed]} onPress={()=> toggleCloseHour(h)}>
-                <Text style={styles.hourText}>{hourLabel12(h)}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </>
-      )}
+  {/* Removed legacy durations/evening cutoff/closed hours for Today */}
 
-      {/* ==== Custom Mode Rule Builder UI ==== */}
       {mode==='custom' && (
-        <View style={{marginTop:20}}>
-          <Text style={styles.label}>Days</Text>
-          <View style={styles.rowWrap}>
-            <TouchableOpacity style={[styles.chip, customDays.filter(d=> d<=5).length===5 && styles.chipActive]} onPress={()=> toggleCustomDayGroup('weekdays')}><Text style={styles.chipText}>Weekdays</Text></TouchableOpacity>
-            <TouchableOpacity style={[styles.chip, [6,7].every(d=> customDays.includes(d)) && styles.chipActive]} onPress={()=> toggleCustomDayGroup('weekend')}><Text style={styles.chipText}>Weekend</Text></TouchableOpacity>
-            {[1,2,3,4,5,6,7].map(d=> (
-              <TouchableOpacity key={d} style={[styles.chip, customDays.includes(d) && styles.chipActive]} onPress={()=> toggleCustomDay(d)}><Text style={styles.chipText}>{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d-1]}</Text></TouchableOpacity>
-            ))}
-          </View>
-          <Text style={styles.label}>Exclusions (comma dates)</Text>
-          <TextInput style={styles.input} placeholder='YYYY-MM-DD,YYYY-MM-DD' value={customExclusions} onChangeText={setCustomExclusions} />
-          <Text style={styles.label}>Hours</Text>
-          <View style={styles.rowWrap}>
-            {HOURS.map(h=> (
-              <TouchableOpacity key={h} disabled={isHourLocked(h)} style={[styles.hourBox, customHours.includes(h) && styles.hourPendingBox, isHourLocked(h) && {opacity:0.35, backgroundColor:'#bbb'}]} onPress={()=> toggleCustomHour(h)}>
-                <Text style={[styles.hourText, isHourLocked(h)&& {textDecorationLine:'line-through'}]}>{hourLabel12(h)}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          <View style={styles.rowWrap}>
-            <TouchableOpacity style={styles.modeBtnSmall} onPress={()=> applyHourPreset('all')}><Text style={styles.modeBtnSmallText}>Select All</Text></TouchableOpacity>
-            <TouchableOpacity style={styles.modeBtnSmall} onPress={()=> applyHourPreset('peak')}><Text style={styles.modeBtnSmallText}>Peak 6-10 PM</Text></TouchableOpacity>
-            <TouchableOpacity style={styles.modeBtnSmall} onPress={()=> applyHourPreset('morning')}><Text style={styles.modeBtnSmallText}>Morning 6-10 AM</Text></TouchableOpacity>
-            <TouchableOpacity style={styles.modeBtnSmall} onPress={()=> applyHourPreset('offpeak')}><Text style={styles.modeBtnSmallText}>Off-peak</Text></TouchableOpacity>
-            <TouchableOpacity style={styles.modeBtnSmall} onPress={()=> setCustomHours([])}><Text style={styles.modeBtnSmallText}>Clear</Text></TouchableOpacity>
-            <TouchableOpacity style={[styles.modeBtnSmall, retainLastPrice && styles.modeBtnSmallActive]} onPress={()=> setRetainLastPrice(r=> !r)}><Text style={styles.modeBtnSmallText}>Keep Price</Text></TouchableOpacity>
-          </View>
-          <Text style={styles.label}>Action</Text>
-          <View style={styles.rowWrap}>
-            <TouchableOpacity style={[styles.chip, customAction==='CLOSE' && styles.chipActive]} onPress={()=> setCustomAction(a=> a==='CLOSE'? undefined:'CLOSE')}><Text style={styles.chipText}>Close</Text></TouchableOpacity>
-            <TouchableOpacity style={[styles.chip, customAction==='PRICE' && styles.chipActive]} onPress={()=> setCustomAction(a=> a==='PRICE'? undefined:'PRICE')}><Text style={styles.chipText}>Price</Text></TouchableOpacity>
-          </View>
-          {customAction==='PRICE' && (
-            <TextInput style={styles.input} placeholder='₹ Price' value={customPrice} onChangeText={setCustomPrice} keyboardType='numeric' />
-          )}
-          {!!editingRuleId && (
-            <View style={{marginTop:10, padding:10, backgroundColor:'#fff3e0', borderRadius:10, borderWidth:1, borderColor:'#ffe0b2'}}>
-              <Text style={{fontSize:12, fontWeight:'700', color:'#e65100'}}>Editing {editingRuleId.startsWith('csr')? 'staged' : 'saved'} rule</Text>
-              <Text style={{fontSize:10, marginTop:4, color:'#6d4c41'}}>Adjust any fields then press Update Rule, or Cancel.</Text>
-              <View style={{flexDirection:'row', gap:8, marginTop:8}}>
-                <TouchableOpacity onPress={cancelEdit} style={[styles.modeBtnSmall,{backgroundColor:'#b0bec5', borderColor:'#90a4ae'}]}><Text style={styles.modeBtnSmallText}>Cancel</Text></TouchableOpacity>
-                <TouchableOpacity onPress={deleteEditingRule} style={[styles.modeBtnSmall,{backgroundColor:'#d32f2f', borderColor:'#d32f2f'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Delete</Text></TouchableOpacity>
-              </View>
-            </View>
-          )}
-          <View style={{flexDirection:'row', marginTop:12, gap:10}}>
-            <TouchableOpacity style={[styles.modeBtnSmall,{backgroundColor:'#455a64', borderColor:'#455a64', flex:1}]} onPress={stageCustomRule}>
-              <Text style={[styles.modeBtnSmallText,{color:'#fff', textAlign:'center'}]}>{editingRuleId? 'Update Rule':'Stage Rule'}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.modeBtnSmall, showCustomRules && styles.modeBtnSmallActive, {flex:1}]} onPress={()=> setShowCustomRules(s=> !s)}>
-              <Text style={[styles.modeBtnSmallText,{textAlign:'center'}]}>{showCustomRules? 'Hide Rules':'Show Rules'}</Text>
-            </TouchableOpacity>
-          </View>
-          {showCustomRules && (
-            <>
-              {customStaged.length>0 && (
-                <View style={{marginTop:16}}>
-                  <Text style={{fontWeight:'700', fontSize:13}}>Staged Rules ({customStaged.length})</Text>
-                  {customStaged.map(r=> (
-                    <View key={r.id} style={{marginTop:6, backgroundColor:'#fafafa', padding:10, borderRadius:10, borderWidth:2, borderColor: focusRuleId===r.id? '#ff9800' :'#e0e0e0'}}>
-                      <View style={{flexDirection:'row', justifyContent:'space-between', alignItems:'flex-start'}}>
-                        <Text style={{flex:1, fontSize:12, fontWeight:'600'}}>{formatRulePreview(r)}</Text>
-                        <View style={{flexDirection:'row', marginLeft:8, gap:6}}>
-                          <TouchableOpacity onPress={()=> editStaged(r.id)}><Text style={{color:'#1976d2', fontSize:12, fontWeight:'700'}}>Edit</Text></TouchableOpacity>
-                          <TouchableOpacity onPress={()=> removeStaged(r.id)}><Text style={{color:'#d32f2f', fontSize:12, fontWeight:'700'}}>✕</Text></TouchableOpacity>
-                        </View>
-                      </View>
-                      {!!r.exclusions.length && (
-                        <Text style={{marginTop:4, fontSize:10, color:'#b26a00'}}>Exclusions: {r.exclusions.join(', ')}</Text>
-                      )}
-                    </View>
-                  ))}
-                  <Text style={{marginTop:8, fontSize:11}}>This will affect {(()=> { if(!startDate||!endDate||customStaged.length===0) return 0; const dayMillis=86400000; const start=new Date(startDate); const end=new Date(endDate); const totalDays=Math.floor((end.getTime()-start.getTime())/dayMillis)+1; return totalDays * customStaged.reduce((a,r)=> Math.max(a,r.days.length),0); })()} day*groups.</Text>
-                  {customConflicts.length>0 && (
-                    <View style={{marginTop:8, backgroundColor:'#fff3cd', padding:8, borderRadius:8, borderWidth:1, borderColor:'#ffeeba'}}>
-                      <Text style={{fontSize:11, fontWeight:'700', color:'#856404'}}>Conflicts: {customConflicts.length} existing rule(s) overlap</Text>
-                      {customConflicts.slice(0,5).map((c:any,i:number)=> (<Text key={i} style={{fontSize:10, marginTop:2}}>- {c.withRule.action} {c.withRule.price? '₹'+c.withRule.price:''} {c.withRule.date_start?.slice(0,10)}→{c.withRule.date_end?.slice(0,10)}</Text>))}
-                      {customConflicts.length>5 && <Text style={{fontSize:10, marginTop:2}}>…and {customConflicts.length-5} more</Text>}
-                    </View>
-                  )}
-                </View>
-              )}
-              {existingRules.length>0 && (
-                <View style={{marginTop:20}}>
-                  <View style={{flexDirection:'row', justifyContent:'space-between', alignItems:'center'}}>
-                    <Text style={{fontWeight:'700', fontSize:13}}>Existing Rules</Text>
-                    {!selectMode && (
-                      <TouchableOpacity onPress={()=> { setSelectMode(true); setSelectedExisting([]); }} style={[styles.modeBtnSmall,{paddingHorizontal:10}]}><Text style={styles.modeBtnSmallText}>Select</Text></TouchableOpacity>
-                    )}
-                    {selectMode && (
-                      <View style={{flexDirection:'row', gap:8}}>
-                        <TouchableOpacity onPress={()=> {
-                          // toggle select all
-                          if(selectedExisting.length===existingRules.length){ setSelectedExisting([]); } else { setSelectedExisting(existingRules.map(r=> r._id)); }
-                        }} style={[styles.modeBtnSmall,{backgroundColor:'#0288d1', borderColor:'#0277bd'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>{selectedExisting.length===existingRules.length? 'Unselect All':'Select All'}</Text></TouchableOpacity>
-                        <TouchableOpacity disabled={selectedExisting.length===0 || bulkDeleting} onPress={deleteSelectedExisting} style={[styles.modeBtnSmall, {backgroundColor:'#d32f2f', borderColor:'#d32f2f'}, (selectedExisting.length===0 || bulkDeleting) && {opacity:0.5}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>{bulkDeleting? 'Deleting...' : `Delete (${selectedExisting.length})`}</Text></TouchableOpacity>
-                        <TouchableOpacity onPress={()=> { setSelectMode(false); setSelectedExisting([]); }} style={[styles.modeBtnSmall,{backgroundColor:'#b0bec5', borderColor:'#90a4ae'}]}><Text style={styles.modeBtnSmallText}>Cancel</Text></TouchableOpacity>
-                      </View>
-                    )}
-                  </View>
-                  {existingRules.slice(0,10).map((er:any)=> {
-                    const expanded = expandedRules.includes(er._id);
-                    const selected = selectedExisting.includes(er._id);
-                    return (
-                      <View key={er._id} id={`rule-${er._id}`} style={{marginTop:6, backgroundColor: selected? '#ffe0b2':'#eef4fa', padding:8, borderRadius:8, borderWidth:2, borderColor: selected? '#fb8c00' : (focusRuleId===er._id? '#ff9800':'#d0e1f0')}}>
-                        <TouchableOpacity onPress={()=> selectMode? toggleSelectExisting(er._id): toggleExpandRule(er._id)} style={{flexDirection:'row', justifyContent:'space-between', alignItems:'center'}}>
-                          <Text style={{flex:1, fontSize:11, fontWeight:'600'}}>{er.action} {er.price? '₹'+er.price:''} {er.date_start?.slice(0,10)}→{er.date_end?.slice(0,10)}</Text>
-                          {selectMode ? (
-                            <Text style={{fontSize:11, fontWeight:'700', color:selected? '#e65100':'#1976d2'}}>{selected? '✓':'Pick'}</Text>
-                          ): (
-                            <Text style={{fontSize:11, color:'#1976d2'}}>{expanded? 'Hide':'Info'}</Text>
-                          )}
-                        </TouchableOpacity>
-                        {expanded && (
-                          <View style={{marginTop:6}}>
-                            <Text style={{fontSize:11}}>{describeRule(er)}</Text>
-                            {er.exclusions?.length? <Text style={{fontSize:10, marginTop:2, color:'#b26a00'}}>Exclusions: {er.exclusions.map((d:string)=> d.slice(0,10)).join(', ')}</Text>: null}
-                            <View style={{flexDirection:'row', gap:10, marginTop:8}}>
-                              {!selectMode && (
-                                <>
-                                  <TouchableOpacity onPress={()=> loadExistingRule(er)} style={[styles.modeBtnSmall,{backgroundColor:'#455a64', borderColor:'#455a64'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Edit</Text></TouchableOpacity>
-                                  <TouchableOpacity onPress={()=> deleteSingleRule(er._id)} style={[styles.modeBtnSmall,{backgroundColor:'#c62828', borderColor:'#b71c1c'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Delete</Text></TouchableOpacity>
-                                </>
-                              )}
-                            </View>
-                          </View>
-                        )}
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
-            </>
-          )}
-          {customStaged.length===0 && (
-            <Text style={{marginTop:12, fontSize:11, color:'#555'}}>Stage at least one rule to enable Save.</Text>
-          )}
-          {!!customSuccess && <Text style={{marginTop:10, fontSize:11, color:'#2e7d32', fontWeight:'600'}}>{customSuccess}</Text>}
-        </View>
+        <CustomRulesPanel
+          styles={styles}
+          HOURS={HOURS}
+          hourLabel12={hourLabel12}
+          startDate={startDate}
+          endDate={endDate}
+          setStartDate={setStartDate}
+          setEndDate={setEndDate}
+          customDays={customDays}
+          toggleCustomDay={toggleCustomDay}
+          toggleCustomDayGroup={toggleCustomDayGroup}
+          customExclusions={customExclusions}
+          setCustomExclusions={setCustomExclusions}
+          customHours={customHours}
+          toggleCustomHour={toggleCustomHour}
+          applyHourPreset={applyHourPreset}
+          setCustomHours={setCustomHours}
+          isHourLocked={isHourLocked}
+          retainLastPrice={retainLastPrice}
+          setRetainLastPrice={setRetainLastPrice as any}
+          customAction={customAction}
+          setCustomAction={setCustomAction as any}
+          customPrice={customPrice}
+          setCustomPrice={setCustomPrice}
+          editingRuleId={editingRuleId}
+          cancelEdit={cancelEdit}
+          deleteEditingRule={deleteEditingRule}
+          stageCustomRule={stageCustomRule}
+          showCustomRules={showCustomRules}
+          setShowCustomRules={setShowCustomRules as any}
+          customStaged={customStaged}
+          removeStaged={removeStaged}
+          editStaged={editStaged}
+          formatRulePreview={formatRulePreview as any}
+          customConflicts={customConflicts}
+          describeRule={describeRule}
+          existingRules={existingRules}
+          expandedRules={expandedRules}
+          toggleExpandRule={toggleExpandRule}
+          loadExistingRule={loadExistingRule}
+          selectMode={selectMode}
+          setSelectMode={setSelectMode}
+          selectedExisting={selectedExisting}
+          setSelectedExisting={setSelectedExisting}
+          toggleSelectExisting={toggleSelectExisting}
+          deleteSelectedExisting={deleteSelectedExisting}
+          bulkDeleting={bulkDeleting}
+          deleteSingleRule={deleteSingleRule}
+          focusRuleId={focusRuleId}
+          customSuccess={customSuccess}
+        />
       )}
 
   {showManage && mode==='week' && (
@@ -1102,13 +1945,13 @@ const CreateSlotsScreen: React.FC = () => {
                     <Text style={[styles.patternHeader,{marginTop:4}]}>Start</Text>
                     <View style={styles.rowWrap}>
                       {weekDates.map(d=> (
-                        <TouchableOpacity key={d.date} onPress={()=> selectDayChip(r.id,'start',d.date)} style={[styles.chip, r.startDate===d.date && styles.chipActive]}><Text style={styles.chipText}>{d.label}</Text></TouchableOpacity>
+                        <TouchableOpacity key={d.date} onPress={()=> selectDayChip(r.id,'start',d.date)} style={([styles.chip, r.startDate===d.date && styles.chipActive]).filter(Boolean)}><Text style={styles.chipText}>{d.label}</Text></TouchableOpacity>
                       ))}
                     </View>
                     <Text style={[styles.patternHeader,{marginTop:8}]}>End</Text>
                     <View style={styles.rowWrap}>
                       {weekDates.map(d=> (
-                        <TouchableOpacity key={d.date} onPress={()=> selectDayChip(r.id,'end',d.date)} style={[styles.chip, r.endDate===d.date && styles.chipActive]}><Text style={styles.chipText}>{d.label}</Text></TouchableOpacity>
+                        <TouchableOpacity key={d.date} onPress={()=> selectDayChip(r.id,'end',d.date)} style={([styles.chip, r.endDate===d.date && styles.chipActive]).filter(Boolean)}><Text style={styles.chipText}>{d.label}</Text></TouchableOpacity>
                       ))}
                     </View>
                     <View style={styles.row}>
@@ -1119,9 +1962,9 @@ const CreateSlotsScreen: React.FC = () => {
                       <Text style={{fontWeight:'700'}}>Hour Management: {r.startDate} → {r.endDate}</Text>
                       {r.locked && <Text style={{fontSize:11, color:'#d32f2f', marginTop:4}}>Locked (saved). You can still add another range.</Text>}
                       <View style={{flexDirection:'row', marginTop:10, gap:10}}>
-                        <TouchableOpacity disabled={r.locked} onPress={()=> setHourEditMode(m=> m==='closed'? undefined:'closed')} style={[styles.modeBtnSmall, hourEditMode==='closed' && styles.modeBtnSmallActive, r.locked && {opacity:0.5}]}><Text style={styles.modeBtnSmallText}>Closed</Text></TouchableOpacity>
-                        <TouchableOpacity disabled={r.locked} onPress={()=> setHourEditMode(m=> m==='price'? undefined:'price')} style={[styles.modeBtnSmall, hourEditMode==='price' && styles.modeBtnSmallActive, r.locked && {opacity:0.5}]}><Text style={styles.modeBtnSmallText}>Price</Text></TouchableOpacity>
-                        <TouchableOpacity disabled={r.locked} onPress={clearHourStates} style={[styles.modeBtnSmall,{backgroundColor:'#d32f2f', borderColor:'#d32f2f'}, r.locked && {opacity:0.4}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Clear</Text></TouchableOpacity>
+                        <TouchableOpacity disabled={r.locked} onPress={()=> setHourEditMode(m=> m==='closed'? undefined:'closed')} style={([styles.modeBtnSmall, hourEditMode==='closed' && styles.modeBtnSmallActive, r.locked && {opacity:0.5}]).filter(Boolean)}><Text style={styles.modeBtnSmallText}>Closed</Text></TouchableOpacity>
+                        <TouchableOpacity disabled={r.locked} onPress={()=> setHourEditMode(m=> m==='price'? undefined:'price')} style={([styles.modeBtnSmall, hourEditMode==='price' && styles.modeBtnSmallActive, r.locked && {opacity:0.5}]).filter(Boolean)}><Text style={styles.modeBtnSmallText}>Price</Text></TouchableOpacity>
+                        <TouchableOpacity disabled={r.locked} onPress={clearHourStates} style={([styles.modeBtnSmall,{backgroundColor:'#d32f2f', borderColor:'#d32f2f'}, r.locked && {opacity:0.4}]).filter(Boolean)}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Clear</Text></TouchableOpacity>
                         <TouchableOpacity
                           disabled={r.locked || !hourEditMode}
                           onPress={()=> {
@@ -1135,7 +1978,7 @@ const CreateSlotsScreen: React.FC = () => {
                             const allSelected = selectable.length>0 && selectable.every(h=> pendingHours.includes(h));
                             setPendingHours(allSelected? [] : selectable);
                           }}
-                          style={[styles.modeBtnSmall, (!hourEditMode || r.locked) && {opacity:0.4}]}
+                          style={([styles.modeBtnSmall, (!hourEditMode || r.locked) && {opacity:0.4}]).filter(Boolean)}
                         >
                           {(() => {
                             if(!hourEditMode || r.locked) return <Text style={styles.modeBtnSmallText}>Select All</Text>;
@@ -1193,7 +2036,7 @@ const CreateSlotsScreen: React.FC = () => {
                           const isPriced = !!st?.prices && !st?.close;
                           const isPending = pendingHours.includes(h);
                           return (
-            <TouchableOpacity key={h} disabled={r.locked} onPress={()=> togglePendingHour(h)} style={[styles.hourBox, isClosed && styles.hourClosedBox, isPriced && styles.hourPricedBox, isPending && styles.hourPendingBox, r.locked && {opacity:0.5}]}>
+            <TouchableOpacity key={h} disabled={r.locked} onPress={()=> togglePendingHour(h)} style={([styles.hourBox, isClosed && styles.hourClosedBox, isPriced && styles.hourPricedBox, isPending && styles.hourPendingBox, r.locked && {opacity:0.5}]).filter(Boolean)}> 
                               <Text style={[styles.hourText, (isClosed||isPriced)&& {fontWeight:'700', color:'#fff'}]}>{hourLabel12(h)}</Text>
                             </TouchableOpacity>
                           );
@@ -1209,6 +2052,9 @@ const CreateSlotsScreen: React.FC = () => {
                         <View style={styles.legendItem}><View style={[styles.legendSwatch,{backgroundColor:'#d32f2f'}]} /><Text style={styles.legendText}>Closed</Text></View>
                         <View style={styles.legendItem}><View style={[styles.legendSwatch,{backgroundColor:'#2e7d32'}]} /><Text style={styles.legendText}>Priced</Text></View>
                         <View style={styles.legendItem}><View style={[styles.legendSwatch,{backgroundColor:'#1976d2'}]} /><Text style={styles.legendText}>Pending</Text></View>
+                        <View style={styles.legendItem}><View style={[styles.legendSwatch,{backgroundColor:'#8d6e63'}]} /><Text style={styles.legendText}>Blocked</Text></View>
+                        <View style={styles.legendItem}><View style={[styles.legendSwatch,{backgroundColor:'rgba(52,152,219,0.55)', borderWidth:1, borderColor:'#0d47a1'}]} /><Text style={styles.legendText}>Special</Text></View>
+                        <View style={styles.legendItem}><View style={[styles.legendSwatch,{backgroundColor:'rgba(255,191,71,0.25)', borderWidth:1, borderColor:'#ffbf47'}]} /><Text style={styles.legendText}>Bundle</Text></View>
                       </View>
                       {!!commitMessage && (
                         <View style={styles.commitMsgBox}>
@@ -1226,12 +2072,102 @@ const CreateSlotsScreen: React.FC = () => {
         </View>
       )}
 
-      <TouchableOpacity disabled={submitting || (mode==='week' && weekRanges.length>0 && weekRanges.every(r=> r.locked)) || (mode==='custom' && customStaged.length===0)} style={[styles.submitBtn, (submitting || (mode==='week' && weekRanges.length>0 && weekRanges.every(r=> r.locked)) || (mode==='custom' && customStaged.length===0)) && {opacity:0.5}]} onPress={submit}>
-        <Text style={styles.submitText}>{submitting? 'Submitting...' : (mode==='week'? (weekRanges.length>0 && weekRanges.every(r=> r.locked)? 'Saved':'Save') : (mode==='custom'? (customStaged.length? 'Save Rules':'Add a Rule First'):'Generate Slots'))}</Text>
-      </TouchableOpacity>
+      {!(mode==='today' && layoutEnabled) && (
+        <TouchableOpacity disabled={submitting || (mode==='week' && weekRanges.length>0 && weekRanges.every(r=> r.locked)) || (mode==='custom' && customStaged.length===0)} style={([styles.submitBtn, (submitting || (mode==='week' && weekRanges.length>0 && weekRanges.every(r=> r.locked)) || (mode==='custom' && customStaged.length===0)) && {opacity:0.5}]).filter(Boolean)} onPress={submit}>
+          <Text style={styles.submitText}>{submitting? 'Submitting...' : (mode==='week'? (weekRanges.length>0 && weekRanges.every(r=> r.locked)? 'Saved':'Save') : (mode==='custom'? (customStaged.length? 'Save Rules':'Add a Rule First'):'Generate Slots'))}</Text>
+        </TouchableOpacity>
+      )}
       {mode==='week' && weekRanges.length>0 && weekRanges.every(r=> r.locked) && (
         <Text style={{marginTop:8, fontSize:12, color:'#d32f2f', fontWeight:'600'}}>All ranges locked. Add a new range to extend or edit in My Slots.</Text>
       )}
+      {slotDetail && (
+        <SlotDetailModal
+          visible={!!slotDetail}
+          onClose={()=> setSlotDetail(null)}
+          unitId={slotDetail.unitId}
+          unitName={layoutUnits.find(u=> u._id===slotDetail.unitId)?.name}
+          date={slotDetail.date}
+          hour={slotDetail.hour}
+          slots={(slotsMap[slotDetail.unitId]||[]).filter(s=> new Date(s.startTime).getHours()===slotDetail.hour)}
+        />
+      )}
+      {showCalendar && mode==='custom' && (
+        <View style={styles.calendarOverlay}>
+          <View style={styles.calendarCard}>
+            <View style={{flexDirection:'row', justifyContent:'space-between', alignItems:'center'}}>
+              <TouchableOpacity onPress={()=> setCalendarCursor(c=> { const d=new Date(c); d.setMonth(d.getMonth()-1); return d; })}><Text style={styles.calendarNav}>{'<'}</Text></TouchableOpacity>
+              <Text style={styles.calendarMonthLabel}>{calendarCursor.toLocaleDateString(undefined,{ month:'long', year:'numeric'})}</Text>
+              <TouchableOpacity onPress={()=> setCalendarCursor(c=> { const d=new Date(c); d.setMonth(d.getMonth()+1); return d; })}><Text style={styles.calendarNav}>{'>'}</Text></TouchableOpacity>
+            </View>
+            <View style={styles.calendarDayHeaderRow}>
+              {['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=> <Text key={d} style={styles.calendarDayHeader}>{d}</Text>)}
+            </View>
+            {(() => {
+              // Build day grid starting Monday
+              const first = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(),1);
+              const startDow = (first.getDay()+6)%7; // 0..6 Monday start
+              const daysInMonth = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth()+1,0).getDate();
+              const cells: Array<{date:Date|null}> = [];
+              for(let i=0;i<startDow;i++) cells.push({date:null});
+              for(let d=1; d<=daysInMonth; d++) cells.push({date:new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), d)});
+              const rows: any[]=[]; for(let i=0;i<cells.length;i+=7) rows.push(cells.slice(i,i+7));
+              const sDate = startDate? new Date(startDate): null; const eDate = endDate? new Date(endDate): null;
+              const isBetween = (d:Date)=> sDate && eDate && d>=sDate && d<=eDate;
+              return (
+                <View>
+          {rows.map((r: Array<{date:Date|null}>,ri:number)=> (
+                    <View key={ri} style={{flexDirection:'row'}}>
+            {r.map((c:{date:Date|null},ci:number)=> {
+                        if(!c.date) return <View key={ci} style={styles.calendarCellEmpty} />;
+                        const dStr = c.date.toISOString().slice(0,10);
+                        const selectedStart = startDate===dStr;
+                        const selectedEnd = endDate===dStr;
+                        const inRange = !selectedStart && !selectedEnd && isBetween(c.date);
+                        const disabled = false; // placeholder for blackout logic
+                        return (
+                          <TouchableOpacity
+                            key={ci}
+                            disabled={disabled}
+                            onPress={()=> {
+                              if(!startDate || (startDate && endDate)){
+                                setStartDate(dStr); setEndDate(''); setCalendarSelectingEnd(true);
+                              } else if(calendarSelectingEnd){
+                                if(new Date(dStr) < new Date(startDate)) { setEndDate(startDate); setStartDate(dStr); }
+                                else setEndDate(dStr);
+                                setCalendarSelectingEnd(false);
+                              } else {
+                                setStartDate(dStr); setEndDate(''); setCalendarSelectingEnd(true);
+                              }
+                            }}
+                            style={([styles.calendarCell, selectedStart && styles.calendarCellStart, selectedEnd && styles.calendarCellEnd, inRange && styles.calendarCellInRange]).filter(Boolean)}
+                          >
+                            <Text style={[styles.calendarCellText, (selectedStart||selectedEnd||inRange) && {color:'#fff', fontWeight:'700'}]}>{c.date.getDate()}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  ))}
+                </View>
+              );
+            })()}
+            <View style={{flexDirection:'row', justifyContent:'space-between', marginTop:12}}>
+              <TouchableOpacity onPress={()=> { setShowCalendar(false); }}><Text style={styles.calendarAction}>Close</Text></TouchableOpacity>
+              <TouchableOpacity onPress={()=> { setShowCalendar(false); if(startDate && !endDate) { setEndDate(startDate); } }}><Text style={styles.calendarAction}>Apply</Text></TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
+      {conflictExplain && (
+        <View style={styles.conflictOverlay}>
+          <View style={styles.conflictCard}>
+            <Text style={styles.conflictTitle}>Conflict: {conflictExplain.title}</Text>
+            {conflictExplain.lines.slice(0,8).map((l,i)=>(<Text key={i} style={styles.conflictLine}>• {l}</Text>))}
+            {conflictExplain.lines.length>8 && <Text style={styles.conflictLine}>…and {conflictExplain.lines.length-8} more</Text>}
+            <TouchableOpacity onPress={()=> setConflictExplain(null)} style={[styles.modeBtnSmall,{marginTop:12, backgroundColor:'#1976d2', borderColor:'#1976d2'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Close</Text></TouchableOpacity>
+          </View>
+        </View>
+      )}
+  {/* Conflict detection effect: mark bundles/children with mismatched availability */}
     </ScrollView>
   );
 };
@@ -1297,6 +2233,38 @@ const styles = StyleSheet.create({
   ,todayStagedBar:{ marginTop:18, backgroundColor:'#fff3e0', padding:12, borderRadius:12, borderWidth:1, borderColor:'#ffe0b2' }
   ,stagedChip:{ flexDirection:'row', alignItems:'center', backgroundColor:'#fafafa', borderWidth:1, borderColor:'#e0e0e0', paddingVertical:4, paddingHorizontal:8, borderRadius:16, gap:6 }
   ,stagedChipText:{ fontSize:11, fontWeight:'600', marginRight:4 }
+  ,unitChip:{ backgroundColor:'#ffffff', borderWidth:1, borderColor:'#90a4ae', paddingVertical:6, paddingHorizontal:10, borderRadius:14, marginTop:6 }
+  ,unitChipActive:{ backgroundColor:'#1976d2', borderColor:'#1976d2' }
+  ,unitChipText:{ fontSize:11, fontWeight:'600', color:'#000' }
+  ,actionCard:{ paddingVertical:10, paddingHorizontal:14, borderRadius:14, minWidth:90, alignItems:'center', justifyContent:'center' }
+  ,actionCardLabel:{ color:'#fff', fontSize:11, fontWeight:'700', textTransform:'uppercase', letterSpacing:0.5 }
+  ,statusBadge:{ backgroundColor:'#2e7d32', paddingVertical:4, paddingHorizontal:10, borderRadius:20 }
+  ,statusBadgeText:{ color:'#fff', fontSize:11, fontWeight:'600' }
+  ,toggleRow:{ flexDirection:'row', alignItems:'center', gap:6, backgroundColor:'#17364d', paddingHorizontal:10, paddingVertical:6, borderRadius:14 }
+  ,toggleLabel:{ color:'#fff', fontSize:11, fontWeight:'600' }
+  ,conflictOverlay:{ position:'absolute', top:0, left:0, right:0, bottom:0, backgroundColor:'rgba(0,0,0,0.55)', justifyContent:'center', alignItems:'center', padding:24 }
+  ,conflictCard:{ backgroundColor:'#0f2234', borderRadius:16, padding:18, width:'85%', maxWidth:420, borderWidth:1, borderColor:'#1d3d57' }
+  ,conflictTitle:{ color:'#fff', fontSize:16, fontWeight:'700', marginBottom:8 }
+  ,conflictLine:{ color:'#cfd8dc', fontSize:11, marginTop:2 }
+  ,sportRow:{ flexDirection:'row', alignItems:'flex-start', paddingVertical:4, paddingHorizontal:4, gap:28 }
+  ,sportGridWrapper:{ flexDirection:'row', flexWrap:'wrap', gap:28, paddingVertical:4 }
+  ,sportCard:{ width:360, padding:14, borderRadius:24, backgroundColor:'#0d1f30', borderWidth:2, borderColor:'#1d425f', alignItems:'center', justifyContent:'flex-start' }
+  ,sportCardLabel:{ color:'#fff', fontSize:13, fontWeight:'700', marginBottom:6, textTransform:'capitalize' }
+  ,calendarOverlay:{ position:'absolute', top:0, left:0, right:0, bottom:0, backgroundColor:'rgba(0,0,0,0.55)', justifyContent:'center', alignItems:'center', padding:20 }
+  ,calendarCard:{ width:'90%', maxWidth:420, backgroundColor:'#0f2234', borderRadius:16, padding:16, borderWidth:1, borderColor:'#1d3d57' }
+  ,calendarNav:{ color:'#fff', fontSize:18, fontWeight:'700', paddingHorizontal:12 }
+  ,calendarMonthLabel:{ color:'#fff', fontSize:16, fontWeight:'700' }
+  ,calendarDayHeaderRow:{ flexDirection:'row', marginTop:10 }
+  ,calendarDayHeader:{ flex:1, textAlign:'center', color:'#90caf9', fontSize:11, fontWeight:'600', paddingVertical:4 }
+  ,calendarCell:{ flex:1, aspectRatio:1, margin:2, borderRadius:10, backgroundColor:'#17364d', justifyContent:'center', alignItems:'center' }
+  ,calendarCellEmpty:{ flex:1, aspectRatio:1, margin:2, borderRadius:10 }
+  ,calendarCellText:{ color:'#90caf9', fontSize:13, fontWeight:'600' }
+  ,calendarCellStart:{ backgroundColor:'#1976d2' }
+  ,stadiumGenerateBtn:{ backgroundColor:'#1976d2', borderRadius:16, paddingVertical:14, alignItems:'center', justifyContent:'center', shadowColor:'#000', shadowOpacity:0.25, shadowRadius:6, elevation:3 }
+  ,stadiumGenerateText:{ color:'#fff', fontSize:16, fontWeight:'700', letterSpacing:0.5 }
+  ,calendarCellEnd:{ backgroundColor:'#1976d2' }
+  ,calendarCellInRange:{ backgroundColor:'#1b4a6d' }
+  ,calendarAction:{ color:'#64b5f6', fontSize:13, fontWeight:'700' }
 });
 
 export default CreateSlotsScreen;
