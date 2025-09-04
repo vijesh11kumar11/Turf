@@ -96,10 +96,11 @@ const FieldCanvas: React.FC<FieldCanvasProps> = ({ units, onSelect, onMove, onRe
     const stripeCount = 8;
     const stripeW = fieldW / stripeCount;
     // Double‑tap full selection anywhere on field background
-    const handleFieldTap = () => {
+  const handleFieldTap = () => {
       const now = Date.now();
       if(now - footballTapRef.current < 320){
-        onSelect(fullUnit!.id);
+    // double tap toggles full selection
+    onSelect(fullUnit!.id);
       }
       footballTapRef.current = now;
     };
@@ -252,10 +253,10 @@ const FieldCanvas: React.FC<FieldCanvasProps> = ({ units, onSelect, onMove, onRe
           {badmintonUnits.sort((a,b)=> a.name.localeCompare(b.name,undefined,{numeric:true})).map((u, idx)=> {
             const x = courtsBaseX + idx*(courtW + laneGap);
             const selected = !!u.selected || bundleSelected; // highlight all when bundle selected
-            return (
+      return (
               <G key={u.id}>
                 {/* Outer boundary */}
-                <Rect x={x} y={courtsBaseY} width={courtW} height={courtH} rx={12} ry={12} fill={selected? 'rgba(255,255,255,0.10)':'rgba(255,255,255,0.05)'} stroke={selected? '#ffffff':'#b2ebf2'} strokeWidth={selected?3:1.6} onPress={()=> onSelect(u.id)} />
+        <Rect x={x} y={courtsBaseY} width={courtW} height={courtH} rx={12} ry={12} fill={selected? 'rgba(255,255,255,0.10)':'rgba(255,255,255,0.05)'} stroke={selected? '#ffffff':'#b2ebf2'} strokeWidth={selected?3:1.6} onPress={()=> onSelect(u.id)} />
                 {/* Inner markings (simplified) */}
                 <Line x1={x+8} y1={courtsBaseY + courtH/2} x2={x+courtW-8} y2={courtsBaseY + courtH/2} stroke="#ffffff" strokeWidth={2} />
                 <Line x1={x+courtW/2} y1={courtsBaseY+8} x2={x+courtW/2} y2={courtsBaseY+courtH-8} stroke="#ffffff" strokeDasharray="6 6" strokeOpacity={0.45} strokeWidth={1.4} />
@@ -301,7 +302,7 @@ const FieldCanvas: React.FC<FieldCanvasProps> = ({ units, onSelect, onMove, onRe
       <View style={{ width, height, alignSelf:'center' }}>
         <Svg width={width} height={height}>
           <Rect x={0} y={0} width={width} height={height} rx={18} ry={18} fill="#06131d" />
-          <Rect x={fieldX} y={fieldY} width={fieldW} height={fieldH} rx={18} ry={18} fill="#0d4a24" stroke={bundleSelected? '#ffeb3b':'#34d399'} strokeWidth={bundleSelected?4:2} onPress={handleTap} />
+          <Rect x={fieldX} y={fieldY} width={fieldW} height={fieldH} rx={18} ry={18} fill="#0d4a24" stroke={bundleSelected? '#ffeb3b':'#34d399'} strokeWidth={bundleSelected?4:2} onPress={handleTap} {...(Platform.OS==='web'? {cursor:'pointer'}: {})} />
           {/* Subtle lateral shading */}
           {Array.from({length:6},(_,i)=> (
             <Rect key={i} x={fieldX} y={fieldY + i*(fieldH/6)} width={fieldW} height={fieldH/6} fill={i%2? 'rgba(255,255,255,0.02)':'rgba(0,0,0,0.05)'} />
@@ -312,7 +313,7 @@ const FieldCanvas: React.FC<FieldCanvasProps> = ({ units, onSelect, onMove, onRe
             const stumpBoxH = laneH * 0.10;
             return (
               <G key={u.id}>
-                <Rect x={x} y={lanesBaseY} width={laneW} height={laneH} fill={selected? 'rgba(255,255,255,0.09)':'rgba(255,255,255,0.04)'} stroke={selected? '#ffffff':'#6ee7b7'} strokeWidth={selected?3:1.4} onPress={()=> onSelect(u.id)} rx={10} ry={10} />
+                <Rect x={x} y={lanesBaseY} width={laneW} height={laneH} fill={selected? 'rgba(255,255,255,0.09)':'rgba(255,255,255,0.04)'} stroke={selected? '#ffffff':'#6ee7b7'} strokeWidth={selected?3:1.4} onPress={()=> onSelect(u.id)} rx={10} ry={10} {...(Platform.OS==='web'? {cursor:'pointer'}: {})} />
                 {/* Center pitch strip */}
                 <Rect x={x + laneW*0.28} y={lanesBaseY} width={laneW*0.44} height={laneH} fill={'rgba(255,255,255,0.05)'} />
                 {/* Stumps area */}
@@ -327,7 +328,7 @@ const FieldCanvas: React.FC<FieldCanvasProps> = ({ units, onSelect, onMove, onRe
             const badgeW=100, badgeH=22; const badgeX = width/2 - badgeW/2; const rawY = fieldY - 26; const badgeY = rawY < 4 ? 4 : rawY; const labelY = badgeY + (badgeH/2) + 1;
             return (
               <>
-                <Rect x={badgeX} y={badgeY} width={badgeW} height={badgeH} rx={11} ry={11} fill={bundleSelected? '#ffeb3b':'#166534'} stroke="#ffffff" strokeWidth={1.5} onPress={()=> onSelect(cricketBundle!.id)} />
+                <Rect x={badgeX} y={badgeY} width={badgeW} height={badgeH} rx={11} ry={11} fill={bundleSelected? '#ffeb3b':'#166534'} stroke="#ffffff" strokeWidth={1.5} onPress={()=> onSelect(cricketBundle!.id)} {...(Platform.OS==='web'? {cursor:'pointer'}: {})} />
                 <SvgText x={width/2} y={labelY} fontSize={10} fontWeight={'600'} fill={bundleSelected? '#1c1917':'#ffffff'} textAnchor='middle'>All Nets</SvgText>
               </>
             );

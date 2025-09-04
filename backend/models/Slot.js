@@ -3,6 +3,8 @@ const mongoose = require('mongoose');
 const SlotSchema = new mongoose.Schema({
   owner: { type: mongoose.Schema.Types.ObjectId, ref: 'Owner', required: true },
   turf: { type: mongoose.Schema.Types.ObjectId, ref: 'Turf' },
+  // Optional link to a specific layout unit (atomic court) or bundle; null for legacy single-surface slots
+  unit: { type: mongoose.Schema.Types.ObjectId, ref: 'TurfUnit', index: true },
   date: { type: Date, required: true }, // midnight truncated (local)
   startTime: { type: Date, required: true },
   endTime: { type: Date, required: true },
@@ -24,7 +26,8 @@ const SlotSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now }
 });
 
-SlotSchema.index({ owner:1, startTime:1, durationMinutes:1 }, { unique: true });
+// Unique per owner/unit(start null treated same) + startTime + duration
+SlotSchema.index({ owner:1, unit:1, startTime:1, durationMinutes:1 }, { unique: true });
 SlotSchema.index({ date:1, owner:1 });
 
 SlotSchema.pre('save', function(next){ this.updatedAt = new Date(); next(); });

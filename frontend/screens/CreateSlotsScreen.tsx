@@ -91,6 +91,45 @@ const CreateSlotsScreen: React.FC = () => {
   const toast = useToast();
   const [layoutLoading,setLayoutLoading] = useState(false);
   const [selectedUnitIds,setSelectedUnitIds] = useState<string[]>([]);
+  // Number of visible atomic units per sport (limits nets/courts shown). Default: only football turf.
+  const [sportDisplayCounts, setSportDisplayCounts] = useState<Record<string, number>>({ football:1 });
+  const [showAddSport, setShowAddSport] = useState(false);
+  const optionalSportsAdded = useMemo(()=> Object.keys(sportDisplayCounts).filter(s=> s!=='football'), [sportDisplayCounts]);
+  const sportKey = React.useCallback((sp?:string)=> {
+    if(!sp) return '';
+    if(sp==='cricket') return 'cricket_nets';
+    if(sp==='cricket_nets') return 'cricket_nets';
+    if(sp.startsWith('badminton')) return 'badminton';
+    if(sp==='swimming_pool' || sp==='swimming') return 'swimming';
+    return sp;
+  },[]);
+  // Prune selections whenever display counts change so hidden units/bundles are not kept selected
+  useEffect(()=> {
+    if(!layoutUnits.length) return;
+    setSelectedUnitIds(prev => {
+      const next = prev.filter(id => {
+        const u = layoutUnits.find(x=> x._id===id);
+        if(!u) return false;
+        const sp = sportKey(u.metadata?.sport);
+        if(sp && sp!=='football' && !sportDisplayCounts[sp]) return false; // sport removed
+        if(u.kind==='UNIT' && sp && sp!=='football') {
+          const limit = sportDisplayCounts[sp];
+            if(!limit) return false;
+          const m = /(\d+)/.exec(u.name||'');
+          if(m){ const idx = parseInt(m[1],10); if(idx>limit) return false; }
+        }
+        return true;
+      });
+      // Also drop bundle if any of its children got removed (ensures clean state)
+      return next.filter(id => {
+        const u = layoutUnits.find(x=> x._id===id);
+        if(!u || u.kind!=='BUNDLE') return true;
+        const childIds = (u.childUnits||[]).map((c:any)=> c.toString());
+  const anyMissing = childIds.some((cid:string) => !next.includes(cid));
+        return !anyMissing; // remove bundle if any child missing
+      });
+    });
+  }, [sportDisplayCounts, layoutUnits, sportKey]);
   const [includeBundles,setIncludeBundles] = useState(true);
   const [bundlePricingStrategy,setBundlePricingStrategy] = useState<'EXPLICIT'|'SUM'|'SUM_MULTIPLIER'>('EXPLICIT');
   const [sumMultiplier,setSumMultiplier] = useState('1');
@@ -110,6 +149,8 @@ const CreateSlotsScreen: React.FC = () => {
   const applyAllUnits = false;
   const [slotDetail,setSlotDetail] = useState<{ unitId:string; hour:number; date:string }|null>(null);
   const [conflictUnits,setConflictUnits] = useState<Set<string>>(new Set());
+  // Layout error state (if units fetch fails or layout disabled on server)
+  const [layoutError,setLayoutError] = useState<string|undefined>();
   // Multi-sport filtering (advanced enhancement)
   const [selectedSports,setSelectedSports] = useState<string[]>([]); // empty => all
   // Multi-day timeline toggle
@@ -128,6 +169,7 @@ const CreateSlotsScreen: React.FC = () => {
     (async()=> {
       try {
         setLayoutLoading(true);
+        setLayoutError(undefined);
         const token = await AsyncStorage.getItem('authToken');
         if(!token) return;
         const res = await axios.get(`${API_BASE_URL}/owner/layout/units`, { headers:{ Authorization:`Bearer ${token}` }});
@@ -138,12 +180,22 @@ const CreateSlotsScreen: React.FC = () => {
           if(res.data.appliedTemplate){ setLastTemplate(res.data.appliedTemplate); }
           if(typeof res.data.revenueGoal === 'number') setRevenueGoal(res.data.revenueGoal);
           if(enabled){
-            // Preselect atomic units by default
             const atomic = res.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
             setSelectedUnitIds(atomic);
           }
+        } else {
+          setLayoutError('No units data returned');
         }
-      } catch(e){ /* silent */ } finally { setLayoutLoading(false); }
+      } catch(e:any){
+        const status = e?.response?.status;
+        if(status===401){
+          setLayoutError('Not authenticated or token expired. Please log out and login again as owner.');
+        } else if(status===403){
+          setLayoutError('Permission denied. Ensure you are logged in with an owner account.');
+        } else {
+          setLayoutError(e.response?.data?.error || e.message || 'Failed to load layout');
+        }
+      } finally { setLayoutLoading(false); }
     })();
   },[]);
 
@@ -215,9 +267,22 @@ const CreateSlotsScreen: React.FC = () => {
 
   const canvasUnits = useMemo(()=> {
     if(!layoutEnabled) return [] as any[];
-  // Start from active units only (exclude deactivated halves/full after merge)
-  const rawAll = selectedSports.length? layoutUnits.filter((u:any)=> selectedSports.includes(u.metadata?.sport||'')) : layoutUnits;
-  const all = rawAll.filter((u:any)=> u.active !== false);
+    const normalizedSel = selectedSports.length ? selectedSports : [];
+    const rawAll = normalizedSel.length
+      ? layoutUnits.filter((u:any)=> normalizedSel.includes(sportKey(u.metadata?.sport)||''))
+      : layoutUnits;
+    const allPre = rawAll.filter((u:any)=> u.active !== false);
+    const all = allPre.filter((u:any)=> {
+      const sp = sportKey(u.metadata?.sport);
+      if(sp && sp!=='football' && !sportDisplayCounts[sp]) return false; // hide sports not added
+      const limit = sportDisplayCounts[sp];
+      if(!limit) return sp==='football'? true : false; // if sport added it will have a limit
+      if(u.kind==='BUNDLE') return true;
+      const m = /(\d+)/.exec(u.name||'');
+      if(!m) return true;
+      const idx = parseInt(m[1],10);
+      return idx <= limit;
+    });
     // If single football turf active (TURF_MAIN active) keep only that for canvas to avoid showing halves/full prematurely
     const singleFootballActive = all.some((u:any)=> u.code==='TURF_MAIN' && u.active !== false);
     let sourceUnits = all;
@@ -225,6 +290,15 @@ const CreateSlotsScreen: React.FC = () => {
       const main = all.filter((u:any)=> u.code==='TURF_MAIN');
       if(main.length){ sourceUnits = main; }
     }
+    // Order: football units first, then cricket, then badminton for consistency
+    const orderPriority = (u:any) => {
+      const sk = sportKey(u.metadata?.sport);
+      if(sk==='football') return 0;
+      if(sk==='cricket_nets') return 1;
+      if(sk==='badminton') return 2;
+      return 5;
+    };
+    sourceUnits.sort((a:any,b:any)=> orderPriority(a)-orderPriority(b) || (a.name||'').localeCompare(b.name||'',undefined,{numeric:true}));
     const count = sourceUnits.length || 1;
     return sourceUnits.map((u:any, idx:number)=> {
       const pos = u.metadata?.position;
@@ -242,24 +316,42 @@ const CreateSlotsScreen: React.FC = () => {
         color: u.kind==='BUNDLE'? '#6c5ce7':'#0984e3'
       };
     });
-  },[layoutUnits, selectedCanvasUnit, selectedUnitIds.join(','), layoutEnabled, selectedSports]);
+  },[layoutUnits, selectedCanvasUnit, selectedUnitIds.join(','), layoutEnabled, selectedSports, sportDisplayCounts]);
 
   // Multi-sport grid mode whenever >1 active sport (either all or filtered selection)
-  const distinctSports = useMemo(()=> Array.from(new Set(layoutUnits.map(u=> u.metadata?.sport).filter(Boolean))), [layoutUnits]);
+  // Normalize & filter sports: only football + added optional sports count
+  const distinctSports = useMemo(()=> {
+    const norm = new Set<string>();
+    layoutUnits.forEach(u=> {
+      const sk = sportKey(u.metadata?.sport);
+      if(!sk) return;
+      if(sk==='football' || sportDisplayCounts[sk]) norm.add(sk); // keep only added sports
+    });
+    return Array.from(norm);
+  },[layoutUnits, sportDisplayCounts, sportKey]);
   const activeSports = useMemo(()=> {
     if(selectedSports.length){
-      return Array.from(new Set(layoutUnits.filter(u=> selectedSports.includes(u.metadata?.sport||''))
-        .map(u=> u.metadata?.sport)
-        .filter(Boolean)));
+      // selectedSports already stores normalized keys
+      return selectedSports.filter(sk=> sk==='football' || sportDisplayCounts[sk]);
     }
     return distinctSports;
-  },[selectedSports, layoutUnits, distinctSports]);
+  },[selectedSports, distinctSports, sportDisplayCounts]);
   const multiSportGridMode = layoutEnabled && activeSports.length>1;
   const sportCanvasMap = useMemo(()=> {
     if(!multiSportGridMode) return {} as Record<string, any[]>;
     const map: Record<string, any[]> = {};
     activeSports.forEach(sp=> {
-  const sportUnits = layoutUnits.filter(u=> u.metadata?.sport===sp && u.active !== false);
+      if(sp!=='football' && !sportDisplayCounts[sp as string]) return; // skip un-added
+      const sportUnitsAll = layoutUnits.filter(u=> sportKey(u.metadata?.sport)===sp && u.active !== false);
+      const limit = sportDisplayCounts[sp as string];
+      const sportUnits = sportUnitsAll.filter(u=> {
+        if(!limit) return false; // un-added already skipped
+        if(u.kind==='BUNDLE') return true;
+        const m = /(\d+)/.exec(u.name||'');
+        if(!m) return true;
+        const idx = parseInt(m[1],10);
+        return idx <= limit;
+      });
       const count = sportUnits.length || 1;
       map[sp as string] = sportUnits.map((u:any, idx:number)=> {
         const base = { x:0.05, y: (idx*(0.9/count))+0.05, w:0.4, h:0.8/count };
@@ -279,7 +371,7 @@ const CreateSlotsScreen: React.FC = () => {
       });
     });
     return map;
-  },[multiSportGridMode, layoutUnits, selectedCanvasUnit, selectedUnitIds.join(','), activeSports]);
+  },[multiSportGridMode, layoutUnits, selectedCanvasUnit, selectedUnitIds.join(','), activeSports, sportDisplayCounts, sportKey]);
 
   // Unified card dimensions for multi-sport row (keeps visual rhythm)
   const SPORT_CANVAS_W = 320;
@@ -337,32 +429,76 @@ const CreateSlotsScreen: React.FC = () => {
 
   const toggleSelectUnit=(id:string)=> {
     const unit = layoutUnits.find(u=> u._id===id);
-    if(!unit){ setSelectedUnitIds(prev=> prev); return; }
-    setSelectedUnitIds(prev=> {
-      const has = prev.includes(id);
-      // Bundle logic: selecting bundle selects all children; deselecting removes them
-      if(unit.kind==='BUNDLE' && Array.isArray(unit.childUnits)){
-        const childIds = unit.childUnits.map((c:any)=> c.toString());
-        if(has){
-          // remove bundle and its children
-            return prev.filter(x=> x!==id && !childIds.includes(x));
-        } else {
-          const next = new Set([...prev, id, ...childIds]);
-          return Array.from(next);
-        }
+    if(!unit) return;
+
+    // --- BUNDLE CLICK (e.g., All Nets) ---
+    if(unit.kind==='BUNDLE') {
+      // Only visible children participate in bundle logic (respect sportDisplayCounts)
+      const childIdsRaw = (unit.childUnits||[]).map((c:any)=> c.toString());
+      const childIds = childIdsRaw.filter((cid:string)=> {
+        const cu = layoutUnits.find(u=> u._id===cid);
+        if(!cu) return false;
+        const sp = cu.metadata?.sport;
+        if(!sp) return true;
+        const limit = sportDisplayCounts[sp];
+        if(!limit) return true;
+        const m = /(\d+)/.exec(cu.name||'');
+        if(!m) return true; const idx = parseInt(m[1],10); return idx <= limit;
+      });
+      const bundleSelected = selectedUnitIds.includes(id);
+      const allChildrenSelected = childIds.every((cid:any)=> selectedUnitIds.includes(cid));
+      if(bundleSelected || allChildrenSelected){
+        // Clear bundle + all its children (deselect everything in that group)
+        setSelectedUnitIds(prev=> prev.filter(x=> x!==id && !childIds.includes(x)));
+      } else {
+        // Full select: bundle + all children
+        setSelectedUnitIds(prev=> {
+          const filtered = prev.filter(x=> x!==id && !childIds.includes(x));
+          return Array.from(new Set([...filtered, id, ...childIds]));
+        });
       }
-      // Non-bundle: toggle and optionally auto-select parent bundle if all children selected
-      let next = has? prev.filter(x=> x!==id) : [...prev,id];
-      // Auto promote to bundle selection when all children of a bundle are selected
-      layoutUnits.filter(u=> u.kind==='BUNDLE').forEach(b=> {
-        const childIds = (b.childUnits||[]).map((c:any)=> c.toString());
-        if(childIds.length && childIds.every((cid:string)=> next.includes(cid))){
-          if(!next.includes(b._id)) next.push(b._id); // add bundle
-        } else if(next.includes(b._id) && childIds.some((cid:string)=> !next.includes(cid))){
-          // if bundle selected but not all children, we can keep or remove; choose keep for clarity
+      return;
+    }
+
+    // --- CHILD (atomic unit) CLICK ---
+    // Multi-select behaviour with auto bundle detection.
+    const parentBundles = layoutUnits.filter(b=> b.kind==='BUNDLE' && (b.childUnits||[]).map((c:any)=> c.toString()).includes(id));
+    setSelectedUnitIds(prev=> {
+      let next = [...prev];
+      const already = next.includes(id);
+
+      // If any parent bundle currently selected, remove those bundles first (dropping outer highlight) but keep their children for toggling logic.
+      parentBundles.forEach(b=> { if(next.includes(b._id)) next = next.filter(x=> x!==b._id); });
+
+      if(already) {
+        // Toggle off this child
+        next = next.filter(x=> x!==id);
+      } else {
+        // Add this child
+        next.push(id);
+      }
+
+      // For each parent bundle: if all children now selected, add bundle id; if not all, ensure bundle id absent.
+      parentBundles.forEach(b=> {
+        const childIds = (b.childUnits||[]).map((c:any)=> c.toString()).filter((cid:string)=> {
+          const cu = layoutUnits.find(u=> u._id===cid);
+          if(!cu) return false;
+          const sp = cu.metadata?.sport;
+          if(!sp) return true;
+          const limit = sportDisplayCounts[sp];
+          if(!limit) return true;
+          const m = /(\d+)/.exec(cu.name||'');
+          if(!m) return true; const idx = parseInt(m[1],10); return idx <= limit;
+        });
+        const allSelected = childIds.length>0 && childIds.every((cid:any)=> next.includes(cid));
+        if(allSelected) {
+          if(!next.includes(b._id)) next.push(b._id);
+        } else {
+          next = next.filter(x=> x!==b._id); // ensure not present
         }
       });
-      return next;
+
+      return Array.from(new Set(next));
     });
   };
   const selectAllKind=(kind:'UNIT'|'BUNDLE')=> {
@@ -1401,6 +1537,52 @@ const CreateSlotsScreen: React.FC = () => {
         ))}
       </View>
 
+      {!layoutEnabled && !layoutLoading && (
+        <View style={[styles.section,{marginTop:16, borderColor:'#c62828', backgroundColor:'#fff5f5'}]}>
+          <Text style={[styles.subTitle,{color:'#c62828'}]}>Stadium / Ground Layout Disabled</Text>
+          <Text style={{fontSize:12, color:'#444', marginTop:4}}>Enable layout to design units (full court, halves, nets, courts) and visualize slots per ground. You can still create simple slots below without enabling.</Text>
+          {!!layoutError && <Text style={{fontSize:11, color:'#b71c1c', marginTop:6}}>{layoutError}</Text>}
+          <TouchableOpacity
+            style={([styles.modeBtnSmall,{marginTop:10, alignSelf:'flex-start', backgroundColor:'#c62828', borderColor:'#8e0000'}])}
+            onPress={async ()=> {
+              try {
+                const token = await AsyncStorage.getItem('authToken'); if(!token) return;
+                const res = await axios.post(`${API_BASE_URL}/owner/layout/enable`, {}, { headers:{ Authorization:`Bearer ${token}` }});
+                if(res.data?.layoutEnabled){
+                  setLayoutEnabled(true);
+                  // refetch units
+                  try {
+                    const ures = await axios.get(`${API_BASE_URL}/owner/layout/units`, { headers:{ Authorization:`Bearer ${token}` }});
+                    if(Array.isArray(ures.data?.units)){
+                      setLayoutUnits(ures.data.units);
+                      const atomic = ures.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
+                      setSelectedUnitIds(atomic);
+                    }
+                  } catch{ /* ignore */ }
+                  toast.show('Layout enabled', { kind:'success' });
+                }
+              } catch(e:any){
+                Alert.alert('Layout', e.response?.data?.error || e.message);
+              }
+            }}
+          >
+            <Text style={styles.modeBtnSmallText}>Enable Layout</Text>
+          </TouchableOpacity>
+          {layoutError && /Not authenticated|Permission denied|token expired/i.test(layoutError) && (
+            <TouchableOpacity
+              style={([styles.modeBtnSmall,{marginTop:10, alignSelf:'flex-start', backgroundColor:'#1565c0', borderColor:'#0d47a1'}])}
+              onPress={async ()=> {
+                await AsyncStorage.multiRemove(['authToken','userRole','userPhone','username']);
+                toast.show('Please login again as owner', { kind:'info' });
+                try { (nav as any).navigate('OwnerEmailLogin'); } catch{ /* ignore */ }
+              }}
+            >
+              <Text style={styles.modeBtnSmallText}>Re-Login (Owner)</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+
       {layoutLoading && (
         <View style={{marginTop:12, flexDirection:'row', alignItems:'center', gap:8}}>
           <ActivityIndicator size="small" color="#1976d2" />
@@ -1411,32 +1593,74 @@ const CreateSlotsScreen: React.FC = () => {
         <View style={[styles.section,{marginTop:16}]}> 
           <Text style={styles.subTitle}>Layout Units</Text>
           <Text style={{fontSize:11, color:'#555'}}>Select which units to generate slots for. Bundles can be synthesized if Include Bundles is ON.</Text>
-          {/* Quick sport template application */}
+          {/* Add Other Sports (default only football visible) */}
           <View style={{marginTop:10}}>
-            <Text style={styles.smallLabel}>Apply Sport Template</Text>
-            <View style={styles.rowWrap}>
-              {['football','cricket_nets','badminton'].map(sp=> {
-                const label = sp==='football'? 'turf' : sp.replace('_',' ');
-                const active = lastTemplate===sp;
-                return (
-                  <TouchableOpacity
-                    key={sp}
-                    disabled={applyingTemplate}
-                    onPress={async ()=> {
-                      // If already active, treat as deselect toggle (no API call)
-                      if(active){
-                        setLastTemplate(undefined);
-                        toast.show('Template deselected (units remain)', { kind:'info' });
-                        return;
-                      }
-                      try {
-                        setApplyingTemplate(true);
-                        const token = await AsyncStorage.getItem('authToken'); if(!token) return;
-                        const res = await axios.post(`${API_BASE_URL}/owner/layout/apply-template`, { sport: sp }, { headers:{ Authorization:`Bearer ${token}` }});
-                        if(res.data?.pricingPreset){
-                          if(mode==='today'){
-                            setSingleDayPricing(prev=> ({ ...prev, ...res.data.pricingPreset.singleDay }));
-                          } else {
+            {!showAddSport && (
+              <TouchableOpacity
+                onPress={()=> setShowAddSport(true)}
+                style={[styles.modeBtnSmall,{alignSelf:'flex-start', backgroundColor:'#1565c0', borderColor:'#0d47a1'}]}
+              >
+                <Text style={styles.modeBtnSmallText}>{optionalSportsAdded.length? 'Manage Sports':'Add Other Sports'}</Text>
+              </TouchableOpacity>
+            )}
+            {showAddSport && (
+              <View style={{marginTop:8, padding:12, backgroundColor:'#f5f8fa', borderRadius:12, borderWidth:1, borderColor:'#d0d7de', gap:14}}>
+                {['cricket_nets','badminton','swimming'].map(sp=> {
+                  const label = sp==='cricket_nets'? 'Cricket Nets' : sp==='badminton'? 'Badminton Courts' : 'Swimming Pool';
+                  const added = !!sportDisplayCounts[sp];
+                  return (
+                    <View key={sp} style={{gap:6}}>
+                      <Text style={{fontSize:12, fontWeight:'600'}}>{label}</Text>
+                      {sp==='swimming'? (
+                        <TouchableOpacity disabled={added} onPress={()=> setSportDisplayCounts(c=> ({...c, [sp]:1}))} style={[styles.modeBtnSmall, added && {opacity:0.5}]}>
+                          <Text style={styles.modeBtnSmallText}>{added? 'Added':'Add'}</Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <View style={{flexDirection:'row', flexWrap:'wrap', gap:6}}>
+                          {[1,2,3,4].map(n=> (
+                            <TouchableOpacity key={n} onPress={()=> setSportDisplayCounts(c=> ({...c, [sp]: n}))} style={([styles.unitChip, sportDisplayCounts[sp]===n && styles.unitChipActive]).filter(Boolean)}>
+                              <Text style={[styles.unitChipText, sportDisplayCounts[sp]===n && {color:'#fff'}]}>{n}</Text>
+                            </TouchableOpacity>
+                          ))}
+                          {!added && (
+                            <TouchableOpacity onPress={()=> !sportDisplayCounts[sp] && setSportDisplayCounts(c=> ({...c, [sp]:1}))} style={[styles.modeBtnSmall,{backgroundColor:'#2e7d32', borderColor:'#1b5e20'}]}>
+                              <Text style={styles.modeBtnSmallText}>Add</Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+                <View style={{flexDirection:'row', justifyContent:'flex-end'}}>
+                  <TouchableOpacity onPress={()=> setShowAddSport(false)} style={styles.modeBtnSmall}><Text style={styles.modeBtnSmallText}>Close</Text></TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </View>
+          {/* Quick sport template application - hidden in 'today' mode for cleaner UI */}
+          {mode !== 'today' && (
+            <View style={{marginTop:10}}>
+              <Text style={styles.smallLabel}>Apply Sport Template</Text>
+              <View style={styles.rowWrap}>
+                {['football','cricket_nets','badminton'].map(sp=> {
+                  const label = sp==='football'? 'turf' : sp.replace('_',' ');
+                  const active = lastTemplate===sp;
+                  return (
+                    <TouchableOpacity
+                      key={sp}
+                      disabled={applyingTemplate}
+                      onPress={async ()=> {
+                        if(active){
+                          setLastTemplate(undefined);
+                          toast.show('Template deselected (units remain)', { kind:'info' });
+                          return;
+                        }
+                        try {
+                          setApplyingTemplate(true);
+                          const token = await AsyncStorage.getItem('authToken'); if(!token) return;
+                          const res = await axios.post(`${API_BASE_URL}/owner/layout/apply-template`, { sport: sp }, { headers:{ Authorization:`Bearer ${token}` }});
+                          if(res.data?.pricingPreset){
                             setPatternPricing((p:any)=> ({
                               weekday:{
                                 day:{ ...p.weekday.day, ...(res.data.pricingPreset.pattern?.weekday?.day||{}) },
@@ -1447,39 +1671,35 @@ const CreateSlotsScreen: React.FC = () => {
                                 evening:{ ...p.weekend.evening, ...(res.data.pricingPreset.pattern?.weekend?.evening||{}) }
                               }
                             }));
+                            if(res.data.pricingPreset.bundleDiscount){
+                              setBundlePricingStrategy('SUM_MULTIPLIER');
+                              setSumMultiplier(String(res.data.pricingPreset.bundleDiscount));
+                            }
                           }
-                          if(res.data.pricingPreset.bundleDiscount){
-                            setBundlePricingStrategy('SUM_MULTIPLIER');
-                            setSumMultiplier(String(res.data.pricingPreset.bundleDiscount));
-                          }
-                        }
-                        setLastTemplate(sp);
-                        if(res.data?.alreadyApplied){
-                          toast.show('Template already applied earlier – pricing refreshed', { kind:'info' });
-                        } else {
-                          toast.show('Template applied', { kind:'success' });
-                        }
-                        try {
-                          const unitsRes = await axios.get(`${API_BASE_URL}/owner/layout/units`, { headers:{ Authorization:`Bearer ${token}` }});
-                          if(Array.isArray(unitsRes.data?.units)){
-                            setLayoutUnits(unitsRes.data.units);
-                            const atomic = unitsRes.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
-                            setSelectedUnitIds(atomic);
-                          }
-                        } catch(e) { /* ignore unit refresh error */ }
-                      } catch(e:any){
-                        Alert.alert('Template', e.response?.data?.error || e.message);
-                      } finally { setApplyingTemplate(false); }
-                    }}
-                    style={([styles.modeBtnSmall, active && styles.modeBtnSmallActive, applyingTemplate && {opacity:0.5}]).filter(Boolean)}
-                  >
-                    <Text style={styles.modeBtnSmallText}>{applyingTemplate && active? '...': label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
+                          setLastTemplate(sp);
+                          toast.show(res.data?.alreadyApplied? 'Template already applied earlier – pricing refreshed':'Template applied', { kind: res.data?.alreadyApplied? 'info':'success' });
+                          try {
+                            const unitsRes = await axios.get(`${API_BASE_URL}/owner/layout/units`, { headers:{ Authorization:`Bearer ${token}` }});
+                            if(Array.isArray(unitsRes.data?.units)){
+                              setLayoutUnits(unitsRes.data.units);
+                              const atomic = unitsRes.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
+                              setSelectedUnitIds(atomic);
+                            }
+                          } catch{/* ignore */}
+                        } catch(e:any){
+                          Alert.alert('Template', e.response?.data?.error || e.message);
+                        } finally { setApplyingTemplate(false); }
+                      }}
+                      style={([styles.modeBtnSmall, active && styles.modeBtnSmallActive, applyingTemplate && {opacity:0.5}]).filter(Boolean)}
+                    >
+                      <Text style={styles.modeBtnSmallText}>{applyingTemplate && active? '...': label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              {!!lastTemplate && <Text style={{fontSize:10, color:'#1976d2', marginTop:6}}>Applied {lastTemplate.replace('_',' ')} template. Review pricing below.</Text>}
             </View>
-            {!!lastTemplate && <Text style={{fontSize:10, color:'#1976d2', marginTop:6}}>Applied {lastTemplate.replace('_',' ')} template. Review pricing below.</Text>}
-          </View>
+          )}
           {/* Dynamic Football Split / Merge Toggle */}
           <View style={{marginTop:10}}>
             <Text style={styles.smallLabel}>Turf (Football) Layout</Text>
@@ -1499,20 +1719,21 @@ const CreateSlotsScreen: React.FC = () => {
             )}
             <TouchableOpacity style={styles.modeBtnSmall} onPress={()=> setSelectedUnitIds([])}><Text style={styles.modeBtnSmallText}>Clear</Text></TouchableOpacity>
           </View>
-          {/* Sport filter chips */}
+          {/* Sport filter chips (restricted to added sports) */}
           {(() => {
-            const sportVals = Array.from(new Set(layoutUnits.map(u=> u.metadata?.sport).filter(Boolean)));
-            if(sportVals.length===0) return null;
+            const labelFor = (sk:string) => sk==='football'? 'turf' : (sk==='cricket_nets'? 'cricket':'badminton');
+            const sportVals = distinctSports; // already filtered
+            if(sportVals.length<=1) return null; // no need filter bar when only football
             return (
               <View style={[styles.rowWrap,{marginTop:10}]}> 
                 <TouchableOpacity onPress={()=> setSelectedSports([])} style={([styles.modeBtnSmall, selectedSports.length===0 && styles.modeBtnSmallActive]).filter(Boolean)}>
                   <Text style={styles.modeBtnSmallText}>All Sports</Text>
                 </TouchableOpacity>
-        {sportVals.map(sp=> {
-                  const active = selectedSports.includes(sp as string);
+                {sportVals.map(sk=> {
+                  const active = selectedSports.includes(sk);
                   return (
-                    <TouchableOpacity key={sp as string} onPress={()=> setSelectedSports(prev=> active? prev.filter(s=> s!==sp) : [...prev, sp as string])} style={([styles.modeBtnSmall, active && styles.modeBtnSmallActive]).filter(Boolean)}>
-          <Text style={styles.modeBtnSmallText}>{sp==='football'? 'turf': sp}</Text>
+                    <TouchableOpacity key={sk} onPress={()=> setSelectedSports(prev=> active? prev.filter(s=> s!==sk) : [...prev, sk])} style={([styles.modeBtnSmall, active && styles.modeBtnSmallActive]).filter(Boolean)}>
+                      <Text style={styles.modeBtnSmallText}>{labelFor(sk)}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -1520,51 +1741,78 @@ const CreateSlotsScreen: React.FC = () => {
             );
           })()}
           <View style={styles.rowWrap}>
-            {(selectedSports.length? layoutUnits.filter(u=> selectedSports.includes(u.metadata?.sport||'')) : layoutUnits)
-              .filter(u=> {
-                // Hide halves & full until split active
+            {(() => {
+              // Build filtered list that hides un-added sports and enforces per-sport count limits
+              // IMPORTANT: use normalized sportKey for filtering; raw metadata.sport may be 'cricket'
+              // while selectedSports contains normalized key 'cricket_nets', causing empty results.
+              const source = selectedSports.length
+                ? layoutUnits.filter(u=> selectedSports.includes(sportKey(u.metadata?.sport)||''))
+                : layoutUnits;
+              const filtered = source.filter(u=> {
+                // Football split visibility rules
                 if(['HALF_A','HALF_B','FULL'].includes(u.code) && !footballSplitActive) return false;
-                // Hide single main turf when split active
                 if(u.code==='TURF_MAIN' && footballSplitActive) return false;
+                const sp = sportKey(u.metadata?.sport);
+                // Hide any non-football sport not explicitly added
+                if(sp && sp !== 'football' && !sportDisplayCounts[sp]) return false;
+                if(u.kind==='BUNDLE') {
+                  // For bundles ensure sport added (except football which is always present)
+                  return !(sp && sp !== 'football' && !sportDisplayCounts[sp]);
+                }
+                // Enforce count limit per sport (except football which we always show all active relevant units subject to split rules above)
+                if(sp && sp !== 'football') {
+                  const limit = sportDisplayCounts[sp];
+                  if(!limit) return false; // not added (safety)
+                  const m = /(\d+)/.exec(u.name||'');
+                  if(m) {
+                    const idx = parseInt(m[1],10);
+                    if(idx > limit) return false;
+                  }
+                }
                 return true;
-              })
-              .map(u=> {
-              const sel = selectedUnitIds.includes(u._id);
-              const isBundle = u.kind==='BUNDLE';
-              return (
-                <TouchableOpacity key={u._id} onPress={()=> toggleSelectUnit(u._id)} style={([styles.unitChip, sel && styles.unitChipActive, isBundle && {borderStyle:'dashed'}]).filter(Boolean)}> 
-                  <Text style={[styles.unitChipText, sel && {color:'#fff'}]}>{u.name || (u.label||u._id.slice(-4))}{isBundle? ' (B)': ''}</Text>
-                </TouchableOpacity>
-              );
-            })}
+              });
+              return filtered.map(u=> {
+                const sel = selectedUnitIds.includes(u._id);
+                const isBundle = u.kind==='BUNDLE';
+                return (
+                  <TouchableOpacity key={u._id} onPress={()=> toggleSelectUnit(u._id)} style={([styles.unitChip, sel && styles.unitChipActive, isBundle && {borderStyle:'dashed'}]).filter(Boolean)}> 
+                    <Text style={[styles.unitChipText, sel && {color:'#fff'}]}>{u.name || (u.label||u._id.slice(-4))}{isBundle? ' (B)': ''}</Text>
+                  </TouchableOpacity>
+                );
+              });
+            })()}
           </View>
           <View style={{marginTop:14}}>
-            <View style={{flexDirection:'row', justifyContent:'space-between', alignItems:'center'}}>
-              <Text style={{fontSize:13, fontWeight:'600'}}>Include Bundles</Text>
-              <Switch value={includeBundles} onValueChange={setIncludeBundles} />
-            </View>
-            {includeBundles && (
-              <View style={{marginTop:10}}>
-                <Text style={styles.smallLabel}>Bundle Pricing Strategy</Text>
-                <View style={styles.rowWrap}>
-                  {['EXPLICIT','SUM','SUM_MULTIPLIER'].map(ps=> (
-                    <TouchableOpacity key={ps} onPress={()=> setBundlePricingStrategy(ps as any)} style={([styles.modeBtnSmall, bundlePricingStrategy===ps && styles.modeBtnSmallActive]).filter(Boolean)}>
-                      <Text style={styles.modeBtnSmallText}>{ps.replace('_',' ')}</Text>
-                    </TouchableOpacity>
-                  ))}
+            {mode !== 'today' && (
+              <>
+                <View style={{flexDirection:'row', justifyContent:'space-between', alignItems:'center'}}>
+                  <Text style={{fontSize:13, fontWeight:'600'}}>Include Bundles</Text>
+                  <Switch value={includeBundles} onValueChange={setIncludeBundles} />
                 </View>
-                {bundlePricingStrategy==='SUM_MULTIPLIER' && (
-                  <View style={{flexDirection:'row', alignItems:'center', marginTop:8, gap:8}}>
-                    <Text style={{fontSize:12, fontWeight:'600'}}>Multiplier</Text>
-                    <TextInput style={[styles.input,{flex:0, width:100, marginTop:0}]} value={sumMultiplier} onChangeText={setSumMultiplier} keyboardType='numeric' placeholder='e.g. 0.9' />
+                {includeBundles && (
+                  <View style={{marginTop:10}}>
+                    <Text style={styles.smallLabel}>Bundle Pricing Strategy</Text>
+                    <View style={styles.rowWrap}>
+                      {['EXPLICIT','SUM','SUM_MULTIPLIER'].map(ps=> (
+                        <TouchableOpacity key={ps} onPress={()=> setBundlePricingStrategy(ps as any)} style={([styles.modeBtnSmall, bundlePricingStrategy===ps && styles.modeBtnSmallActive]).filter(Boolean)}>
+                          <Text style={styles.modeBtnSmallText}>{ps.replace('_',' ')}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    {bundlePricingStrategy==='SUM_MULTIPLIER' && (
+                      <View style={{flexDirection:'row', alignItems:'center', marginTop:8, gap:8}}>
+                        <Text style={{fontSize:12, fontWeight:'600'}}>Multiplier</Text>
+                        <TextInput style={[styles.input,{flex:0, width:100, marginTop:0}]} value={sumMultiplier} onChangeText={setSumMultiplier} keyboardType='numeric' placeholder='e.g. 0.9' />
+                      </View>
+                    )}
                   </View>
                 )}
-              </View>
+              </>
             )}
             <Text style={{marginTop:10, fontSize:11, color:'#555'}}>
               {selectedUnitIds.length} unit(s) selected.
               {selectedSports.length>0 && ` Filtering by ${selectedSports.join(', ')}.`}
-              {includeBundles? ' Bundle slots will be generated where all child units have slots.' : ' Bundles disabled.'}
+              {mode!=='today' && (includeBundles? ' Bundle slots will be generated where all child units have slots.' : ' Bundles disabled.')}
             </Text>
           </View>
         </View>
@@ -1791,6 +2039,21 @@ const CreateSlotsScreen: React.FC = () => {
           {mode==='week' && (
             <TextInput editable={false} style={[styles.input,{backgroundColor:'#e9ecef'}]} placeholder='End (auto)' value={computedWeekEnd} />
           )}
+          {/* Interactive canvas unit selection sync */}
+          <View style={{marginTop:18}}>
+            <FieldCanvas
+              units={(multiSportGridMode? []: canvasUnits).map(u=> ({...u, selected: selectedUnitIds.includes(u.id)}))}
+              onSelect={(id:string)=> {
+                // Reuse toggleSelectUnit so bundle+child logic stays consistent
+                toggleSelectUnit(id);
+              }}
+              width={560}
+              height={260}
+              heatmapEnabled={showHeatmap}
+              heatmapCounts={{}}
+              showTimeBlocks={false}
+            />
+          </View>
         </View>
       )}
   {mode==='today' && !layoutEnabled && (

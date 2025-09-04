@@ -96,8 +96,8 @@ const OwnerLayoutScreen: React.FC = () => {
       const headers = await authHeaders();
       await axios.post(`${API_BASE}/owner/slots/generate`, {
         mode: 'tomorrow',
-        singleDayPricing: { '60': 1000, '90': 1500 },
-        durations: [60,90],
+        singleDayPricing: { '60': 1000, '120': 1800 },
+        durations: [60,120],
         unitIds: [selectedId],
       }, { headers });
   await fetchUnits();

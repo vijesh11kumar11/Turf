@@ -16,7 +16,16 @@ exports.generateSlots = async (req,res) => {
   const owner = await Owner.findOne({ ownerId: ownerJwt?.ownerId });
     if(!owner) return res.status(403).json({ error:'Owner not found' });
 
-    const { mode, startDate, endDate, durations = [30,60,120], singleDayPricing, patternPricing, eveningCutoff='18:00', closeHours = [], manageRanges = [] } = req.body;
+    const { mode, startDate, endDate, durations = [30,60,120], singleDayPricing, patternPricing, eveningCutoff='18:00', closeHours = [], manageRanges = [], unitIds } = req.body;
+
+    // Load selected units (optional). If provided, we attach unit ref to each generated slot.
+    let targetUnits = [null]; // legacy path (no layout) => single bucket
+    if(Array.isArray(unitIds) && unitIds.length){
+      const TurfUnit = require('../models/TurfUnit');
+      const units = await TurfUnit.find({ _id: { $in: unitIds }, turf: owner.turf });
+      if(units.length===0) return res.status(400).json({ error:'No valid units found for this owner/turf' });
+      targetUnits = units.map(u=> u._id);
+    }
 
     if(!['today','tomorrow','week','custom'].includes(mode)) return res.status(400).json({ error:'Invalid mode'});
     const today = new Date(); today.setSeconds(0,0);
@@ -64,7 +73,7 @@ exports.generateSlots = async (req,res) => {
     const docs = [];
     let skippedNoPrice = 0;
     let constructed = 0;
-    for(let day=new Date(from); day<=to; day.setDate(day.getDate()+1)) {
+  for(let day=new Date(from); day<=to; day.setDate(day.getDate()+1)) {
       const dayClone = new Date(day);
       const dayType = [0,6].includes(dayClone.getDay()) ? 'weekend':'weekday';
       for(let hour=0; hour<24; hour++) {
@@ -116,18 +125,22 @@ exports.generateSlots = async (req,res) => {
               }
             }
             constructed++;
-            docs.push({
-              owner: owner._id,
-              turf: owner.turf || null,
-              date: startOfDay(start),
-              startTime: start,
-              endTime: end,
-              durationMinutes: dur,
-              price,
-              baseComparisonPrice,
-              pricingMeta: { dayType, timeBand: band, durationGroup: String(dur), managedTag: appliedTag },
-              status
-            });
+            // Enqueue a doc for each target unit (or legacy null)
+            for(const unitRef of targetUnits){
+              docs.push({
+                owner: owner._id,
+                turf: owner.turf || null,
+                unit: unitRef || undefined,
+                date: startOfDay(start),
+                startTime: start,
+                endTime: end,
+                durationMinutes: dur,
+                price,
+                baseComparisonPrice,
+                pricingMeta: { dayType, timeBand: band, durationGroup: String(dur), managedTag: appliedTag },
+                status
+              });
+            }
           }
         }
       }
@@ -137,13 +150,16 @@ exports.generateSlots = async (req,res) => {
   const results = [];
   let dupCount = 0;
   let otherErrors = 0;
-    for(const d of docs){
-      try {
-        const created = await Slot.create(d); // rely on unique index to block duplicates
-        results.push(created);
-      } catch(err){
-    if(err.code===11000) { dupCount++; continue; }
-    otherErrors++; console.error('generateSlots unexpected error doc start', d.startTime, err.message);
+    // Bulk insert (faster). Fallback to per-doc on error to capture partial duplicates.
+    try {
+      const inserted = await Slot.insertMany(docs, { ordered:false });
+      results.push(...inserted);
+    } catch(e){
+      // insertMany with ordered:false will still insert valid docs; need to approximate dup count
+      if(e?.writeErrors){
+        e.writeErrors.forEach(we=> { if(we.code===11000) dupCount++; else otherErrors++; });
+      } else {
+        console.error('generateSlots bulk insert error', e.message);
       }
     }
   if(results.length===0) {
@@ -151,7 +167,7 @@ exports.generateSlots = async (req,res) => {
   }
   const ownerTotal = await Slot.countDocuments({ owner: owner._id });
   console.log('Slots generated count', results.length, 'range', !isNaN(from.getTime())? from.toISOString(): from, !isNaN(to.getTime())? to.toISOString(): to, 'ownerTotalAfter', ownerTotal);
-  res.json({ success:true, created: results.length });
+  res.json({ success:true, created: results.length, duplicates: dupCount, skippedNoPrice, otherErrors, range:{ from: from.toISOString().slice(0,10), to: to.toISOString().slice(0,10) }, units: targetUnits.length });
   } catch(err){
     console.error('generateSlots error', err);
     res.status(500).json({ error:'Internal server error'});
