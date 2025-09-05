@@ -17,6 +17,13 @@ export interface TodaySlotsPanelProps {
   todayEditorMode: 'PRICE'|'CLOSE'|'OPEN';
   todayPriceInput: string;
   todayBasePrice: string;
+  // Split-aware base inputs (shown only when splitActive)
+  splitActive?: boolean;
+  halfBasePrice?: string;
+  fullBasePrice?: string;
+  // Editor dual inputs when pricing in split mode
+  todayPriceHalfInput?: string;
+  todayPriceFullInput?: string;
   stagedToday: any[];
   editingTodayId?: string;
   appliedToday?: any[]; // persisted after save
@@ -24,10 +31,15 @@ export interface TodaySlotsPanelProps {
   setTodayEditorMode: (m: 'PRICE'|'CLOSE'|'OPEN')=> void;
   setTodayPriceInput: (v: string)=> void;
   setTodayBasePrice: (v: string)=> void;
+  setHalfBasePrice?: (v: string)=> void;
+  setFullBasePrice?: (v: string)=> void;
+  setTodayPriceHalfInput?: (v: string)=> void;
+  setTodayPriceFullInput?: (v: string)=> void;
   setShowTodayEditor: (b: boolean)=> void;
   quickCloseAll: ()=> void;
   quickOpenAll: ()=> void;
   quickSetBasePrice: ()=> void;
+  quickSetBasePriceValue?: (v: string)=> void;
   selectBlock: (from:number,to:number)=> void;
   toggleTodayHour: (idx:number)=> void;
   clearTodaySelection: ()=> void;
@@ -41,6 +53,8 @@ export interface TodaySlotsPanelProps {
   contiguousGroups: (indices:number[])=> number[][];
   idxToLabel: (i:number)=> string;
   theme?: 'light' | 'stadium'; // optional dark variant when embedded in Stadium View
+  // Split price overrides per slot index (optimistic UI)
+  splitOverrides?: Record<number,{half?:number; full?:number}>;
 }
 
 const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
@@ -51,6 +65,11 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
     todayEditorMode,
     todayPriceInput,
     todayBasePrice,
+  splitActive=false,
+  halfBasePrice='',
+  fullBasePrice='',
+  todayPriceHalfInput='',
+  todayPriceFullInput='',
   stagedToday,
   editingTodayId,
   appliedToday=[],
@@ -58,9 +77,14 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
     setTodayEditorMode,
     setTodayPriceInput,
     setTodayBasePrice,
+  setHalfBasePrice,
+  setFullBasePrice,
+  setTodayPriceHalfInput,
+  setTodayPriceFullInput,
     quickCloseAll,
     quickOpenAll,
     quickSetBasePrice,
+  quickSetBasePriceValue,
     selectBlock,
     toggleTodayHour,
     clearTodaySelection,
@@ -73,7 +97,8 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
     saveTodayChanges,
     contiguousGroups,
     idxToLabel,
-    theme='light'
+  theme='light',
+  splitOverrides
   } = props;
 
   const isStadium = theme==='stadium';
@@ -84,6 +109,8 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
   const darkBtnActive = { backgroundColor:'#1976d2', borderColor:'#1976d2' } as const;
   const darkBtnText = { color:'#e1f5fe' } as const;
   const darkInput = { backgroundColor:'#10293d', color:'#e1f5fe', borderColor:'#275372' } as const;
+
+  const [infoIdx,setInfoIdx] = React.useState<number|undefined>(undefined);
 
   return (
     <View style={[styles.section,{marginTop:16}, isStadium && {backgroundColor:'transparent', borderWidth:0, paddingHorizontal:0, paddingTop:0}]}> 
@@ -122,10 +149,43 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
           <UnlockIcon size={14} color="#fff" />
           <Text style={styles.quickBtnText}>Open</Text>
         </TouchableOpacity>
-        <View style={[styles.basePriceBox, isStadium && {backgroundColor:'#10293d', borderColor:'#275372'}]}> 
-          <TextInput placeholder='Base Price' placeholderTextColor={isStadium? '#5d7b91': undefined} value={todayBasePrice} onChangeText={setTodayBasePrice} keyboardType='numeric' style={[styles.input,{flex:1, marginTop:0}, isStadium && darkInput]} />
-          <TouchableOpacity onPress={quickSetBasePrice} style={[styles.modeBtnSmall,{marginLeft:6}, isStadium && darkBtn]}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Set Base</Text></TouchableOpacity>
-        </View>
+        {splitActive ? (
+          <View style={[styles.basePriceBox, isStadium && {backgroundColor:'#10293d', borderColor:'#275372'}]}> 
+            <View style={{flex:1, flexDirection:'row', gap:6}}>
+              <TextInput
+                placeholder='₹ Half Base'
+                placeholderTextColor={isStadium? '#5d7b91': undefined}
+                value={halfBasePrice}
+                onChangeText={(t)=> setHalfBasePrice?.(t)}
+                keyboardType='numeric'
+                style={[styles.input,{flex:1, marginTop:0}, isStadium && darkInput]}
+              />
+              <TextInput
+                placeholder='₹ Full Base'
+                placeholderTextColor={isStadium? '#5d7b91': undefined}
+                value={fullBasePrice}
+                onChangeText={(t)=> setFullBasePrice?.(t)}
+                keyboardType='numeric'
+                style={[styles.input,{flex:1, marginTop:0}, isStadium && darkInput]}
+              />
+            </View>
+            <TouchableOpacity
+              onPress={()=> {
+                const val = (halfBasePrice||fullBasePrice||'').trim();
+                if(!val) return;
+                if(quickSetBasePriceValue) quickSetBasePriceValue(val); else { setTodayBasePrice(val); setTimeout(()=> quickSetBasePrice(), 0); }
+              }}
+              style={[styles.modeBtnSmall,{marginLeft:6}, isStadium && darkBtn]}
+            >
+              <Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Set Base</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={[styles.basePriceBox, isStadium && {backgroundColor:'#10293d', borderColor:'#275372'}]}> 
+            <TextInput placeholder='Base Price' placeholderTextColor={isStadium? '#5d7b91': undefined} value={todayBasePrice} onChangeText={setTodayBasePrice} keyboardType='numeric' style={[styles.input,{flex:1, marginTop:0}, isStadium && darkInput]} />
+            <TouchableOpacity onPress={quickSetBasePrice} style={[styles.modeBtnSmall,{marginLeft:6}, isStadium && darkBtn]}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Set Base</Text></TouchableOpacity>
+          </View>
+        )}
         {/* Off Peak: 1 AM - 5 AM => half-hour indices 2 .. 11 */}
         <TouchableOpacity onPress={()=> selectBlock(2,11)} style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}>
           <OffPeakIcon size={14} color={isStadium? '#90caf9':'#64b5f6'} />
@@ -173,7 +233,11 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
             if(previewClose) badgeType='closed';
             else if(previewOpen) badgeType='open';
             else if(previewPrice){
-              if(todayPriceInput.trim()) { badgeType='price'; badgeValue=parseFloat(todayPriceInput)||0; }
+              if(splitActive){
+                if((todayPriceHalfInput||'').trim() || (todayPriceFullInput||'').trim()) { badgeType='price'; badgeValue=parseFloat(todayPriceHalfInput||todayPriceFullInput||'0')||0; }
+              } else {
+                if(todayPriceInput.trim()) { badgeType='price'; badgeValue=parseFloat(todayPriceInput)||0; }
+              }
             } else if(slot.pending){
               if(slot.pendingAction==='CLOSE') badgeType='closed';
               else if(slot.pendingAction==='OPEN') badgeType='open';
@@ -213,9 +277,39 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
                   <Text style={{fontSize:10, fontWeight:'600', color:'#fff'}}>{idxToLabel(slot.idx)}</Text>
                 </View>
                 {badgeType && showBadge && (
-                  <View style={{position:'absolute', top:4, right:4, paddingHorizontal:6, paddingVertical:2, borderRadius:6, ...badgeStyle}}>
-                    <Text style={{fontSize:9, fontWeight:'700', color:'#fff'}}>{badgeLabel}</Text>
-                  </View>
+                  splitActive && badgeType==='price' ? (
+                    <>
+                      <TouchableOpacity
+                        onPress={()=> setInfoIdx(prev=> prev===slot.idx? undefined : slot.idx)}
+                        style={{position:'absolute', top:4, right:4, width:20, height:20, borderRadius:10, backgroundColor:'#1976d2', alignItems:'center', justifyContent:'center'}}
+                      >
+                        <Text style={{color:'#fff', fontWeight:'800', fontSize:12}}>i</Text>
+                      </TouchableOpacity>
+                      {infoIdx===slot.idx && (
+                        <View style={{position:'absolute', top:26, right:4, backgroundColor: isStadium? '#10293d':'#0d47a1', borderRadius:8, paddingVertical:6, paddingHorizontal:8, borderWidth:1, borderColor: isStadium? '#275372':'#0b3c8a', minWidth:120}}>
+                          {(() => {
+                            const ov = splitOverrides?.[slot.idx];
+                            const halfDisplay = previewPrice && ((todayPriceHalfInput||'').trim() || (todayPriceFullInput||'').trim())
+                              ? (todayPriceHalfInput||'-')
+                              : (ov?.half!==undefined ? String(ov.half) : ((halfBasePrice||'').trim()||'-'));
+                            const fullDisplay = previewPrice && ((todayPriceHalfInput||'').trim() || (todayPriceFullInput||'').trim())
+                              ? (todayPriceFullInput||'-')
+                              : (ov?.full!==undefined ? String(ov.full) : ((fullBasePrice||'').trim()||'-'));
+                            return (
+                              <>
+                                <Text style={{color:'#e1f5fe', fontSize:11, fontWeight:'700'}}>Half: <Text style={{fontWeight:'800'}}>₹{halfDisplay}</Text></Text>
+                                <Text style={{color:'#e1f5fe', fontSize:11, fontWeight:'700', marginTop:2}}>Full: <Text style={{fontWeight:'800'}}>₹{fullDisplay}</Text></Text>
+                              </>
+                            );
+                          })()}
+                        </View>
+                      )}
+                    </>
+                  ) : (
+                    <View style={{position:'absolute', top:4, right:4, paddingHorizontal:6, paddingVertical:2, borderRadius:6, ...badgeStyle}}>
+                      <Text style={{fontSize:9, fontWeight:'700', color:'#fff'}}>{badgeLabel}</Text>
+                    </View>
+                  )
                 )}
               </TouchableOpacity>
             );
@@ -230,7 +324,28 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
             <TouchableOpacity onPress={()=> setTodayEditorMode('OPEN')} style={([styles.modeBtnSmall, todayEditorMode==='OPEN' && styles.modeBtnSmallActive, isStadium && darkBtn, isStadium && todayEditorMode==='OPEN' && darkBtnActive]).filter(Boolean)}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Open</Text></TouchableOpacity>
           </View>
           {todayEditorMode==='PRICE' && (
-            <TextInput placeholder='₹ Price' placeholderTextColor={isStadium? '#5d7b91': undefined} value={todayPriceInput} onChangeText={setTodayPriceInput} keyboardType='numeric' style={[styles.input,{marginTop:8}, isStadium && darkInput]} />
+            splitActive ? (
+              <View style={{flexDirection:'row', gap:8, width:'100%'}}>
+                <TextInput
+                  placeholder='₹ Half Price'
+                  placeholderTextColor={isStadium? '#5d7b91': undefined}
+                  value={todayPriceHalfInput}
+                  onChangeText={(t)=> setTodayPriceHalfInput?.(t)}
+                  keyboardType='numeric'
+                  style={[styles.input,{marginTop:8, flex:1}, isStadium && darkInput]}
+                />
+                <TextInput
+                  placeholder='₹ Full Price'
+                  placeholderTextColor={isStadium? '#5d7b91': undefined}
+                  value={todayPriceFullInput}
+                  onChangeText={(t)=> setTodayPriceFullInput?.(t)}
+                  keyboardType='numeric'
+                  style={[styles.input,{marginTop:8, flex:1}, isStadium && darkInput]}
+                />
+              </View>
+            ) : (
+              <TextInput placeholder='₹ Price' placeholderTextColor={isStadium? '#5d7b91': undefined} value={todayPriceInput} onChangeText={setTodayPriceInput} keyboardType='numeric' style={[styles.input,{marginTop:8}, isStadium && darkInput]} />
+            )
           )}
           <View style={{flexDirection:'row', gap:10, marginTop:10}}>
             <TouchableOpacity onPress={()=> addStagedToday(todayEditorMode)} style={[styles.modeBtnSmall,{backgroundColor:'#1976d2', borderColor:'#1976d2'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>{editingTodayId? 'Update':'Stage'}</Text></TouchableOpacity>

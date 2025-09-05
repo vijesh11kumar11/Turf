@@ -76,6 +76,9 @@ const CreateSlotsScreen: React.FC = () => {
   const [todaySelected,setTodaySelected] = useState<number[]>([]); // segment indices
   const [todayEditorMode,setTodayEditorMode] = useState<'PRICE'|'CLOSE'|'OPEN'>('PRICE');
   const [todayPriceInput,setTodayPriceInput] = useState('');
+  // Split-mode price inputs for Today editor
+  const [todayPriceHalfInput,setTodayPriceHalfInput] = useState('');
+  const [todayPriceFullInput,setTodayPriceFullInput] = useState('');
   type StagedToday = { id:string; hours:number[]; action:'CLOSE'|'PRICE'|'OPEN'; price?:number; scopeLabel:string; originalRuleId?:string; isPseudoOpen?:boolean; overrideClosed?:boolean };
   const [stagedToday,setStagedToday] = useState<StagedToday[]>([]);
   // Persisted / applied rules for today (visible even after Save)
@@ -84,6 +87,22 @@ const CreateSlotsScreen: React.FC = () => {
   const [todayDeletingIds,setTodayDeletingIds] = useState<string[]>([]);
   const [showTodayEditor,setShowTodayEditor] = useState(false);
   const [todayBasePrice,setTodayBasePrice] = useState('');
+  // Split-aware base prices for Stadium View info popup
+  const [halfBasePrice,setHalfBasePrice] = useState('');
+  const [fullBasePrice,setFullBasePrice] = useState('');
+  // Split-mode staged price overrides per half-hour index (optimistic UI)
+  const [splitPriceOverrides,setSplitPriceOverrides] = useState<Record<number,{half?:number; full?:number}>>({});
+  // Global confirmation toggle for Today mode (per-day)
+  const [confirmTodayChanges, setConfirmTodayChanges] = useState<boolean>(true);
+  useEffect(()=> {
+    (async()=> {
+      try {
+        const key = `suppressConfirmToday:${todayISO}`;
+        const v = await AsyncStorage.getItem(key);
+        setConfirmTodayChanges(!v); // if suppressed exists, disable confirmations
+      } catch {/* ignore */}
+    })();
+  },[todayISO]);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   // ==== Advanced Layout & Bundle Support (units) ====
@@ -650,13 +669,106 @@ const CreateSlotsScreen: React.FC = () => {
   const clearTodaySelection=()=> { setTodaySelected([]); setEditingTodayId(undefined); if(stagedToday.length===0) setShowTodayEditor(false); };
   const idxToLabel=(i:number)=> { const h=Math.floor(i/2); const m=i%2?30:0; const period=h<12?'AM':'PM'; const hr12=(h%12)||12; return `${hr12}${m?':'+m.toString().padStart(2,'0'):''} ${period}`; };
   const contiguousGroups=(indices:number[])=> { const sorted=[...indices].sort((a,b)=>a-b); const groups:number[][]=[]; let cur:number[]=[]; sorted.forEach(n=> { if(!cur.length || n===cur[cur.length-1]+1) cur.push(n); else { groups.push(cur); cur=[n]; } }); if(cur.length) groups.push(cur); return groups; };
+  // Warn if staged PRICE overlaps staged CLOSE before save (non-blocking)
+  const lastTodayConflictSig = React.useRef<string>('');
+  useEffect(()=> {
+    if(mode!== 'today') return;
+    // Build sets of staged indices
+    const priceIdx = new Set<number>();
+    const closeIdx = new Set<number>();
+    stagedToday.forEach(st=> {
+      if(st.action==='PRICE') st.hours.forEach(h=> priceIdx.add(h));
+      if(st.action==='CLOSE') st.hours.forEach(h=> closeIdx.add(h));
+    });
+    const overlaps = Array.from(priceIdx).filter(i=> closeIdx.has(i)).sort((a,b)=> a-b);
+    const sig = overlaps.join(',');
+    if(sig === lastTodayConflictSig.current) return;
+    lastTodayConflictSig.current = sig;
+    if(overlaps.length){
+      const groups = contiguousGroups(overlaps);
+      const label = groups.map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`).join(', ');
+      toast.show(`Price overlaps Close at: ${label}. On save, Close will split and these slots will be priced.`, { kind:'info' });
+    }
+  }, [stagedToday, mode]);
   const addStagedToday=async (action:'CLOSE'|'PRICE'|'OPEN')=> {
     if(todaySelected.length===0) return;
     const groups = contiguousGroups(todaySelected);
     // Previously we blocked single 30‑min blocks; now allow them.
     const hours=[...todaySelected];
     const id = editingTodayId || ('td-'+(stagedToday.length+1));
-    const priceVal= action==='PRICE'? parseFloat(todayPriceInput||'0'): undefined;
+  // In split mode we still stage a single PRICE value (legacy behavior) using half first then full as fallback for preview consistency
+  const priceVal= action==='PRICE'? parseFloat((footballSplitActive? (todayPriceHalfInput||todayPriceFullInput||todayPriceInput) : todayPriceInput) || '0') : undefined;
+    // Confirmation: warn if changing existing state (open↔close↔price or price change)
+  if(action && confirmTodayChanges){
+      const changes: Record<string, number[]> = {};
+      const keyFor=(from:'open'|'closed'|'priced', to:'OPEN'|'CLOSE'|'PRICE', fromPrice?:number)=> {
+        if(from==='priced' && to==='PRICE') return `Price ${fromPrice||'-'} → ${priceVal||'-'}`;
+        const map: any = { open:'Open', closed:'Closed', priced:'Price' };
+        const toLbl = to==='OPEN'? 'Open' : (to==='CLOSE'? 'Closed' : (footballSplitActive && ((todayPriceHalfInput||'').trim() || (todayPriceFullInput||'').trim())? `Price (Half ${todayPriceHalfInput||'-'}/Full ${todayPriceFullInput||'-'})` : `Price ₹${priceVal||''}`));
+        return `${map[from]} → ${toLbl}`;
+      };
+      hours.forEach(i=> {
+        const s = todaySlots.find(t=> t.idx===i);
+        if(!s) return;
+        const from: 'open'|'closed'|'priced' = s.status;
+        if(action==='OPEN' && from!=='open'){
+          const k = keyFor(from,'OPEN');
+          (changes[k]||(changes[k]=[])).push(i);
+        } else if(action==='CLOSE' && from!=='closed'){
+          const k = keyFor(from,'CLOSE');
+          (changes[k]||(changes[k]=[])).push(i);
+        } else if(action==='PRICE'){
+          // consider change if from is not priced or price differs
+          const fromPrice = (s.status==='priced'? (s.pendingPrice ?? s.price) : undefined);
+          const isDiff = (from!=='priced') || (typeof priceVal==='number' && fromPrice!==undefined && priceVal!==fromPrice);
+          if(isDiff){
+            const k = keyFor(from,'PRICE', fromPrice);
+            (changes[k]||(changes[k]=[])).push(i);
+          }
+        }
+      });
+      const changeKeys = Object.keys(changes);
+      if(changeKeys.length){
+        const lines = changeKeys.map(k=> {
+          const idxs = changes[k].sort((a,b)=> a-b);
+          const g = contiguousGroups(idxs);
+          const label = g.map(x=> `${idxToLabel(x[0])}–${idxToLabel(x[x.length-1]+1)}`).join(', ');
+          return `${k} • ${label}`;
+        }).join('\n');
+        const choice = await (async(): Promise<'cancel'|'apply'|'apply_noask'> => {
+          if(Platform.OS==='web'){
+            try {
+              const w:any = (globalThis as any).window;
+              if(w && typeof w.confirm==='function'){
+                const ok:boolean = w.confirm(`Confirm Changes\n\n${lines}\n\nApply these changes?`);
+                if(!ok) return 'cancel';
+                const noask:boolean = w.confirm("Don't ask again today?\n\nOK = Don't ask today, Cancel = Ask again");
+                return noask? 'apply_noask':'apply';
+              }
+            } catch{/* ignore; fallback below */}
+          }
+          return await new Promise<'cancel'|'apply'|'apply_noask'>(resolve=> {
+            Alert.alert(
+              'Confirm Changes',
+              lines + '\n\nApply these changes?',
+              [
+                { text:'Cancel', style:'cancel', onPress:()=> resolve('cancel') },
+                { text:'Apply', onPress:()=> resolve('apply') },
+                { text:"Apply (Don't ask today)", onPress:()=> resolve('apply_noask') }
+              ]
+            );
+          });
+        })();
+        if(choice==='cancel') return;
+        if(choice==='apply_noask'){
+          try {
+            const key = `suppressConfirmToday:${todayISO}`;
+            await AsyncStorage.setItem(key,'1');
+          } catch {/* ignore */}
+          setConfirmTodayChanges(false);
+        }
+      }
+    }
     const labelRanges = groups.map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`);
     const scopeLabel= action==='CLOSE'? `${labelRanges.join(', ')} Closed` : action==='PRICE'? `${labelRanges.join(', ')} Price ₹${todayPriceInput}` : `Open ${labelRanges.join(', ')}`;
     // Determine if pricing currently closed slots (so we allow overriding closed visual)
@@ -695,7 +807,7 @@ const CreateSlotsScreen: React.FC = () => {
         setTodayDeletingIds(prev=> Array.from(new Set([...prev, ...overlappingCloseIds])));
       }
     }
-  const finalizeStage=()=> { setTodaySelected([]); setTodayPriceInput(''); };
+  const finalizeStage=()=> { setTodaySelected([]); setTodayPriceInput(''); setTodayPriceHalfInput(''); setTodayPriceFullInput(''); };
     // Fast path: immediate persist ONLY for CLOSE (OPEN handled via staging to allow partial reopen)
   if(!editingTodayId && action==='CLOSE'){
       // Build a temp staged item and persist immediately
@@ -721,42 +833,145 @@ const CreateSlotsScreen: React.FC = () => {
     } else {
       setStagedToday(p=> [...p,{id,hours,action,price:priceVal,scopeLabel, overrideClosed}]);
     }
+    // Record split-mode per-slot overrides for info popup (optimistic): use editor dual inputs when present
+    if(action==='PRICE' && footballSplitActive && ((todayPriceHalfInput||'').trim() || (todayPriceFullInput||'').trim())){
+      const halfNum = (todayPriceHalfInput||'').trim()? parseFloat(todayPriceHalfInput): undefined;
+      const fullNum = (todayPriceFullInput||'').trim()? parseFloat(todayPriceFullInput): undefined;
+      setSplitPriceOverrides(prev=> {
+        const next = { ...prev } as Record<number,{half?:number; full?:number}>;
+        hours.forEach(h=> {
+          const cur = next[h]||{};
+          next[h] = { half: (halfNum!==undefined? halfNum : cur.half), full: (fullNum!==undefined? fullNum : cur.full) };
+        });
+        return next;
+      });
+    }
     finalizeStage();
   };
   const quickCloseAll=()=> {
     const fullHours = Array.from({length:HALF_SEGMENTS},(_,i)=>i);
-    setStagedToday(p=> {
-      const existingIdx = p.findIndex(x=> x.action==='CLOSE' && x.hours.length===HALF_SEGMENTS);
+    setStagedToday(prev=> {
+      const existingIdx = prev.findIndex(x=> x.action==='CLOSE' && x.hours.length===HALF_SEGMENTS);
       if(existingIdx>=0){
-        // toggle off: remove existing full-day close
-        return p.filter((_,i)=> i!==existingIdx);
+        // toggle off existing full-day close (no confirmation needed)
+        return prev.filter((_,i)=> i!==existingIdx);
       }
-      return [...p,{id:'td-'+(p.length+1), hours:fullHours, action:'CLOSE', scopeLabel:'All Day Closed'}];
+  const performAdd=()=> [...prev,{id:'td-'+(prev.length+1), hours:fullHours, action:'CLOSE' as const, scopeLabel:'All Day Closed'}];
+      if(!confirmTodayChanges) return performAdd();
+      // Build changes summary for confirm: Open/Price -> Closed across all hours
+      const changes: Record<string, number[]> = {};
+      fullHours.forEach(i=> {
+        const s = todaySlots.find(t=> t.idx===i);
+        if(!s) return;
+        if(s.status!=='closed'){
+          const fromLabel = s.status==='open'? 'Open' : 'Price';
+          const k = `${fromLabel} → Closed`;
+          (changes[k]||(changes[k]=[])).push(i);
+        }
+      });
+      const keys = Object.keys(changes);
+      if(!keys.length) return performAdd();
+      const groupsStr = keys.map(k=> {
+        const g = contiguousGroups(changes[k].sort((a,b)=> a-b));
+        const label = g.map(x=> `${idxToLabel(x[0])}–${idxToLabel(x[x.length-1]+1)}`).join(', ');
+        return `${k} • ${label}`;
+      }).join('\n');
+      const ask = async (): Promise<'cancel'|'apply'|'apply_noask'> => {
+        if(Platform.OS==='web'){
+          try { const w:any = (globalThis as any).window; if(w?.confirm){ const ok = w.confirm(`Confirm Changes\n\n${groupsStr}\n\nApply these changes?`); if(!ok) return 'cancel'; const noask = w.confirm("Don't ask again today?\n\nOK = Don't ask today, Cancel = Ask again"); return noask? 'apply_noask':'apply'; } } catch {}
+        }
+        return await new Promise(resolve=> {
+          Alert.alert('Confirm Changes', groupsStr + '\n\nApply these changes?', [
+            { text:'Cancel', style:'cancel', onPress:()=> resolve('cancel') },
+            { text:'Apply', onPress:()=> resolve('apply') },
+            { text:"Apply (Don't ask today)", onPress:()=> resolve('apply_noask') }
+          ]);
+        });
+      };
+      // We can't await inside setState; compute synchronously by returning prev; then schedule async state update
+      (async()=> {
+        const choice = await ask();
+        if(choice==='cancel') return;
+        if(choice==='apply_noask'){
+          try { await AsyncStorage.setItem(`suppressConfirmToday:${todayISO}`,'1'); } catch{}
+          setConfirmTodayChanges(false);
+        }
+  setStagedToday(cur=> [...cur,{id:'td-'+(cur.length+1), hours:fullHours, action:'CLOSE' as const, scopeLabel:'All Day Closed'}]);
+      })();
+      return prev; // temporary (async path will update)
     });
   };
   const quickOpenAll=()=> {
     const hours=Array.from({length:HALF_SEGMENTS},(_,i)=>i);
-    setStagedToday(p=> {
-      const existingIdx = p.findIndex(x=> x.action==='OPEN' && x.hours.length===HALF_SEGMENTS);
+    setStagedToday(prev=> {
+      const existingIdx = prev.findIndex(x=> x.action==='OPEN' && x.hours.length===HALF_SEGMENTS);
       if(existingIdx>=0){
-        // toggle off open-all staged (and clear associated deletions)
         setTodayDeletingIds(ids=> []);
-        return p.filter((_,i)=> i!==existingIdx);
+        return prev.filter((_,i)=> i!==existingIdx);
       }
-      const closeIds = existingRules.filter(r=> r.action==='CLOSE' && new Date(r.date_start)<=new Date(todayISO) && new Date(r.date_end)>=new Date(todayISO) && (r.days_of_week & (1 << (todayDowIndex-1)))!==0 ).map(r=> r._id);
-      setTodayDeletingIds(closeIds);
-      return [...p,{id:'td-'+(p.length+1), hours, action:'OPEN', scopeLabel:'All Day Open'}];
+      const performAdd=()=> {
+        const closeIds = existingRules.filter(r=> r.action==='CLOSE' && new Date(r.date_start)<=new Date(todayISO) && new Date(r.date_end)>=new Date(todayISO) && (r.days_of_week & (1 << (todayDowIndex-1)))!==0 ).map(r=> r._id);
+        setTodayDeletingIds(closeIds);
+  return [...prev,{id:'td-'+(prev.length+1), hours, action:'OPEN' as const, scopeLabel:'All Day Open'}];
+      };
+      if(!confirmTodayChanges) return performAdd();
+      const changes: Record<string, number[]> = {};
+      hours.forEach(i=> {
+        const s = todaySlots.find(t=> t.idx===i);
+        if(!s) return;
+        if(s.status!=='open'){
+          const fromLabel = s.status==='closed'? 'Closed' : 'Price';
+          const k = `${fromLabel} → Open`;
+          (changes[k]||(changes[k]=[])).push(i);
+        }
+      });
+      const keys = Object.keys(changes);
+      if(!keys.length) return performAdd();
+      const groupsStr = keys.map(k=> {
+        const g = contiguousGroups(changes[k].sort((a,b)=> a-b));
+        const label = g.map(x=> `${idxToLabel(x[0])}–${idxToLabel(x[x.length-1]+1)}`).join(', ');
+        return `${k} • ${label}`;
+      }).join('\n');
+      const ask = async (): Promise<'cancel'|'apply'|'apply_noask'> => {
+        if(Platform.OS==='web'){
+          try { const w:any = (globalThis as any).window; if(w?.confirm){ const ok = w.confirm(`Confirm Changes\n\n${groupsStr}\n\nApply these changes?`); if(!ok) return 'cancel'; const noask = w.confirm("Don't ask again today?\n\nOK = Don't ask today, Cancel = Ask again"); return noask? 'apply_noask':'apply'; } } catch{}
+        }
+        return await new Promise(resolve=> {
+          Alert.alert('Confirm Changes', groupsStr + '\n\nApply these changes?', [
+            { text:'Cancel', style:'cancel', onPress:()=> resolve('cancel') },
+            { text:'Apply', onPress:()=> resolve('apply') },
+            { text:"Apply (Don't ask today)", onPress:()=> resolve('apply_noask') }
+          ]);
+        });
+      };
+      (async()=> {
+        const choice = await ask();
+        if(choice==='cancel') return;
+        if(choice==='apply_noask'){
+          try { await AsyncStorage.setItem(`suppressConfirmToday:${todayISO}`,'1'); } catch{}
+          setConfirmTodayChanges(false);
+        }
+        setStagedToday(cur=> {
+          const closeIds = existingRules.filter(r=> r.action==='CLOSE' && new Date(r.date_start)<=new Date(todayISO) && new Date(r.date_end)>=new Date(todayISO) && (r.days_of_week & (1 << (todayDowIndex-1)))!==0 ).map(r=> r._id);
+          setTodayDeletingIds(closeIds);
+          return [...cur,{id:'td-'+(cur.length+1), hours, action:'OPEN' as const, scopeLabel:'All Day Open'}];
+        });
+      })();
+      return prev;
     });
   };
   const quickSetBasePrice=()=> { if(!todayBasePrice.trim()) return; const openSegs = todaySlots.filter(s=> s.status!=='closed').map(s=> s.idx); setStagedToday(p=> [...p,{id:'td-'+(p.length+1), hours:openSegs, action:'PRICE', price:parseFloat(todayBasePrice), scopeLabel:`All Open Segments Price ₹${todayBasePrice}` }]); setTodayBasePrice(''); };
   const removeStagedToday=(id:string)=> { setStagedToday(p=> p.filter(x=> x.id!==id)); if(editingTodayId===id){ setEditingTodayId(undefined); setTodaySelected([]); setShowTodayEditor(false);} };
-  const editStagedToday=(id:string)=> { const item=stagedToday.find(s=> s.id===id); if(!item) return; setTodaySelected([...item.hours]); setTodayEditorMode(item.action==='OPEN'? 'OPEN': (item.action==='CLOSE'? 'CLOSE':'PRICE')); setTodayPriceInput(item.price? String(item.price):''); setEditingTodayId(id); setShowTodayEditor(true); };
+  const editStagedToday=(id:string)=> { const item=stagedToday.find(s=> s.id===id); if(!item) return; setTodaySelected([...item.hours]); setTodayEditorMode(item.action==='OPEN'? 'OPEN': (item.action==='CLOSE'? 'CLOSE':'PRICE')); const pStr = item.price? String(item.price):''; setTodayPriceInput(pStr); setTodayPriceHalfInput(pStr); setTodayPriceFullInput(''); setEditingTodayId(id); setShowTodayEditor(true); };
   const editAppliedToday=(id:string)=> {
     const item = appliedToday.find(a=> a.id===id);
     if(!item) return;
     setTodaySelected([...item.hours]);
-    setTodayEditorMode(item.action==='OPEN'? 'OPEN': (item.action==='CLOSE'? 'CLOSE':'PRICE'));
-    setTodayPriceInput(item.price? String(item.price):'');
+  setTodayEditorMode(item.action==='OPEN'? 'OPEN': (item.action==='CLOSE'? 'CLOSE':'PRICE'));
+  const pStr2 = item.price? String(item.price):'';
+  setTodayPriceInput(pStr2);
+  setTodayPriceHalfInput(pStr2);
+  setTodayPriceFullInput('');
     // Stage it for editing (keep originalRuleId so we can replace)
     setStagedToday([{ ...item, originalRuleId:item.originalRuleId }]);
     setAppliedToday(prev=> prev.filter(x=> x.id!==id));
@@ -787,6 +1002,12 @@ const CreateSlotsScreen: React.FC = () => {
       const openIdx = new Set<number>(); openStaged.forEach(s=> s.hours.forEach(h=> openIdx.add(h)));
       const bitMask = (1 << (todayDowIndex-1));
       const reconstructedClose:any[] = [];
+  // PRICE should override CLOSE too: gather all PRICE indices staged in this session
+  const priceStaged = stagedToday.filter(s=> s.action==='PRICE');
+  const priceIdx = new Set<number>(); priceStaged.forEach(s=> s.hours.forEach(h=> priceIdx.add(h)));
+  // Also gather any staged CLOSE indices (we will subtract PRICE/OPEN from them later when creating final CLOSE rules)
+  const stagedCloseIdx = new Set<number>();
+  stagedToday.filter(s=> s.action==='CLOSE').forEach(s=> s.hours.forEach(h=> stagedCloseIdx.add(h)));
       if(openIdx.size){
         existingRules.forEach(r=> {
           if(r.action!=='CLOSE') return;
@@ -810,13 +1031,44 @@ const CreateSlotsScreen: React.FC = () => {
           }
         });
       }
+      // Apply the same carve-out logic for PRICE vs existing CLOSE: priced hours must not remain closed
+      if(priceIdx.size){
+        existingRules.forEach(r=> {
+          if(r.action!=='CLOSE') return;
+          if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return;
+          if((r.days_of_week & bitMask)===0) return;
+          if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return;
+          const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+          const covered:number[]=[];
+          ranges.forEach((tr:any)=> {
+            const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number);
+            const startIdx = sh*2 + (sm>=30?1:0); const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
+            for(let i=startIdx;i<endIdx && i<HALF_SEGMENTS;i++) covered.push(i);
+          });
+          const remaining = covered.filter(i=> !priceIdx.has(i));
+          if(remaining.length !== covered.length){
+            // delete overlapped CLOSE rule; reconstruct leftover (non-priced) part
+            deleteIds.add(r._id);
+            if(remaining.length){
+              reconstructedClose.push({ action:'CLOSE', date_start: todayISO, date_end: todayISO, days_of_week: bitMask, time_ranges: buildTodayRanges(remaining), exclusions: [], ...(r.unit? {unit:r.unit}: {}) });
+            }
+          }
+        });
+      }
       await Promise.all(Array.from(deleteIds).map(id=> axios.delete(`${API_BASE_URL}/owner/slot-rules/${id}`, { headers:{ Authorization:`Bearer ${token}` }}).catch(()=> null)));
       const baseRules:any[]=[];
+      // 1) Add PRICE rules as staged
       stagedToday.forEach(st=> {
-        if(st.action==='OPEN') return; // open handled
+        if(st.action!=='PRICE') return;
         const ranges = buildTodayRanges(st.hours);
-        baseRules.push({ action: st.action, price: st.action==='PRICE'? st.price: undefined, date_start: todayISO, date_end: todayISO, days_of_week: bitMask, time_ranges: ranges, exclusions: [] });
+        baseRules.push({ action: 'PRICE', price: st.price, date_start: todayISO, date_end: todayISO, days_of_week: bitMask, time_ranges: ranges, exclusions: [] });
       });
+      // 2) Aggregate staged CLOSE hours but exclude any OPEN/PRICE overlaps
+      const effectiveCloseIdx:number[] = Array.from(stagedCloseIdx).filter(i=> !openIdx.has(i) && !priceIdx.has(i)).sort((a,b)=> a-b);
+      if(effectiveCloseIdx.length){
+        const closeRanges = buildTodayRanges(effectiveCloseIdx);
+        baseRules.push({ action:'CLOSE', date_start: todayISO, date_end: todayISO, days_of_week: bitMask, time_ranges: closeRanges, exclusions: [] });
+      }
       let finalRules = baseRules;
       if(layoutEnabled && selectedUnitIds.length){
         if(selectedUnitIds.length===1){
@@ -1564,6 +1816,53 @@ const CreateSlotsScreen: React.FC = () => {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Create Slots</Text>
+      {/* Add Other Sports (common for all modes) – moved above Mode */}
+      {layoutEnabled && !layoutLoading && (
+        <View style={{marginTop:10}}>
+          {!showAddSport && (
+            <TouchableOpacity
+              onPress={()=> setShowAddSport(true)}
+              style={[styles.modeBtnSmall,{alignSelf:'flex-start', backgroundColor:'#1565c0', borderColor:'#0d47a1'}]}
+            >
+              <Text style={styles.modeBtnSmallText}>{optionalSportsAdded.length? 'Manage Sports':'Add Other Sports'}</Text>
+            </TouchableOpacity>
+          )}
+          {showAddSport && (
+            <View style={{marginTop:8, padding:12, backgroundColor:'#f5f8fa', borderRadius:12, borderWidth:1, borderColor:'#d0d7de', gap:14}}>
+              {['cricket_nets','badminton','swimming'].map(sp=> {
+                const label = sp==='cricket_nets'? 'Cricket Nets' : sp==='badminton'? 'Badminton Courts' : 'Swimming Pool';
+                const added = !!sportDisplayCounts[sp];
+                return (
+                  <View key={sp} style={{gap:6}}>
+                    <Text style={{fontSize:12, fontWeight:'600'}}>{label}</Text>
+                    {sp==='swimming'? (
+                      <TouchableOpacity disabled={added} onPress={()=> setSportDisplayCounts(c=> ({...c, [sp]:1}))} style={[styles.modeBtnSmall, added && {opacity:0.5}]}>
+                        <Text style={styles.modeBtnSmallText}>{added? 'Added':'Add'}</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <View style={{flexDirection:'row', flexWrap:'wrap', gap:6}}>
+                        {[1,2,3,4].map(n=> (
+                          <TouchableOpacity key={n} onPress={()=> setSportDisplayCounts(c=> ({...c, [sp]: n}))} style={([styles.unitChip, sportDisplayCounts[sp]===n && styles.unitChipActive]).filter(Boolean)}>
+                            <Text style={[styles.unitChipText, sportDisplayCounts[sp]===n && {color:'#fff'}]}>{n}</Text>
+                          </TouchableOpacity>
+                        ))}
+                        {!added && (
+                          <TouchableOpacity onPress={()=> !sportDisplayCounts[sp] && setSportDisplayCounts(c=> ({...c, [sp]:1}))} style={[styles.modeBtnSmall,{backgroundColor:'#2e7d32', borderColor:'#1b5e20'}]}>
+                            <Text style={styles.modeBtnSmallText}>Add</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+              <View style={{flexDirection:'row', justifyContent:'flex-end'}}>
+                <TouchableOpacity onPress={()=> setShowAddSport(false)} style={styles.modeBtnSmall}><Text style={styles.modeBtnSmallText}>Close</Text></TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </View>
+      )}
       <Text style={styles.label}>Mode</Text>
       <View style={styles.rowWrap}>
         {['today','week','custom'].map(m=> (
@@ -1628,54 +1927,9 @@ const CreateSlotsScreen: React.FC = () => {
       {layoutEnabled && !layoutLoading && (
         <View style={[styles.section,{marginTop:16}]}> 
           <Text style={styles.subTitle}>Layout Units</Text>
-          <Text style={{fontSize:11, color:'#555'}}>Select which units to generate slots for. Bundles can be synthesized if Include Bundles is ON.</Text>
-          {/* Add Other Sports (default only football visible) */}
-          <View style={{marginTop:10}}>
-            {!showAddSport && (
-              <TouchableOpacity
-                onPress={()=> setShowAddSport(true)}
-                style={[styles.modeBtnSmall,{alignSelf:'flex-start', backgroundColor:'#1565c0', borderColor:'#0d47a1'}]}
-              >
-                <Text style={styles.modeBtnSmallText}>{optionalSportsAdded.length? 'Manage Sports':'Add Other Sports'}</Text>
-              </TouchableOpacity>
-            )}
-            {showAddSport && (
-              <View style={{marginTop:8, padding:12, backgroundColor:'#f5f8fa', borderRadius:12, borderWidth:1, borderColor:'#d0d7de', gap:14}}>
-                {['cricket_nets','badminton','swimming'].map(sp=> {
-                  const label = sp==='cricket_nets'? 'Cricket Nets' : sp==='badminton'? 'Badminton Courts' : 'Swimming Pool';
-                  const added = !!sportDisplayCounts[sp];
-                  return (
-                    <View key={sp} style={{gap:6}}>
-                      <Text style={{fontSize:12, fontWeight:'600'}}>{label}</Text>
-                      {sp==='swimming'? (
-                        <TouchableOpacity disabled={added} onPress={()=> setSportDisplayCounts(c=> ({...c, [sp]:1}))} style={[styles.modeBtnSmall, added && {opacity:0.5}]}>
-                          <Text style={styles.modeBtnSmallText}>{added? 'Added':'Add'}</Text>
-                        </TouchableOpacity>
-                      ) : (
-                        <View style={{flexDirection:'row', flexWrap:'wrap', gap:6}}>
-                          {[1,2,3,4].map(n=> (
-                            <TouchableOpacity key={n} onPress={()=> setSportDisplayCounts(c=> ({...c, [sp]: n}))} style={([styles.unitChip, sportDisplayCounts[sp]===n && styles.unitChipActive]).filter(Boolean)}>
-                              <Text style={[styles.unitChipText, sportDisplayCounts[sp]===n && {color:'#fff'}]}>{n}</Text>
-                            </TouchableOpacity>
-                          ))}
-                          {!added && (
-                            <TouchableOpacity onPress={()=> !sportDisplayCounts[sp] && setSportDisplayCounts(c=> ({...c, [sp]:1}))} style={[styles.modeBtnSmall,{backgroundColor:'#2e7d32', borderColor:'#1b5e20'}]}>
-                              <Text style={styles.modeBtnSmallText}>Add</Text>
-                            </TouchableOpacity>
-                          )}
-                        </View>
-                      )}
-                    </View>
-                  );
-                })}
-                <View style={{flexDirection:'row', justifyContent:'flex-end'}}>
-                  <TouchableOpacity onPress={()=> setShowAddSport(false)} style={styles.modeBtnSmall}><Text style={styles.modeBtnSmallText}>Close</Text></TouchableOpacity>
-                </View>
-              </View>
-            )}
-          </View>
-          {/* Quick sport template application - hidden in 'today' mode for cleaner UI */}
-          {mode !== 'today' && (
+          <Text style={{fontSize:11, color:'#555'}}>Select which units to generate slots for.</Text>
+          {/* Quick sport template application – disabled per request in week/custom */}
+          {false && (
             <View style={{marginTop:10}}>
               <Text style={styles.smallLabel}>Apply Sport Template</Text>
               <View style={styles.rowWrap}>
@@ -1733,7 +1987,7 @@ const CreateSlotsScreen: React.FC = () => {
                   );
                 })}
               </View>
-              {!!lastTemplate && <Text style={{fontSize:10, color:'#1976d2', marginTop:6}}>Applied {lastTemplate.replace('_',' ')} template. Review pricing below.</Text>}
+              {!!lastTemplate && <Text style={{fontSize:10, color:'#1976d2', marginTop:6}}>Applied {(lastTemplate||'').replace('_',' ')} template. Review pricing below.</Text>}
             </View>
           )}
           {/* Dynamic Football Split / Merge Toggle */}
@@ -1819,7 +2073,7 @@ const CreateSlotsScreen: React.FC = () => {
             })()}
           </View>
           <View style={{marginTop:14}}>
-            {mode !== 'today' && (
+            {false && (
               <>
                 <View style={{flexDirection:'row', justifyContent:'space-between', alignItems:'center'}}>
                   <Text style={{fontSize:13, fontWeight:'600'}}>Include Bundles</Text>
@@ -1848,7 +2102,6 @@ const CreateSlotsScreen: React.FC = () => {
             <Text style={{marginTop:10, fontSize:11, color:'#555'}}>
               {selectedUnitIds.length} unit(s) selected.
               {selectedSports.length>0 && ` Filtering by ${selectedSports.join(', ')}.`}
-              {mode!=='today' && (includeBundles? ' Bundle slots will be generated where all child units have slots.' : ' Bundles disabled.')}
             </Text>
           </View>
         </View>
@@ -1859,6 +2112,20 @@ const CreateSlotsScreen: React.FC = () => {
           <Text style={[styles.subTitle,{color:'#fff'}]}>Stadium View</Text>
           {mode==='today' && (
             <View style={{marginTop:8, backgroundColor:'#0f2234', borderRadius:18, padding:14, borderWidth:1, borderColor:'#1d3c56'}}>
+              {/* Today: confirmation toggle */}
+              <View style={{flexDirection:'row', alignItems:'center', justifyContent:'flex-end', marginBottom:6}}>
+                <Text style={{color:'#bcd3e6', fontSize:11, marginRight:8}}>Confirm changes</Text>
+                <Switch
+                  value={confirmTodayChanges}
+                  onValueChange={async (v)=>{
+                    setConfirmTodayChanges(v);
+                    try {
+                      const key = `suppressConfirmToday:${todayISO}`;
+                      if(v) await AsyncStorage.removeItem(key); else await AsyncStorage.setItem(key,'1');
+                    } catch{/* ignore */}
+                  }}
+                />
+              </View>
               <TodaySlotsPanel
                 styles={styles}
                 todaySlots={todaySlots}
@@ -1866,6 +2133,11 @@ const CreateSlotsScreen: React.FC = () => {
                 todayEditorMode={todayEditorMode}
                 todayPriceInput={todayPriceInput}
                 todayBasePrice={todayBasePrice}
+                splitActive={footballSplitActive}
+                halfBasePrice={halfBasePrice}
+                fullBasePrice={fullBasePrice}
+                todayPriceHalfInput={todayPriceHalfInput}
+                todayPriceFullInput={todayPriceFullInput}
                 stagedToday={stagedToday}
                 editingTodayId={editingTodayId}
                 appliedToday={appliedToday}
@@ -1874,6 +2146,11 @@ const CreateSlotsScreen: React.FC = () => {
                 setTodayEditorMode={setTodayEditorMode}
                 setTodayPriceInput={setTodayPriceInput}
                 setTodayBasePrice={setTodayBasePrice}
+                quickSetBasePriceValue={(v)=> { setTodayBasePrice(v); setTimeout(()=> quickSetBasePrice(), 0); }}
+                setHalfBasePrice={setHalfBasePrice}
+                setFullBasePrice={setFullBasePrice}
+                setTodayPriceHalfInput={setTodayPriceHalfInput}
+                setTodayPriceFullInput={setTodayPriceFullInput}
                 quickCloseAll={quickCloseAll}
                 quickOpenAll={quickOpenAll}
                 quickSetBasePrice={quickSetBasePrice}
@@ -1889,6 +2166,7 @@ const CreateSlotsScreen: React.FC = () => {
                 saveTodayChanges={saveTodayChanges}
                 contiguousGroups={contiguousGroups}
                 idxToLabel={idxToLabel}
+                splitOverrides={splitPriceOverrides}
                 theme="stadium"
               />
             </View>
@@ -1979,7 +2257,9 @@ const CreateSlotsScreen: React.FC = () => {
           {slotLoading && <ActivityIndicator size="small" color="#fff" style={{marginTop:8}} />}
           <View style={{flexDirection:'row', flexWrap:'wrap', gap:12, marginTop:14}}>
             {/* Time Blocks toggle removed */}
-            <View style={styles.toggleRow}><Text style={styles.toggleLabel}>Heatmap</Text><Switch value={showHeatmap} onValueChange={setShowHeatmap} /></View>
+            {mode!=='today' && (
+              <View style={styles.toggleRow}><Text style={styles.toggleLabel}>Heatmap</Text><Switch value={showHeatmap} onValueChange={setShowHeatmap} /></View>
+            )}
             {/* Apply All Units toggle removed */}
             {(mode==='week' || (mode==='custom' && startDate && endDate)) && (
               <View style={styles.toggleRow}><Text style={styles.toggleLabel}>Multi-Day</Text><Switch value={showMultiTimeline} onValueChange={setShowMultiTimeline} /></View>
@@ -2001,7 +2281,9 @@ const CreateSlotsScreen: React.FC = () => {
             </View>
           )}
           {/* Quick action buttons removed */}
-          <StadiumDashboard weekUtilizationPct={utilizationPct} revenueGoal={revenueGoal} revenueActual={revenueActual} />
+          {mode!=='today' && (
+            <StadiumDashboard weekUtilizationPct={utilizationPct} revenueGoal={revenueGoal} revenueActual={revenueActual} />
+          )}
           {mode==='today' && (
             <View style={{marginTop:14, marginBottom:4}}>
               <TouchableOpacity onPress={submit} disabled={submitting} style={([styles.stadiumGenerateBtn, submitting && {opacity:0.5}]).filter(Boolean)}>
@@ -2009,7 +2291,7 @@ const CreateSlotsScreen: React.FC = () => {
               </TouchableOpacity>
             </View>
           )}
-          <LegendBar compact />
+          {mode!=='today' && <LegendBar compact />}
           {showMultiTimeline && dateList.length>0 && (
             <View style={{marginTop:18}}>
               <Text style={{color:'#fff', fontSize:13, fontWeight:'700'}}>Multi-Day Timeline</Text>
