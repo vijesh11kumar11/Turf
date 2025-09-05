@@ -76,7 +76,7 @@ const CreateSlotsScreen: React.FC = () => {
   const [todaySelected,setTodaySelected] = useState<number[]>([]); // segment indices
   const [todayEditorMode,setTodayEditorMode] = useState<'PRICE'|'CLOSE'|'OPEN'>('PRICE');
   const [todayPriceInput,setTodayPriceInput] = useState('');
-  type StagedToday = { id:string; hours:number[]; action:'CLOSE'|'PRICE'|'OPEN'; price?:number; scopeLabel:string; originalRuleId?:string; isPseudoOpen?:boolean };
+  type StagedToday = { id:string; hours:number[]; action:'CLOSE'|'PRICE'|'OPEN'; price?:number; scopeLabel:string; originalRuleId?:string; isPseudoOpen?:boolean; overrideClosed?:boolean };
   const [stagedToday,setStagedToday] = useState<StagedToday[]>([]);
   // Persisted / applied rules for today (visible even after Save)
   const [appliedToday,setAppliedToday] = useState<StagedToday[]>([]);
@@ -584,13 +584,29 @@ const CreateSlotsScreen: React.FC = () => {
       });
     });
     // Apply staged (pending) changes for immediate visual feedback (optimistic UI)
+  // Apply staged items (optimistic). Later staged actions override earlier ones.
+    // Apply staged actions (last-write-wins) but PRICE only overrides a closed slot when explicitly marked overrideClosed.
     stagedToday.forEach(st=> {
       st.hours.forEach(i=> {
         const slot=base[i]; if(!slot) return;
-        slot.pending=true; slot.pendingAction= st.action==='OPEN'? 'OPEN': st.action;
-        if(st.action==='PRICE') { slot.pendingPrice=st.price; slot.status='priced'; slot.price=st.price; }
-        else if(st.action==='CLOSE') { slot.status='closed'; delete slot.price; }
-        else if(st.action==='OPEN') { slot.status='open'; delete slot.price; }
+        slot.pending = true;
+        slot.pendingAction = st.action;
+        if(st.action==='CLOSE') {
+          slot.status='closed';
+          delete slot.price; delete slot.pendingPrice;
+        } else if(st.action==='OPEN') {
+          slot.status='open';
+          delete slot.price; delete slot.pendingPrice;
+        } else if(st.action==='PRICE') {
+          if(slot.status==='closed' && !st.overrideClosed){
+            // Keep closed; adjust pendingAction so UI shows Closed badge (not empty suppressed price)
+            slot.pendingAction='CLOSE';
+            return;
+          }
+          slot.status='priced';
+          slot.pendingPrice = st.price;
+          slot.price = st.price;
+        }
       });
     });
     setTodaySlots(base);
@@ -643,6 +659,14 @@ const CreateSlotsScreen: React.FC = () => {
     const priceVal= action==='PRICE'? parseFloat(todayPriceInput||'0'): undefined;
     const labelRanges = groups.map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`);
     const scopeLabel= action==='CLOSE'? `${labelRanges.join(', ')} Closed` : action==='PRICE'? `${labelRanges.join(', ')} Price ₹${todayPriceInput}` : `Open ${labelRanges.join(', ')}`;
+    // Determine if pricing currently closed slots (so we allow overriding closed visual)
+    let overrideClosed=false;
+    if(action==='PRICE'){
+      overrideClosed = hours.some(hIdx=> {
+        const cur = todaySlots.find(s=> s.idx===hIdx);
+        return cur && cur.status==='closed';
+      });
+    }
     // If opening specific segments, collect overlapping existing CLOSE rule ids for deletion
     if(action==='OPEN'){
       const openSet = new Set(hours);
@@ -671,40 +695,16 @@ const CreateSlotsScreen: React.FC = () => {
         setTodayDeletingIds(prev=> Array.from(new Set([...prev, ...overlappingCloseIds])));
       }
     }
-    const finalizeStage=()=> { setTodaySelected([]); setTodayPriceInput(''); };
-    // Fast path: immediate persist for CLOSE/OPEN when not editing and not PRICE
-    if(!editingTodayId && action!=='PRICE'){
+  const finalizeStage=()=> { setTodaySelected([]); setTodayPriceInput(''); };
+    // Fast path: immediate persist ONLY for CLOSE (OPEN handled via staging to allow partial reopen)
+  if(!editingTodayId && action==='CLOSE'){
       // Build a temp staged item and persist immediately
       const temp:StagedToday={ id, hours, action, price:priceVal, scopeLabel };
       try {
         const token = await AsyncStorage.getItem('authToken'); if(!token) return finalizeStage();
-        // For OPEN: delete overlapping CLOSE rules
-        if(action==='OPEN'){
-          const openSet = new Set(hours);
-          const overlappingCloseIds: string[] = [];
-          existingRules.forEach(r=> {
-            if(r.action!=='CLOSE') return;
-            if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return;
-            const bit = 1 << (todayDowIndex-1);
-            if((r.days_of_week & bit)===0) return;
-            if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return;
-            const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
-            let intersects=false;
-            ranges.forEach((tr:any)=> {
-              const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number);
-              const startIdx = sh*2 + (sm>=30?1:0); const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
-              for(let i=startIdx;i<endIdx && i<HALF_SEGMENTS;i++){ if(openSet.has(i)){ intersects=true; break; } }
-            });
-            if(intersects) overlappingCloseIds.push(r._id);
-          });
-          await Promise.all(overlappingCloseIds.map(id=> axios.delete(`${API_BASE_URL}/owner/slot-rules/${id}`, { headers:{ Authorization:`Bearer ${token}` }}).catch(()=> null)));
-          // Add pseudo open entry
-          setAppliedToday(prev=> [...prev, { ...temp, id: temp.id+'_po', isPseudoOpen:true }]);
-        } else if(action==='CLOSE'){
-          const ranges = buildTodayRanges(hours);
-          const payload = { action:'CLOSE', date_start: todayISO, date_end: todayISO, days_of_week: (1 << (todayDowIndex-1)), time_ranges: ranges, exclusions: [] };
-          await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules:[payload] }, { headers:{ Authorization:`Bearer ${token}` }});
-        }
+        const ranges = buildTodayRanges(hours);
+        const payload = { action:'CLOSE', date_start: todayISO, date_end: todayISO, days_of_week: (1 << (todayDowIndex-1)), time_ranges: ranges, exclusions: [] };
+        await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules:[payload] }, { headers:{ Authorization:`Bearer ${token}` }});
         // Refresh rules
         const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }});
         if(res.data?.rules) setExistingRules(res.data.rules);
@@ -716,10 +716,10 @@ const CreateSlotsScreen: React.FC = () => {
     }
     // Normal staging path (editing or PRICE)
     if(editingTodayId){
-      setStagedToday(p=> p.map(item=> item.id===editingTodayId? { ...item, id, hours, action, price:priceVal, scopeLabel }: item));
+      setStagedToday(p=> p.map(item=> item.id===editingTodayId? { ...item, id, hours, action, price:priceVal, scopeLabel, overrideClosed: action==='PRICE'? overrideClosed : item.overrideClosed }: item));
       setEditingTodayId(undefined);
     } else {
-      setStagedToday(p=> [...p,{id,hours,action,price:priceVal,scopeLabel}]);
+      setStagedToday(p=> [...p,{id,hours,action,price:priceVal,scopeLabel, overrideClosed}]);
     }
     finalizeStage();
   };
@@ -782,12 +782,40 @@ const CreateSlotsScreen: React.FC = () => {
       // Delete any selected CLOSE rules (for OPEN all scenario)
       const deleteIds = new Set<string>(todayDeletingIds);
       stagedToday.forEach(st=> { if(st.originalRuleId && st.action!=='OPEN') deleteIds.add(st.originalRuleId); });
+      // Handle partial OPEN: reconstruct remaining closed portions
+      const openStaged = stagedToday.filter(s=> s.action==='OPEN');
+      const openIdx = new Set<number>(); openStaged.forEach(s=> s.hours.forEach(h=> openIdx.add(h)));
+      const bitMask = (1 << (todayDowIndex-1));
+      const reconstructedClose:any[] = [];
+      if(openIdx.size){
+        existingRules.forEach(r=> {
+          if(r.action!=='CLOSE') return;
+          if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return;
+          if((r.days_of_week & bitMask)===0) return;
+          if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return;
+          const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+          const covered:number[]=[];
+          ranges.forEach((tr:any)=> {
+            const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number);
+            const startIdx = sh*2 + (sm>=30?1:0); const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
+            for(let i=startIdx;i<endIdx && i<HALF_SEGMENTS;i++) covered.push(i);
+          });
+          const remaining = covered.filter(i=> !openIdx.has(i));
+          if(remaining.length !== covered.length){
+            // mark original rule for deletion
+            deleteIds.add(r._id);
+            if(remaining.length){
+              reconstructedClose.push({ action:'CLOSE', date_start: todayISO, date_end: todayISO, days_of_week: bitMask, time_ranges: buildTodayRanges(remaining), exclusions: [], ...(r.unit? {unit:r.unit}: {}) });
+            }
+          }
+        });
+      }
       await Promise.all(Array.from(deleteIds).map(id=> axios.delete(`${API_BASE_URL}/owner/slot-rules/${id}`, { headers:{ Authorization:`Bearer ${token}` }}).catch(()=> null)));
       const baseRules:any[]=[];
       stagedToday.forEach(st=> {
-        if(st.action==='OPEN') return; // OPEN just removes prior CLOSE
+        if(st.action==='OPEN') return; // open handled
         const ranges = buildTodayRanges(st.hours);
-        baseRules.push({ action: st.action, price: st.action==='PRICE'? st.price: undefined, date_start: todayISO, date_end: todayISO, days_of_week: (1 << (todayDowIndex-1)), time_ranges: ranges, exclusions: [] });
+        baseRules.push({ action: st.action, price: st.action==='PRICE'? st.price: undefined, date_start: todayISO, date_end: todayISO, days_of_week: bitMask, time_ranges: ranges, exclusions: [] });
       });
       let finalRules = baseRules;
       if(layoutEnabled && selectedUnitIds.length){
@@ -799,6 +827,14 @@ const CreateSlotsScreen: React.FC = () => {
               baseRules.forEach(r=> finalRules.push({ ...r, unit: uid }));
             });
         }
+      }
+      if(reconstructedClose.length){
+        reconstructedClose.forEach(rc=> {
+          if(rc.unit){ finalRules.push(rc); }
+          else if(layoutEnabled && selectedUnitIds.length){
+            if(selectedUnitIds.length===1) finalRules.push({ ...rc, unit: selectedUnitIds[0] }); else selectedUnitIds.forEach(uid=> finalRules.push({ ...rc, unit: uid }));
+          } else finalRules.push(rc);
+        });
       }
       if(finalRules.length){
         await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules: finalRules }, { headers:{ Authorization:`Bearer ${token}` }});

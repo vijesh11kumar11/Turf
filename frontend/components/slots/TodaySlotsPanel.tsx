@@ -92,9 +92,23 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
       <View style={styles.rowWrap}>
         {['Open Slots','Closed Slots','Priced Slots','Conflicts'].map(label=> {
           let val='0';
-          if(label==='Open Slots') val = todaySlots.filter(s=> s.status==='open').length.toString();
-          if(label==='Closed Slots') val = todaySlots.filter(s=> s.status==='closed').length.toString();
-          if(label==='Priced Slots') val = todaySlots.filter(s=> s.status==='priced').length.toString();
+          const openCount = todaySlots.filter(s=> {
+            if(s.pending && s.pendingAction==='CLOSE') return false;
+            if(s.pending && s.pendingAction==='OPEN') return true;
+            return s.status==='open';
+          }).length;
+          const closedCount = todaySlots.filter(s=> {
+            if(s.pending && s.pendingAction==='CLOSE') return true;
+            return s.status==='closed';
+          }).length;
+          const pricedCount = todaySlots.filter(s=> {
+            if(s.pending && s.pendingAction==='CLOSE') return false; // closed overrides price
+            if(s.pending && s.pendingAction==='PRICE') return true;
+            return s.status==='priced';
+          }).length;
+          if(label==='Open Slots') val = openCount.toString();
+          if(label==='Closed Slots') val = closedCount.toString();
+          if(label==='Priced Slots') val = pricedCount.toString();
           if(label==='Conflicts') val = '0';
           return <View key={label} style={[styles.statusChip, isStadium && darkChip]}><Text style={[styles.statusChipText, isStadium && darkChipText]}>{label}: {val}</Text></View>;
         })}
@@ -137,15 +151,51 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
         <View style={{flexDirection:'row'}}>
           {todaySlots.map(slot=> {
             const sel = todaySelected.includes(slot.idx);
-            // Determine overlay tint per status / pending
+            const previewing = sel && showTodayEditor; // user currently editing this slot
+            // Determine overlay tint; PREVIEW takes precedence over existing pending state for clarity.
             let overlay: string | undefined;
-            if(slot.status==='closed') overlay='rgba(0,0,0,0.45)';
-            else if(slot.status==='priced') overlay='rgba(25,118,210,0.28)';
-            if(slot.pending){
-              if(slot.pendingAction==='CLOSE') overlay='rgba(255,152,0,0.55)';
+            const previewClose = previewing && todayEditorMode==='CLOSE';
+            const previewOpen = previewing && todayEditorMode==='OPEN';
+            const previewPrice = previewing && todayEditorMode==='PRICE';
+            if(previewClose) overlay='rgba(198,40,40,0.55)';
+            else if(previewOpen) overlay='rgba(46,125,50,0.35)';
+            else if(previewPrice) overlay='rgba(25,118,210,0.28)';
+            else if(slot.pending){
+              if(slot.pendingAction==='CLOSE') overlay='rgba(198,40,40,0.55)';
               else if(slot.pendingAction==='PRICE') overlay='rgba(25,118,210,0.55)';
               else if(slot.pendingAction==='OPEN') overlay='rgba(46,125,50,0.35)';
+            } else if(slot.status==='closed') overlay='rgba(198,40,40,0.55)';
+            else if(slot.status==='priced') overlay='rgba(25,118,210,0.28)';
+
+            // Decide badge content (priority: preview -> pending -> actual)
+            let badgeType: 'open'|'closed'|'price'|undefined;
+            let badgeValue: number|undefined;
+            if(previewClose) badgeType='closed';
+            else if(previewOpen) badgeType='open';
+            else if(previewPrice){
+              if(todayPriceInput.trim()) { badgeType='price'; badgeValue=parseFloat(todayPriceInput)||0; }
+            } else if(slot.pending){
+              if(slot.pendingAction==='CLOSE') badgeType='closed';
+              else if(slot.pendingAction==='OPEN') badgeType='open';
+              else if(slot.pendingAction==='PRICE'){ badgeType='price'; badgeValue=slot.pendingPrice; }
+            } else {
+              if(slot.status==='closed') badgeType='closed';
+              else if(slot.status==='priced'){ badgeType='price'; badgeValue=slot.price; }
+              else if(slot.status==='open') badgeType='open';
             }
+
+            const badgeStyle = (()=> {
+              if(badgeType==='closed') return {backgroundColor:'#c62828'};
+              if(badgeType==='open') return {backgroundColor:'#2e7d32'};
+              if(badgeType==='price') return {backgroundColor:'#0d47a1'};
+              return {};
+            })();
+            // Final override: if underlying slot is closed (from base status) and we're not explicitly previewing OPEN, force closed.
+            // No extra forced override: latest (preview/pending) already chosen. Closed base only matters if no newer action.
+            // If badgeType price but no value (undefined), suppress badge entirely to avoid lone currency symbol confusion.
+            const showBadge = !(badgeType==='price' && badgeValue===undefined);
+            const badgeLabel = badgeType==='price'? `₹${badgeValue}` : (badgeType==='closed'? 'Closed' : (badgeType==='open'? 'Open': ''));
+
             return (
               <TouchableOpacity
                 key={slot.idx}
@@ -154,22 +204,17 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
                   styles.todayHourBox,
                   {backgroundColor:'transparent', padding:4, justifyContent:'flex-start', alignItems:'center'},
                   isStadium && {borderWidth:1, borderColor:'#1d3c56'},
-                  sel && styles.todayHourSelected, // apply selection AFTER base/dark overrides
-                  sel && isStadium && {borderColor:'#64b5f6', borderWidth:2} // high-contrast selection in dark mode
+                  sel && styles.todayHourSelected,
+                  sel && isStadium && {borderColor:'#64b5f6', borderWidth:2}
                 ]).filter(Boolean)}
-              > 
-                <MiniPitch width={72} height={48} dim={!sel && !slot.pending && slot.status==='open'} overlayColor={overlay} />
+              >
+                <MiniPitch width={72} height={48} dim={!sel && !slot.pending && slot.status==='open' && !previewing} overlayColor={overlay} />
                 <View style={{marginTop:4, backgroundColor: isStadium? '#0d2233':'rgba(0,0,0,0.45)', paddingHorizontal:6, paddingVertical:2, borderRadius:6}}>
                   <Text style={{fontSize:10, fontWeight:'600', color:'#fff'}}>{idxToLabel(slot.idx)}</Text>
                 </View>
-                {(slot.status==='priced' && !slot.pending) && (
-                  <View style={{position:'absolute', top:4, right:4, backgroundColor:'#0d47a1', paddingHorizontal:4, paddingVertical:2, borderRadius:6}}>
-                    <Text style={{fontSize:9, fontWeight:'700', color:'#fff'}}>₹{slot.price}</Text>
-                  </View>
-                )}
-                {slot.pending && slot.pendingAction==='PRICE' && (
-                  <View style={{position:'absolute', top:4, right:4, backgroundColor:'#1976d2', paddingHorizontal:4, paddingVertical:2, borderRadius:6}}>
-                    <Text style={{fontSize:9, fontWeight:'700', color:'#fff'}}>₹{slot.pendingPrice}</Text>
+                {badgeType && showBadge && (
+                  <View style={{position:'absolute', top:4, right:4, paddingHorizontal:6, paddingVertical:2, borderRadius:6, ...badgeStyle}}>
+                    <Text style={{fontSize:9, fontWeight:'700', color:'#fff'}}>{badgeLabel}</Text>
                   </View>
                 )}
               </TouchableOpacity>
