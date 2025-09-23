@@ -12,6 +12,11 @@ import MiniPitch from './MiniPitch';
 // Types for props (kept loose to avoid deep coupling with parent file types)
 export interface TodaySlotsPanelProps {
   styles: any;
+  // Optional overrides so we can reuse this panel for Week mode
+  titleText?: string;
+  datePillText?: string;
+  // Optionally hide Open actions (for week variant if backend doesn't support OPEN semantics)
+  showOpenActions?: boolean;
   todaySlots: any[];
   todaySelected: number[];
   todayEditorMode: 'PRICE'|'CLOSE'|'OPEN';
@@ -60,6 +65,9 @@ export interface TodaySlotsPanelProps {
 const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
   const {
     styles,
+  titleText,
+  datePillText,
+  showOpenActions = true,
     todaySlots,
     todaySelected,
     todayEditorMode,
@@ -114,8 +122,12 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
 
   return (
     <View style={[styles.section,{marginTop:16}, isStadium && {backgroundColor:'transparent', borderWidth:0, paddingHorizontal:0, paddingTop:0}]}> 
-      <Text style={styles.todayTitle}>Today</Text>
-      <View style={[styles.todayDatePill, isStadium && {backgroundColor:'#17364d', borderColor:'#275372'}]}><Text style={[styles.todayDateText, isStadium && {color:'#e1f5fe'}]}>{new Date().toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric', year:'numeric'})}</Text></View>
+      <Text style={styles.todayTitle}>{titleText || 'Today'}</Text>
+      <View style={[styles.todayDatePill, isStadium && {backgroundColor:'#17364d', borderColor:'#275372'}]}>
+        <Text style={[styles.todayDateText, isStadium && {color:'#e1f5fe'}]}>
+          {datePillText || new Date().toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric', year:'numeric'})}
+        </Text>
+      </View>
       <View style={styles.rowWrap}>
         {['Open Slots','Closed Slots','Priced Slots','Conflicts'].map(label=> {
           let val='0';
@@ -145,10 +157,12 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
           <LockIcon size={14} color="#fff" />
           <Text style={styles.quickBtnText}>Close</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={quickOpenAll} style={[styles.quickBtn, isStadium && {backgroundColor:'#2e7d32', flexDirection:'row', alignItems:'center', gap:6}]}>
-          <UnlockIcon size={14} color="#fff" />
-          <Text style={styles.quickBtnText}>Open</Text>
-        </TouchableOpacity>
+        {showOpenActions && (
+          <TouchableOpacity onPress={quickOpenAll} style={[styles.quickBtn, isStadium && {backgroundColor:'#2e7d32', flexDirection:'row', alignItems:'center', gap:6}]}>
+            <UnlockIcon size={14} color="#fff" />
+            <Text style={styles.quickBtnText}>Open</Text>
+          </TouchableOpacity>
+        )}
         {splitActive ? (
           <View style={[styles.basePriceBox, isStadium && {backgroundColor:'#10293d', borderColor:'#275372'}]}> 
             <View style={{flex:1, flexDirection:'row', gap:6}}>
@@ -321,7 +335,9 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
           <View style={{flexDirection:'row', gap:8}}>
             <TouchableOpacity onPress={()=> setTodayEditorMode('PRICE')} style={([styles.modeBtnSmall, todayEditorMode==='PRICE' && styles.modeBtnSmallActive, isStadium && darkBtn, isStadium && todayEditorMode==='PRICE' && darkBtnActive]).filter(Boolean)}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Price</Text></TouchableOpacity>
             <TouchableOpacity onPress={()=> setTodayEditorMode('CLOSE')} style={([styles.modeBtnSmall, todayEditorMode==='CLOSE' && styles.modeBtnSmallActive, isStadium && darkBtn, isStadium && todayEditorMode==='CLOSE' && darkBtnActive]).filter(Boolean)}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Close</Text></TouchableOpacity>
-            <TouchableOpacity onPress={()=> setTodayEditorMode('OPEN')} style={([styles.modeBtnSmall, todayEditorMode==='OPEN' && styles.modeBtnSmallActive, isStadium && darkBtn, isStadium && todayEditorMode==='OPEN' && darkBtnActive]).filter(Boolean)}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Open</Text></TouchableOpacity>
+            {showOpenActions && (
+              <TouchableOpacity onPress={()=> setTodayEditorMode('OPEN')} style={([styles.modeBtnSmall, todayEditorMode==='OPEN' && styles.modeBtnSmallActive, isStadium && darkBtn, isStadium && todayEditorMode==='OPEN' && darkBtnActive]).filter(Boolean)}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Open</Text></TouchableOpacity>
+            )}
           </View>
           {todayEditorMode==='PRICE' && (
             splitActive ? (

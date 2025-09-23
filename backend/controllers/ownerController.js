@@ -10,7 +10,7 @@ exports.profileSetup = async (req, res) => {
     console.log('---------------------------');
 
 
-    const { username, turfName, email, password, address } = req.body;
+  const { username, turfName, email, password, address } = req.body; // password accepted but not overwritten here
 
 
     if (!username || !turfName || !email || !password || !address) {
@@ -64,13 +64,15 @@ exports.profileSetup = async (req, res) => {
     // update details
     owner.username = username;
     owner.turfName = turfName;
-    owner.email = email;
-    owner.password = password; // Store password directly without hashing
+  owner.email = email;
+  // Intentionally NOT overwriting password here to avoid resetting hashed password.
     owner.address = address;
     owner.gstDocUrl = `/uploads/${gstDocFile.filename}`;
     owner.landDocUrl = `/uploads/${landDocFile.filename}`;
-    owner.verificationStatus = 'pending';
-    owner.verified = false;
+    // Do not downgrade verification if already verified via OTP registration
+    if(!owner.verified) {
+      owner.verificationStatus = 'pending';
+    }
 
 
     await owner.save();
@@ -98,12 +100,17 @@ exports.profileSetup = async (req, res) => {
 };
 
 
+// Sanitize the query parameter to prevent ReDoS attacks
+const sanitizeQuery = (query) => {
+  if (!query || typeof query !== 'string') return '';
+  return query.trim().slice(0, 50); // Limit length to 50 characters
+};
+
 // Search verified owners
 exports.searchVerifiedOwners = async (req, res) => {
   try {
-    const { query } = req.query;
-   
-    if (!query || query.trim().length === 0) {
+    const query = sanitizeQuery(req.query.query);
+    if (!query) {
       return res.json({ owners: [] });
     }
 
@@ -133,4 +140,40 @@ exports.searchVerifiedOwners = async (req, res) => {
     res.status(500).json({ error: 'Internal server error' });
   }
 };
-    
+
+// Secure password change for owner
+exports.changePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if(!currentPassword || !newPassword){
+      return res.status(400).json({ error: 'currentPassword and newPassword required' });
+    }
+    // ownerId from token
+    const ownerId = req.user?.ownerId;
+    if(!ownerId){
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const owner = await Owner.findOne({ ownerId });
+    if(!owner){
+      return res.status(404).json({ error: 'Owner not found' });
+    }
+    // Support legacy plaintext password: if stored hash matches bcrypt pattern use comparePassword, else direct compare
+    const stored = owner.password || '';
+    let valid = false;
+    if(/^\$2[aby]\$\d+\$/.test(stored)){
+      const bcrypt = require('bcryptjs');
+      valid = await bcrypt.compare(currentPassword, stored);
+    } else {
+      valid = (currentPassword === stored);
+    }
+    if(!valid){
+      return res.status(400).json({ error: 'Current password incorrect' });
+    }
+    owner.password = newPassword; // will hash via pre-save hook
+    await owner.save();
+    return res.json({ success: true, message: 'Password updated' });
+  } catch(err){
+    console.error('changePassword error', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+};

@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
 
 
 const ownerSchema = new mongoose.Schema({
@@ -45,7 +46,24 @@ const ownerSchema = new mongoose.Schema({
     read: { type: Boolean, default: false }
   }]
 }, { timestamps: true });
+// Hash password if modified (backward compatible: detect already-hashed strings by bcrypt prefix $2a/$2b/$2y)
+ownerSchema.pre('save', async function(next){
+  try {
+    if(this.isModified('password')){
+      const val = this.password || '';
+      if(!/^\$2[aby]\$\d+\$/.test(val)){ // not already hashed
+        this.password = await bcrypt.hash(val, 10);
+      }
+    }
+    next();
+  } catch(err){
+    next(err);
+  }
+});
 
+ownerSchema.methods.comparePassword = function(candidate){
+  return bcrypt.compare(candidate, this.password);
+};
 
 module.exports = mongoose.model('Owner', ownerSchema);
 

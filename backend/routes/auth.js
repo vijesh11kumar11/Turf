@@ -1,12 +1,15 @@
 const express = require('express');
 const router = express.Router();
 const AuthController = require('../controllers/authController');
+const { rateLimit } = require('../middleware/rateLimit');
 
 // Route to send OTP to the user's phone
-router.post('/send-otp', AuthController.sendOtp);
+// Rate: 5 OTP sends per 10 minutes per IP
+router.post('/send-otp', rateLimit({ key: 'send-otp', windowMs: 10*60*1000, max: 5, blockDurationMs: 30*60*1000 }), AuthController.sendOtp);
 
 // Route to verify OTP and register user or owner
-router.post('/verify-otp', AuthController.verifyOtpAndRegister);
+// Rate: 10 verify attempts per 10 minutes per IP
+router.post('/verify-otp', rateLimit({ key: 'verify-otp', windowMs: 10*60*1000, max: 10 }), AuthController.verifyOtpAndRegister);
 
 // Route for user registration (with username, phone, email, password, and confirm password)
 router.post('/register', AuthController.verifyOtpAndRegister);
@@ -16,8 +19,11 @@ router.get('/check-username/:username', AuthController.checkUsername);
 
 // Route for login (via phone/username and password)
 router.post('/login', AuthController.login);
+// Rate limit login attempts per IP: 20 per 15 minutes
+router.post('/login', require('../middleware/rateLimit').rateLimit({ key: 'login', windowMs: 15*60*1000, max: 20 }), AuthController.login);
 
-router.post('/owner-login', AuthController.ownerLogin);
+// Owner login stricter: 10 per 15 minutes
+router.post('/owner-login', require('../middleware/rateLimit').rateLimit({ key: 'owner-login', windowMs: 15*60*1000, max: 10 }), AuthController.ownerLogin);
 
 // Test endpoint to create a verified owner for development
 router.post('/create-test-owner', async (req, res) => {

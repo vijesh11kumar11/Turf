@@ -1,45 +1,29 @@
-const jwt = require('jsonwebtoken');
+const { decodeAndAttach } = require('./authCore');
 
+// User token verification (legacy name kept). Ensures role === 'user'.
 exports.verifyToken = (req, res, next) => {
-  const authHeader = req.headers.authorization;
-
-  console.log('Auth middleware - authHeader:', authHeader);
-
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    console.log('Auth middleware - No valid auth header');
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-
-  const token = authHeader.split(' ')[1];
-  console.log('Auth middleware - token:', token ? 'present' : 'missing');
-
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    console.log('Auth middleware - decoded:', decoded);
-    req.userId = decoded.userId; // Extract userId from JWT payload
-    console.log('Auth middleware - setting req.userId:', req.userId);
-    next();
-  } catch (err) {
-    console.log('Auth middleware - JWT verify error:', err.message);
-    return res.status(401).json({ error: 'Invalid token' });
+    const auth = decodeAndAttach(req);
+    if(auth.role !== 'user' || !auth.userId){
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    // Legacy field already set by core: req.userId
+    return next();
+  } catch(e){
+    return res.status(e.statusCode||401).json({ error: e.message });
   }
 };
 
-// Owner auth verification middleware
+// Owner auth verification middleware (legacy). Ensures role === 'owner'.
 exports.verifyOwnerToken = (req, res, next) => {
-  const authHeader = req.headers.authorization;
-
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-
-  const token = authHeader.split(' ')[1];
-
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.userId = decoded.id;
-    next();
-  } catch (err) {
-    return res.status(401).json({ error: 'Invalid token' });
+    const auth = decodeAndAttach(req);
+    if(auth.role !== 'owner' || !auth.ownerId){
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    return next();
+  } catch(e){
+    return res.status(e.statusCode||401).json({ error: e.message });
   }
 };
+

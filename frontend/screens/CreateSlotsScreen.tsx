@@ -25,6 +25,14 @@ const hourLabel12 = (h:number) => {
   return `${hr12} ${period}`;
 };
 
+// Validate fully-typed ISO date (YYYY-MM-DD) to avoid RangeError during typing
+const isValidISODate = (s?: string) => {
+  if(!s) return false;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s);
+  return !isNaN(d.getTime());
+};
+
 // Format staged rule preview
 const formatRulePreview = (r:{ action:'CLOSE'|'PRICE'; price?:number; date_start:string; date_end:string; days:number[]; timeRanges:{start:string; end:string;}[] }) => {
   const dayNames = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
@@ -104,6 +112,30 @@ const CreateSlotsScreen: React.FC = () => {
     })();
   },[todayISO]);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  // ===== Week mode editor state (reusing Today UI) =====
+  const [weekSlots,setWeekSlots] = useState<TodaySlot[]>(Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'})));
+  const [weekSelected,setWeekSelected] = useState<number[]>([]);
+  const [weekEditorMode,setWeekEditorMode] = useState<'PRICE'|'CLOSE'|'OPEN'>('PRICE');
+  const [weekPriceInput,setWeekPriceInput] = useState('');
+  const [weekPriceHalfInput,setWeekPriceHalfInput] = useState('');
+  const [weekPriceFullInput,setWeekPriceFullInput] = useState('');
+  const [weekBasePrice,setWeekBasePrice] = useState('');
+  const [weekStaged,setWeekStaged] = useState<StagedToday[]>([]);
+  const [weekEditingId,setWeekEditingId] = useState<string|undefined>();
+  const [confirmWeekChanges,setConfirmWeekChanges] = useState<boolean>(true);
+  useEffect(()=> { // per-week toggling of confirmation via AsyncStorage
+    if(mode!== 'week') return;
+    (async()=> { try { const key = `suppressConfirmWeek:${startDate||'__'}`; const v = await AsyncStorage.getItem(key); setConfirmWeekChanges(!v); } catch{} })();
+  },[mode,startDate]);
+  // Load existing rules for week mode to support carve logic on save
+  useEffect(()=> {
+    (async()=> {
+      if(mode!=='week') return;
+      try { const token = await AsyncStorage.getItem('authToken'); if(!token) return; const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }}); if(res.data?.rules) setExistingRules(res.data.rules); } catch{} }
+    )();
+  },[mode]);
+  
 
   // ==== Advanced Layout & Bundle Support (units) ====
   const [layoutUnits,setLayoutUnits] = useState<any[]>([]); // fetched units
@@ -255,9 +287,8 @@ const CreateSlotsScreen: React.FC = () => {
         let from: string|undefined; let to: string|undefined;
         if(mode==='today'){
           const d = new Date(); from = d.toISOString().slice(0,10); to=from; }
-        if(mode==='week'){
-          if(startDate){ from = startDate; const end = new Date(startDate); end.setDate(end.getDate()+6); to = end.toISOString().slice(0,10); }
-        }
+        if(mode==='week' && isValidISODate(startDate)){
+          from = startDate; const end = new Date(startDate); end.setDate(end.getDate()+6); to = end.toISOString().slice(0,10); }
         // For custom we use startDate..endDate if both
         if(mode==='custom' && startDate && endDate){ from=startDate; to=endDate; }
         const qParams: any = {};
@@ -407,7 +438,7 @@ const CreateSlotsScreen: React.FC = () => {
   const dateList = useMemo(()=> {
     // Build chronological date array based on mode and selected range
     let from:string|undefined; let to:string|undefined;
-    if(mode==='week' && startDate){
+    if(mode==='week' && isValidISODate(startDate)){
       from = startDate; const end = new Date(startDate); end.setDate(end.getDate()+6); to = end.toISOString().slice(0,10);
     } else if(mode==='custom' && startDate && endDate){
       from = startDate; to = endDate;
@@ -664,6 +695,142 @@ const CreateSlotsScreen: React.FC = () => {
     const pseudoOpens = appliedToday.filter(a=> a.isPseudoOpen);
     setAppliedToday([...Object.values(dedupMap), ...pseudoOpens]);
   };
+  // Week helpers mirroring Today behaviour
+  const weekToggleHour=(i:number)=> { setWeekSelected(prev=> prev.includes(i)? prev.filter(x=> x!==i): [...prev,i].sort((a,b)=>a-b)); };
+  const weekSelectBlock=(from:number,to:number)=> { const range= from<=to? Array.from({length:(to-from+1)},(_,i)=> from+i): Array.from({length:(from-to+1)},(_,i)=> to+i); setWeekSelected(range); };
+  const weekClearSelection=()=> { setWeekSelected([]); setWeekEditingId(undefined); };
+  const addStagedWeek= async (action:'CLOSE'|'PRICE'|'OPEN')=> {
+    if(weekSelected.length===0) return;
+    const id = weekEditingId || ('wk-'+(weekStaged.length+1));
+    const hours=[...weekSelected];
+    const groups = contiguousGroups(hours);
+    const priceVal = action==='PRICE'? parseFloat((footballSplitActive? (weekPriceHalfInput||weekPriceFullInput||weekPriceInput) : weekPriceInput) || '0') : undefined;
+    // confirmation summary (similar to today)
+    if(action && confirmWeekChanges){
+      const changes: Record<string, number[]> = {};
+      const keyFor=(from:'open'|'closed'|'priced', to:'OPEN'|'CLOSE'|'PRICE')=> `${from[0].toUpperCase()+from.slice(1)} → ${to==='OPEN'?'Open':(to==='CLOSE'?'Closed':(footballSplitActive && ((weekPriceHalfInput||'').trim() || (weekPriceFullInput||'').trim())? `Price (Half ${weekPriceHalfInput||'-'}/Full ${weekPriceFullInput||'-'})` : `Price ₹${priceVal||''}`))}`;
+      hours.forEach(i=> {
+        const s = weekSlots.find(t=> t.idx===i) || { status:'open' } as TodaySlot;
+        const from = s.status;
+        if(action==='OPEN' && from!=='open'){ const k=keyFor(from,'OPEN'); (changes[k]||(changes[k]=[])).push(i); }
+        else if(action==='CLOSE' && from!=='closed'){ const k=keyFor(from,'CLOSE'); (changes[k]||(changes[k]=[])).push(i); }
+        else if(action==='PRICE'){ const fromPrice = (s.status==='priced'? (s.pendingPrice ?? s.price): undefined); const isDiff=(from!=='priced') || (typeof priceVal==='number' && fromPrice!==undefined && priceVal!==fromPrice); if(isDiff){ const k=keyFor(from,'PRICE'); (changes[k]||(changes[k]=[])).push(i); } }
+      });
+      const keys = Object.keys(changes);
+      if(keys.length){
+        const lines = keys.map(k=> { const idxs = changes[k].sort((a,b)=>a-b); const g = contiguousGroups(idxs); const label = g.map(x=> `${idxToLabel(x[0])}–${idxToLabel(x[x.length-1]+1)}`).join(', '); return `${k} • ${label}`; }).join('\n');
+        const choice = await (async(): Promise<'cancel'|'apply'|'apply_noask'> => {
+          if(Platform.OS==='web'){
+            try { const w:any=(globalThis as any).window; if(w?.confirm){ const ok = w.confirm(`Confirm Changes (Week)\n\n${lines}\n\nApply?`); if(!ok) return 'cancel'; const noask=w.confirm("Don't ask again for this week?\n\nOK = Don't ask, Cancel = Ask"); return noask? 'apply_noask':'apply'; } } catch{}
+          }
+          return await new Promise(resolve=> { Alert.alert('Confirm Week Changes', lines+'\n\nApply?', [ {text:'Cancel', style:'cancel', onPress:()=> resolve('cancel')}, {text:'Apply', onPress:()=> resolve('apply')}, {text:"Apply (Don't ask this week)", onPress:()=> resolve('apply_noask')} ]); });
+        })();
+        if(choice==='cancel') return;
+        if(choice==='apply_noask'){
+          try { await AsyncStorage.setItem(`suppressConfirmWeek:${startDate||'__'}`,'1'); } catch{}
+          setConfirmWeekChanges(false);
+        }
+      }
+    }
+    const labelRanges = groups.map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`);
+    const scopeLabel = action==='CLOSE'? `${labelRanges.join(', ')} Closed` : action==='PRICE'? `${labelRanges.join(', ')} Price ₹${weekPriceInput}` : `Open ${labelRanges.join(', ')}`;
+    if(weekEditingId){ setWeekStaged(p=> p.map(it=> it.id===weekEditingId? { ...it, id, hours, action, price:priceVal, scopeLabel}: it)); setWeekEditingId(undefined); }
+    else { setWeekStaged(p=> [...p,{id, hours, action, price:priceVal, scopeLabel}]); }
+    // reset editor inputs
+    setWeekSelected([]); setWeekPriceInput(''); setWeekPriceHalfInput(''); setWeekPriceFullInput('');
+  };
+  const removeStagedWeek=(id:string)=> setWeekStaged(p=> p.filter(x=> x.id!==id));
+  const editStagedWeek=(id:string)=> { const item=weekStaged.find(s=> s.id===id); if(!item) return; setWeekSelected([...item.hours]); setWeekEditorMode(item.action==='OPEN'? 'OPEN' : (item.action==='CLOSE'? 'CLOSE' : 'PRICE')); const pStr=item.price? String(item.price):''; setWeekPriceInput(pStr); setWeekPriceHalfInput(pStr); setWeekPriceFullInput(''); setWeekEditingId(id); };
+  const undoLastWeek=()=> setWeekStaged(p=> p.slice(0,-1));
+  const quickCloseAllWeek=()=> { const full=Array.from({length:HALF_SEGMENTS},(_,i)=>i); setWeekStaged(prev=> { const idx=prev.findIndex(x=> x.action==='CLOSE' && x.hours.length===HALF_SEGMENTS); if(idx>=0) return prev.filter((_,i)=> i!==idx); return [...prev,{id:'wk-'+(prev.length+1), hours:full, action:'CLOSE', scopeLabel:'All Day Closed'}]; }); };
+  const quickOpenAllWeek=()=> { const full=Array.from({length:HALF_SEGMENTS},(_,i)=>i); setWeekStaged(prev=> { const idx=prev.findIndex(x=> x.action==='OPEN' && x.hours.length===HALF_SEGMENTS); if(idx>=0) return prev.filter((_,i)=> i!==idx); return [...prev,{id:'wk-'+(prev.length+1), hours:full, action:'OPEN', scopeLabel:'All Day Open'}]; }); };
+  const quickSetBasePriceWeek=()=> { if(!weekBasePrice.trim()) return; const openSegs = weekSlots.filter(s=> s.status!=='closed').map(s=> s.idx); setWeekStaged(p=> [...p,{id:'wk-'+(p.length+1), hours:openSegs, action:'PRICE', price:parseFloat(weekBasePrice), scopeLabel:`All Open Segments Price ₹${weekBasePrice}` }]); setWeekBasePrice(''); };
+  const buildWeekRanges=(indices:number[])=> { if(!indices.length) return []; const sorted=[...indices].sort((a,b)=>a-b); const ranges:any[]=[]; let rs=sorted[0]; let prev=sorted[0]; for(let i=1;i<sorted.length;i++){ if(sorted[i]===prev+1){ prev=sorted[i]; continue;} const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); rs=sorted[i]; prev=sorted[i]; } const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); return ranges; };
+  const saveWeekChanges= async ()=> {
+    if(weekStaged.length===0){ toast.show('Nothing to save', { kind:'info' }); return; }
+    if(!isValidISODate(startDate)) { Alert.alert('Week','Set a valid Start Date (YYYY-MM-DD) before saving.'); return; }
+    try {
+      const token = await AsyncStorage.getItem('authToken'); if(!token) return;
+      const weekEnd = computedWeekEnd; if(!weekEnd) return;
+      const bitMaskAll = 127; // Mon..Sun
+      // Build delete set and reconstructed close for OPEN or PRICE carve-outs similar to today
+      const deleteIds = new Set<string>();
+      const openIdx = new Set<number>(); weekStaged.filter(s=> s.action==='OPEN').forEach(s=> s.hours.forEach(h=> openIdx.add(h)));
+      const priceIdx = new Set<number>(); weekStaged.filter(s=> s.action==='PRICE').forEach(s=> s.hours.forEach(h=> priceIdx.add(h)));
+      const reconstructedClose:any[] = [];
+      if(openIdx.size || priceIdx.size){
+        existingRules.forEach(r=> {
+          if(r.action!=='CLOSE') return;
+          if(new Date(r.date_end) < new Date(startDate) || new Date(weekEnd) < new Date(r.date_start)) return; // no date overlap
+          // days overlap: any bit intersect with Mon..Sun (always true if r has any days). We'll still carve regardless.
+          const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+          const covered:number[]=[]; ranges.forEach((tr:any)=> { const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number); const sIdx=sh*2 + (sm>=30?1:0); const eIdx=eh*2 + (em>0? (em>=30?1:0):0); for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++) covered.push(i); });
+          const remaining = covered.filter(i=> !openIdx.has(i) && !priceIdx.has(i));
+          if(remaining.length !== covered.length){ deleteIds.add(r._id); if(remaining.length){ reconstructedClose.push({ action:'CLOSE', date_start:startDate, date_end:weekEnd, days_of_week: r.days_of_week || bitMaskAll, time_ranges: buildWeekRanges(remaining), exclusions: r.exclusions||[], ...(r.unit? {unit:r.unit}: {}) }); }
+          }
+        });
+      }
+      // Build base new rules list
+      const baseRules:any[]=[];
+      weekStaged.forEach(st=> {
+        if(st.action==='PRICE'){
+          const ranges = buildWeekRanges(st.hours);
+          baseRules.push({ action:'PRICE', price: st.price, date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: ranges, exclusions: [] });
+        }
+      });
+      // Aggregate CLOSE after excluding OPEN and PRICE overlaps
+      const stagedCloseIdx = new Set<number>(); weekStaged.filter(s=> s.action==='CLOSE').forEach(s=> s.hours.forEach(h=> stagedCloseIdx.add(h)));
+      const effectiveCloseIdx:number[] = Array.from(stagedCloseIdx).filter(i=> !openIdx.has(i) && !priceIdx.has(i)).sort((a,b)=> a-b);
+      if(effectiveCloseIdx.length){ const closeRanges = buildWeekRanges(effectiveCloseIdx); baseRules.push({ action:'CLOSE', date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: closeRanges, exclusions: [] }); }
+      // Unit scoping (replicate to atomic units only)
+      let finalRules:any[] = baseRules;
+      if(layoutEnabled && selectedUnitIds.length){
+        const atomicIds: string[] = Array.from(new Set(selectedUnitIds.flatMap(uid=> {
+          const u = layoutUnits.find(x=> x._id===uid);
+          if(!u) return [] as string[];
+          if(u.kind==='UNIT') return [uid];
+          return (u.childUnits||[]).map((c:any)=> String(c));
+        })));
+        finalRules = [];
+        atomicIds.forEach(uid=> baseRules.forEach(r=> finalRules.push({ ...r, unit: uid })));
+      }
+      // Append reconstructed CLOSE segments from carve-outs
+      if(reconstructedClose.length){
+        reconstructedClose.forEach(rc=> {
+          if(rc.unit) { finalRules.push(rc); return; }
+          if(layoutEnabled && selectedUnitIds.length){
+            const atomicIds: string[] = Array.from(new Set(selectedUnitIds.flatMap(uid=> {
+              const u = layoutUnits.find(x=> x._id===uid);
+              if(!u) return [] as string[];
+              if(u.kind==='UNIT') return [uid];
+              return (u.childUnits||[]).map((c:any)=> String(c));
+            })));
+            atomicIds.forEach(uid=> finalRules.push({ ...rc, unit: uid }));
+          } else {
+            finalRules.push(rc);
+          }
+        });
+      }
+      // Perform deletes then creates
+  await Promise.all(Array.from(deleteIds).map(id=> axios.delete(`${API_BASE_URL}/owner/slot-rules/${id}`, { headers:{ Authorization:`Bearer ${token}` }}).catch(()=> null)));
+  if(finalRules.length===0 && deleteIds.size===0){ toast.show('No effective changes', { kind:'info' }); return; }
+  if(finalRules.length){ await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules: finalRules }, { headers:{ Authorization:`Bearer ${token}` }}); }
+      const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }});
+      if(res.data?.rules) setExistingRules(res.data.rules);
+      // Reflect saved state in Week editor baseline just like Today
+      setWeekSlots(()=> {
+        const base:TodaySlot[] = Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'}));
+        // price first
+        const finalPriceIdx = new Set<number>(); weekStaged.filter(s=> s.action==='PRICE').forEach(s=> s.hours.forEach(h=> finalPriceIdx.add(h)));
+        finalPriceIdx.forEach(i=> { const slot=base[i]; if(slot){ slot.status='priced'; slot.price = weekStaged.find(s=> s.action==='PRICE' && s.hours.includes(i))?.price; } });
+        // close hours (excluding priced/open already handled in effectiveCloseIdx)
+        effectiveCloseIdx.forEach(i=> { const slot=base[i]; if(slot){ slot.status='closed'; delete slot.price; } });
+        return base;
+      });
+      setWeekStaged([]); setWeekSelected([]);
+      toast.show('Week changes saved', { kind:'success' });
+    } catch(e:any){ Alert.alert('Week Save', e.response?.data?.error || e.message); }
+  };
   const toggleTodayHour=(i:number)=> { setTodaySelected(prev=> prev.includes(i)? prev.filter(x=> x!==i): [...prev,i].sort((a,b)=>a-b)); setShowTodayEditor(true); };
   const selectBlock=(from:number,to:number)=> { const range= from<=to? Array.from({length:(to-from+1)},(_,i)=> from+i): Array.from({length:(from-to+1)},(_,i)=> to+i); setTodaySelected(range); setShowTodayEditor(true); };
   const clearTodaySelection=()=> { setTodaySelected([]); setEditingTodayId(undefined); if(stagedToday.length===0) setShowTodayEditor(false); };
@@ -878,7 +1045,7 @@ const CreateSlotsScreen: React.FC = () => {
       }).join('\n');
       const ask = async (): Promise<'cancel'|'apply'|'apply_noask'> => {
         if(Platform.OS==='web'){
-          try { const w:any = (globalThis as any).window; if(w?.confirm){ const ok = w.confirm(`Confirm Changes\n\n${groupsStr}\n\nApply these changes?`); if(!ok) return 'cancel'; const noask = w.confirm("Don't ask again today?\n\nOK = Don't ask today, Cancel = Ask again"); return noask? 'apply_noask':'apply'; } } catch {}
+          try { const w:any = (globalThis as any).window; if(w?.confirm){ const ok = w.confirm(`Confirm Changes\n\n${groupsStr}\n\nApply these changes?`); if(!ok) return 'cancel'; const noask = w.confirm("Don't ask again today?\n\nOK = Don't ask today, Cancel = Ask again"); return noask? 'apply_noask':'apply'; } } catch{}
         }
         return await new Promise(resolve=> {
           Alert.alert('Confirm Changes', groupsStr + '\n\nApply these changes?', [
@@ -1521,6 +1688,63 @@ const CreateSlotsScreen: React.FC = () => {
     return Array.from({length:7},(_,i)=> { const d = new Date(parsedStart); d.setDate(d.getDate()+i); return { date: d.toISOString().slice(0,10), label: d.toLocaleDateString(undefined,{ weekday:'short'}), dow:d.getDay() }; });
   })();
 
+  // Rebuild Week baseline view from existing saved rules (PRICE overrides CLOSE), then overlay staged visuals
+  useEffect(()=> {
+    if(mode!=='week') return;
+    const base:TodaySlot[] = Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'}));
+    if(isValidISODate(startDate)){
+      const s = new Date(startDate);
+      const e = new Date(computedWeekEnd);
+      // Expand selected units into atomic unit set (for bundle selection)
+      const atomicSet = new Set<string>();
+      if(layoutEnabled && selectedUnitIds.length){
+        selectedUnitIds.forEach(id=> {
+          const u = layoutUnits.find(x=> x._id===id);
+          if(!u) return;
+          if(u.kind==='UNIT') atomicSet.add(id);
+          else if(u.kind==='BUNDLE') (u.childUnits||[]).forEach((cid:any)=> atomicSet.add(String(cid)));
+        });
+      }
+      const includeRule=(r:any)=> {
+        if(new Date(r.date_start) > e || new Date(r.date_end) < s) return false;
+        if(!(r.action==='CLOSE' || r.action==='PRICE')) return false;
+        if(!layoutEnabled || selectedUnitIds.length===0) return true; // accept global or unit-scoped
+        if(!r.unit) return true; // global rule
+        const unit = layoutUnits.find(x=> x._id===r.unit);
+        if(!unit) return false;
+        if(unit.kind==='UNIT') return atomicSet.has(r.unit);
+        // If rule is saved against a BUNDLE, include if any of its children are selected
+        const childIds: string[] = (unit.childUnits||[]).map((c:any)=> String(c));
+        return childIds.some(cid=> atomicSet.has(cid));
+      };
+      const relevant = existingRules.filter(includeRule);
+      const toHalfIdx=(H:number,M:number)=> H*2 + (M>=30?1:0);
+      relevant.forEach(r=> {
+        const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+        ranges.forEach((tr:any)=> {
+          const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number);
+          const sIdx = toHalfIdx(sh,sm); const eIdx = toHalfIdx(eh, em>0? em:0);
+          for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++){
+            const slot = base[i]; if(!slot) continue;
+            if(r.action==='PRICE'){ slot.status='priced'; slot.price=r.price; }
+            else if(r.action==='CLOSE' && slot.status!=='priced'){ slot.status='closed'; delete slot.price; }
+          }
+        });
+      });
+    }
+    // Overlay staged (visual only)
+    weekStaged.forEach(st=> {
+      st.hours.forEach(i=> {
+        const slot=base[i]; if(!slot) return;
+        slot.pending=true; slot.pendingAction=st.action;
+        if(st.action==='PRICE'){ slot.status='priced'; slot.pendingPrice=st.price; slot.price=st.price; }
+        else if(st.action==='CLOSE'){ slot.status='closed'; delete slot.price; delete slot.pendingPrice; }
+        else if(st.action==='OPEN'){ slot.status='open'; delete slot.price; delete slot.pendingPrice; }
+      });
+    });
+    setWeekSlots(base);
+  }, [mode, startDate, computedWeekEnd, existingRules, layoutEnabled, selectedUnitIds.join(','), weekStaged, layoutUnits]);
+
   // Initialize / clamp week ranges whenever week start changes
   useEffect(()=> {
     if(mode==='week' && parsedStart){
@@ -2110,6 +2334,82 @@ const CreateSlotsScreen: React.FC = () => {
       {layoutEnabled && (
         <View style={[styles.section,{backgroundColor:'#0f2234', borderColor:'#18364f', marginTop:16}]}> 
           <Text style={[styles.subTitle,{color:'#fff'}]}>Stadium View</Text>
+          {mode==='week' && (
+            <View style={{marginTop:8}}>
+              <WeekSlotsPanel
+                styles={styles}
+                parsedStart={parsedStart}
+                startDate={startDate}
+                computedWeekEnd={computedWeekEnd}
+                startDayName={startDayName}
+                endDayName={endDayName}
+                setStartDate={setStartDate}
+                showManage={showManage}
+                setShowManage={setShowManage as any}
+                weekRanges={weekRanges}
+                activeRangeId={activeRangeId}
+                addWeekRange={addWeekRange}
+                removeWeekRange={removeWeekRange}
+                setActiveRangeId={setActiveRangeId as any}
+                updateWeekRange={updateWeekRange}
+                weekDates={weekDates}
+                selectDayChip={selectDayChip}
+                theme="stadium"
+              />
+              {/* Week editor (reusing Today panel UI) */}
+              <View style={{marginTop:8, backgroundColor:'#0f2234', borderRadius:18, padding:14, borderWidth:1, borderColor:'#1d3c56'}}>
+                <View style={{flexDirection:'row', alignItems:'center', justifyContent:'flex-end', marginBottom:6}}>
+                  <Text style={{color:'#bcd3e6', fontSize:11, marginRight:8}}>Confirm changes</Text>
+                  <Switch
+                    value={confirmWeekChanges}
+                    onValueChange={async (v)=>{ setConfirmWeekChanges(v); try { const key = `suppressConfirmWeek:${startDate||'__'}`; if(v) await AsyncStorage.removeItem(key); else await AsyncStorage.setItem(key,'1'); } catch{} }}
+                  />
+                </View>
+                <TodaySlotsPanel
+                  styles={styles}
+                  titleText="Week"
+                  datePillText={parsedStart? `${new Date(startDate).toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric'})} → ${new Date(computedWeekEnd).toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric'})}` : 'Set Start Date'}
+                  todaySlots={weekSlots}
+                  todaySelected={weekSelected}
+                  todayEditorMode={weekEditorMode}
+                  todayPriceInput={weekPriceInput}
+                  todayBasePrice={weekBasePrice}
+                  splitActive={footballSplitActive}
+                  halfBasePrice={halfBasePrice}
+                  fullBasePrice={fullBasePrice}
+                  todayPriceHalfInput={weekPriceHalfInput}
+                  todayPriceFullInput={weekPriceFullInput}
+                  stagedToday={weekStaged}
+                  editingTodayId={weekEditingId}
+                  appliedToday={[]}
+                  showTodayEditor={weekSelected.length>0}
+                  setShowTodayEditor={(b)=> { /* reuse implicit behaviour: no-op */ }}
+                  setTodayEditorMode={setWeekEditorMode as any}
+                  setTodayPriceInput={setWeekPriceInput}
+                  setTodayBasePrice={setWeekBasePrice}
+                  setHalfBasePrice={setHalfBasePrice}
+                  setFullBasePrice={setFullBasePrice}
+                  setTodayPriceHalfInput={setWeekPriceHalfInput}
+                  setTodayPriceFullInput={setWeekPriceFullInput}
+                  quickCloseAll={quickCloseAllWeek}
+                  quickOpenAll={quickOpenAllWeek}
+                  quickSetBasePrice={quickSetBasePriceWeek}
+                  selectBlock={weekSelectBlock}
+                  toggleTodayHour={weekToggleHour}
+                  clearTodaySelection={weekClearSelection}
+                  addStagedToday={addStagedWeek}
+                  editStagedToday={editStagedWeek}
+                  removeStagedToday={removeStagedWeek}
+                  undoLastToday={undoLastWeek}
+                  saveTodayChanges={saveWeekChanges}
+                  contiguousGroups={contiguousGroups}
+                  idxToLabel={idxToLabel}
+                  splitOverrides={splitPriceOverrides}
+                  theme="stadium"
+                />
+              </View>
+            </View>
+          )}
           {mode==='today' && (
             <View style={{marginTop:8, backgroundColor:'#0f2234', borderRadius:18, padding:14, borderWidth:1, borderColor:'#1d3c56'}}>
               {/* Today: confirmation toggle */}
@@ -2192,7 +2492,7 @@ const CreateSlotsScreen: React.FC = () => {
                         onHourPress={(unitId,h)=> {
                           let dateFor = new Date();
                           if(mode==='today') dateFor = new Date();
-                          else if(startDate) dateFor = new Date(startDate);
+                          else if(isValidISODate(startDate)) dateFor = new Date(startDate);
                           const dateIso = dateFor.toISOString().slice(0,10);
                           setSlotDetail({ unitId, hour:h, date: dateIso });
                         }}
@@ -2231,7 +2531,7 @@ const CreateSlotsScreen: React.FC = () => {
               onHourPress={(unitId,h)=> {
                 let dateFor = new Date();
                 if(mode==='today') dateFor = new Date();
-                else if(startDate) dateFor = new Date(startDate);
+                else if(isValidISODate(startDate)) dateFor = new Date(startDate);
                 const dateIso = dateFor.toISOString().slice(0,10);
                 setSlotDetail({ unitId, hour:h, date: dateIso });
               }}
@@ -2257,11 +2557,11 @@ const CreateSlotsScreen: React.FC = () => {
           {slotLoading && <ActivityIndicator size="small" color="#fff" style={{marginTop:8}} />}
           <View style={{flexDirection:'row', flexWrap:'wrap', gap:12, marginTop:14}}>
             {/* Time Blocks toggle removed */}
-            {mode!=='today' && (
+            {mode==='custom' && (
               <View style={styles.toggleRow}><Text style={styles.toggleLabel}>Heatmap</Text><Switch value={showHeatmap} onValueChange={setShowHeatmap} /></View>
             )}
             {/* Apply All Units toggle removed */}
-            {(mode==='week' || (mode==='custom' && startDate && endDate)) && (
+            {(mode==='custom' && startDate && endDate) && (
               <View style={styles.toggleRow}><Text style={styles.toggleLabel}>Multi-Day</Text><Switch value={showMultiTimeline} onValueChange={setShowMultiTimeline} /></View>
             )}
             {mode==='custom' && (
@@ -2281,7 +2581,7 @@ const CreateSlotsScreen: React.FC = () => {
             </View>
           )}
           {/* Quick action buttons removed */}
-          {mode!=='today' && (
+          {mode==='custom' && (
             <StadiumDashboard weekUtilizationPct={utilizationPct} revenueGoal={revenueGoal} revenueActual={revenueActual} />
           )}
           {mode==='today' && (
@@ -2291,7 +2591,7 @@ const CreateSlotsScreen: React.FC = () => {
               </TouchableOpacity>
             </View>
           )}
-          {mode!=='today' && <LegendBar compact />}
+          {mode==='custom' && <LegendBar compact />}
           {showMultiTimeline && dateList.length>0 && (
             <View style={{marginTop:18}}>
               <Text style={{color:'#fff', fontSize:13, fontWeight:'700'}}>Multi-Day Timeline</Text>
@@ -2350,28 +2650,27 @@ const CreateSlotsScreen: React.FC = () => {
           {/* Removed per request: unit status green badges */}
         </View>
       )}
-      {(mode==='custom'||mode==='week') && (
+    {(mode==='custom') && (
         <View style={styles.row}>
-          <TextInput style={styles.input} placeholder='Start YYYY-MM-DD' value={startDate} onChangeText={setStartDate}/>
-          {mode==='custom' && <TextInput style={styles.input} placeholder='End YYYY-MM-DD' value={endDate} onChangeText={setEndDate}/>}
-          {mode==='week' && (
-            <TextInput editable={false} style={[styles.input,{backgroundColor:'#e9ecef'}]} placeholder='End (auto)' value={computedWeekEnd} />
-          )}
+      <TextInput style={styles.input} placeholder='Start YYYY-MM-DD' value={startDate} onChangeText={setStartDate}/>
+      <TextInput style={styles.input} placeholder='End YYYY-MM-DD' value={endDate} onChangeText={setEndDate}/>
           {/* Interactive canvas unit selection sync */}
-          <View style={{marginTop:18}}>
-            <FieldCanvas
-              units={(multiSportGridMode? []: canvasUnits).map(u=> ({...u, selected: selectedUnitIds.includes(u.id)}))}
-              onSelect={(id:string)=> {
-                // Reuse toggleSelectUnit so bundle+child logic stays consistent
-                toggleSelectUnit(id);
-              }}
-              width={560}
-              height={260}
-              heatmapEnabled={showHeatmap}
-              heatmapCounts={{}}
-              showTimeBlocks={false}
-            />
-          </View>
+      {(
+            <View style={{marginTop:18}}>
+              <FieldCanvas
+                units={(multiSportGridMode? []: canvasUnits).map(u=> ({...u, selected: selectedUnitIds.includes(u.id)}))}
+                onSelect={(id:string)=> {
+                  // Reuse toggleSelectUnit so bundle+child logic stays consistent
+                  toggleSelectUnit(id);
+                }}
+                width={560}
+                height={260}
+                heatmapEnabled={showHeatmap}
+                heatmapCounts={{}}
+                showTimeBlocks={false}
+              />
+            </View>
+          )}
         </View>
       )}
   {mode==='today' && !layoutEnabled && (
@@ -2407,40 +2706,7 @@ const CreateSlotsScreen: React.FC = () => {
           idxToLabel={idxToLabel}
         />
       )}
-      {mode==='week' && (
-        <WeekSlotsPanel
-          styles={styles}
-          parsedStart={parsedStart}
-          startDate={startDate}
-          computedWeekEnd={computedWeekEnd}
-          startDayName={startDayName}
-          endDayName={endDayName}
-          showManage={showManage}
-          setShowManage={setShowManage as any}
-          weekRanges={weekRanges}
-          activeRangeId={activeRangeId}
-          addWeekRange={addWeekRange}
-          removeWeekRange={removeWeekRange}
-          setActiveRangeId={setActiveRangeId as any}
-          updateWeekRange={updateWeekRange}
-          weekDates={weekDates}
-          selectDayChip={selectDayChip}
-          HOURS={HOURS}
-          hourLabel12={hourLabel12}
-          hourEditMode={hourEditMode}
-          setHourEditMode={setHourEditMode as any}
-          pendingHours={pendingHours}
-          setPendingHours={setPendingHours as any}
-          commitMessage={commitMessage}
-          togglePendingHour={togglePendingHour}
-          confirmCommitPending={confirmCommitPending}
-          cancelPending={cancelPending}
-          clearHourStates={clearHourStates}
-          updateDraftPrice={updateDraftPrice}
-          setCommitMessage={setCommitMessage as any}
-          submitting={submitting}
-        />
-      )}
+  {/* WeekSlotsPanel moved inside Stadium View for week mode */}
   {/* Removed legacy durations/evening cutoff/closed hours for Today */}
 
       {mode==='custom' && (
@@ -2497,161 +2763,6 @@ const CreateSlotsScreen: React.FC = () => {
         />
       )}
 
-  {showManage && mode==='week' && (
-        <View style={[styles.section,{backgroundColor:'#fafafa'}]}>
-          <View style={{flexDirection:'row', justifyContent:'space-between', alignItems:'center'}}>
-            <Text style={styles.subTitle}>Manage (Select Day Range)</Text>
-            <TouchableOpacity onPress={addWeekRange} style={[styles.chip,{backgroundColor:'#1976d2', borderColor:'#1976d2'}]}><Text style={{color:'#fff', fontWeight:'600'}}>+</Text></TouchableOpacity>
-          </View>
-          <Text style={{fontSize:12}}>Week window: {startDate} to {computedWeekEnd}</Text>
-          {weekRanges.map(r=> {
-            const closedCount = Object.values(r.hourStates).filter(h=> h.close).length;
-            const pricedCount = Object.values(r.hourStates).filter(h=> h.prices && !h.close).length;
-            const isActive = r.id===activeRangeId;
-            return (
-              <View key={r.id} style={[styles.rangeCard, isActive && styles.rangeCardActive]}>
-                <TouchableOpacity activeOpacity={0.8} onPress={()=> setActiveRangeId(r.id)} style={{flexDirection:'row', justifyContent:'space-between', alignItems:'center'}}>
-                  <Text style={{fontWeight:'700'}}>Range {r.startDate} → {r.endDate}</Text>
-                  <View style={{flexDirection:'row', alignItems:'center', gap:8}}>
-                    <Text style={styles.rangeMeta}>{closedCount} closed</Text>
-                    <Text style={styles.rangeMeta}>{pricedCount} priced</Text>
-                    {weekRanges.length>1 && (
-                      <TouchableOpacity onPress={()=> removeWeekRange(r.id)} style={[styles.chip,{backgroundColor:'#d32f2f',borderColor:'#d32f2f'}]}><Text style={[styles.chipText,{color:'#fff'}]}>X</Text></TouchableOpacity>
-                    )}
-                  </View>
-                </TouchableOpacity>
-                {isActive && (
-                  <View style={{marginTop:6}}>
-                    <Text style={{fontSize:11}}>Start & End (no overlaps)</Text>
-                    <Text style={[styles.patternHeader,{marginTop:4}]}>Start</Text>
-                    <View style={styles.rowWrap}>
-                      {weekDates.map(d=> (
-                        <TouchableOpacity key={d.date} onPress={()=> selectDayChip(r.id,'start',d.date)} style={([styles.chip, r.startDate===d.date && styles.chipActive]).filter(Boolean)}><Text style={styles.chipText}>{d.label}</Text></TouchableOpacity>
-                      ))}
-                    </View>
-                    <Text style={[styles.patternHeader,{marginTop:8}]}>End</Text>
-                    <View style={styles.rowWrap}>
-                      {weekDates.map(d=> (
-                        <TouchableOpacity key={d.date} onPress={()=> selectDayChip(r.id,'end',d.date)} style={([styles.chip, r.endDate===d.date && styles.chipActive]).filter(Boolean)}><Text style={styles.chipText}>{d.label}</Text></TouchableOpacity>
-                      ))}
-                    </View>
-                    <View style={styles.row}>
-                      <TextInput value={r.startDate} onChangeText={v=> updateWeekRange(r.id,'start',v)} style={styles.input} placeholder='Start YYYY-MM-DD' />
-                      <TextInput value={r.endDate} onChangeText={v=> updateWeekRange(r.id,'end',v)} style={styles.input} placeholder='End YYYY-MM-DD' />
-                    </View>
-                    <View style={{marginTop:18, padding:10, borderRadius:12, backgroundColor:'#fff', borderWidth:1, borderColor:'#ddd'}}>
-                      <Text style={{fontWeight:'700'}}>Hour Management: {r.startDate} → {r.endDate}</Text>
-                      {r.locked && <Text style={{fontSize:11, color:'#d32f2f', marginTop:4}}>Locked (saved). You can still add another range.</Text>}
-                      <View style={{flexDirection:'row', marginTop:10, gap:10}}>
-                        <TouchableOpacity disabled={r.locked} onPress={()=> setHourEditMode(m=> m==='closed'? undefined:'closed')} style={([styles.modeBtnSmall, hourEditMode==='closed' && styles.modeBtnSmallActive, r.locked && {opacity:0.5}]).filter(Boolean)}><Text style={styles.modeBtnSmallText}>Closed</Text></TouchableOpacity>
-                        <TouchableOpacity disabled={r.locked} onPress={()=> setHourEditMode(m=> m==='price'? undefined:'price')} style={([styles.modeBtnSmall, hourEditMode==='price' && styles.modeBtnSmallActive, r.locked && {opacity:0.5}]).filter(Boolean)}><Text style={styles.modeBtnSmallText}>Price</Text></TouchableOpacity>
-                        <TouchableOpacity disabled={r.locked} onPress={clearHourStates} style={([styles.modeBtnSmall,{backgroundColor:'#d32f2f', borderColor:'#d32f2f'}, r.locked && {opacity:0.4}]).filter(Boolean)}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Clear</Text></TouchableOpacity>
-                        <TouchableOpacity
-                          disabled={r.locked || !hourEditMode}
-                          onPress={()=> {
-                            if(!hourEditMode || r.locked) return;
-                            const selectable = HOURS.filter(h=> {
-                              const st = r.hourStates[h];
-                              if(hourEditMode==='closed') return !st?.close; // only add hours not already closed
-                              // price mode: add hours that are not priced (or are closed) so user can re-price closed? keep closed out
-                              return !(st?.prices && !st.close);
-                            });
-                            const allSelected = selectable.length>0 && selectable.every(h=> pendingHours.includes(h));
-                            setPendingHours(allSelected? [] : selectable);
-                          }}
-                          style={([styles.modeBtnSmall, (!hourEditMode || r.locked) && {opacity:0.4}]).filter(Boolean)}
-                        >
-                          {(() => {
-                            if(!hourEditMode || r.locked) return <Text style={styles.modeBtnSmallText}>Select All</Text>;
-                            const selectable = HOURS.filter(h=> {
-                              const st = r.hourStates[h];
-                              if(hourEditMode==='closed') return !st?.close;
-                              return !(st?.prices && !st.close);
-                            });
-                            const allSelected = selectable.length>0 && selectable.every(h=> pendingHours.includes(h));
-                            return <Text style={styles.modeBtnSmallText}>{allSelected? 'Deselect All' : 'Select All'}</Text>;
-                          })()}
-                        </TouchableOpacity>
-                      </View>
-                      {hourEditMode==='price' && !r.locked && (
-                        <View style={{flexDirection:'row', gap:8, marginTop:10}}>
-                          <View style={{flex:1}}>
-                            <Text style={styles.smallLabel}>60m Price</Text>
-                            <TextInput keyboardType='numeric' value={r.draftPrice60||''} onChangeText={v=> updateDraftPrice(r.id,'draftPrice60',v)} style={styles.input} />
-                          </View>
-                          <View style={{flex:1}}>
-                            <Text style={styles.smallLabel}>120m Price</Text>
-                            <TextInput keyboardType='numeric' value={r.draftPrice120||''} onChangeText={v=> updateDraftPrice(r.id,'draftPrice120',v)} style={styles.input} />
-                          </View>
-                        </View>
-                      )}
-                      {(() => {
-                        const priceHours = Object.entries(r.hourStates).filter(([_,v])=> v.prices && !v.close);
-                        if(priceHours.length===0) return null;
-                        const groups: { [sig:string]: { hours:number[]; p60?:string; p120?:string } } = {};
-                        priceHours.forEach(([h,v])=> {
-                          const p60 = v.prices?.['60']||''; const p120 = v.prices?.['120']||'';
-                          const sig = `60:${p60}|120:${p120}`;
-                          if(!groups[sig]) groups[sig] = { hours:[], p60: p60||undefined, p120: p120||undefined };
-                          groups[sig].hours.push(parseInt(h,10));
-                        });
-                        const sigKeys = Object.keys(groups);
-                        return (
-                          <View style={{marginTop:12}}>
-                            <Text style={{fontSize:11, fontWeight:'700'}}>Price Summary</Text>
-                            {sigKeys.map(k=> {
-                                  const g = groups[k];
-                                  const hrs = g.hours.sort((a:number,b:number)=>a-b).map(hourLabel12).join(', ');
-                              return (
-                                <Text key={k} style={{fontSize:11, marginTop:2}}>{sigKeys.length===1? 'All priced hours' : `Hours ${hrs}`}: {g.p60? `60m ₹${g.p60} `: ''}{g.p120? `120m ₹${g.p120}`: ''}</Text>
-                              );
-                            })}
-                          </View>
-                        );
-                      })()}
-          <Text style={{marginTop:12, fontSize:12}}>{r.locked? 'Locked: cannot edit after saving.' : 'Tap hours to select (staged). Press OK to confirm applying to ALL days in this range.'}</Text>
-                      <View style={styles.rowWrap}>
-                        {HOURS.map(h=> {
-                          const st = r.hourStates[h];
-                          const isClosed = st?.close;
-                          const isPriced = !!st?.prices && !st?.close;
-                          const isPending = pendingHours.includes(h);
-                          return (
-            <TouchableOpacity key={h} disabled={r.locked} onPress={()=> togglePendingHour(h)} style={([styles.hourBox, isClosed && styles.hourClosedBox, isPriced && styles.hourPricedBox, isPending && styles.hourPendingBox, r.locked && {opacity:0.5}]).filter(Boolean)}> 
-                              <Text style={[styles.hourText, (isClosed||isPriced)&& {fontWeight:'700', color:'#fff'}]}>{hourLabel12(h)}</Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-          {pendingHours.length>0 && !r.locked && (
-                        <View style={{flexDirection:'row', marginTop:8, gap:10}}>
-                          <TouchableOpacity onPress={confirmCommitPending} style={[styles.modeBtnSmall, styles.okBtn]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>OK ✓</Text></TouchableOpacity>
-                          <TouchableOpacity onPress={cancelPending} style={[styles.modeBtnSmall,{backgroundColor:'#b0bec5', borderColor:'#90a4ae'}]}><Text style={styles.modeBtnSmallText}>Cancel</Text></TouchableOpacity>
-                        </View>
-                      )}
-                      <View style={{flexDirection:'row', flexWrap:'wrap', marginTop:8}}>
-                        <View style={styles.legendItem}><View style={[styles.legendSwatch,{backgroundColor:'#d32f2f'}]} /><Text style={styles.legendText}>Closed</Text></View>
-                        <View style={styles.legendItem}><View style={[styles.legendSwatch,{backgroundColor:'#2e7d32'}]} /><Text style={styles.legendText}>Priced</Text></View>
-                        <View style={styles.legendItem}><View style={[styles.legendSwatch,{backgroundColor:'#1976d2'}]} /><Text style={styles.legendText}>Pending</Text></View>
-                        <View style={styles.legendItem}><View style={[styles.legendSwatch,{backgroundColor:'#8d6e63'}]} /><Text style={styles.legendText}>Blocked</Text></View>
-                        <View style={styles.legendItem}><View style={[styles.legendSwatch,{backgroundColor:'rgba(52,152,219,0.55)', borderWidth:1, borderColor:'#0d47a1'}]} /><Text style={styles.legendText}>Special</Text></View>
-                        <View style={styles.legendItem}><View style={[styles.legendSwatch,{backgroundColor:'rgba(255,191,71,0.25)', borderWidth:1, borderColor:'#ffbf47'}]} /><Text style={styles.legendText}>Bundle</Text></View>
-                      </View>
-                      {!!commitMessage && (
-                        <View style={styles.commitMsgBox}>
-                          <Text style={styles.commitMsg}>{commitMessage}</Text>
-                        </View>
-                      )}
-                    </View>
-                  </View>
-                )}
-              </View>
-            );
-          })}
-          <Text style={{fontSize:11,color:'#555',marginTop:6}}>Tap a range to edit. Overlaps blocked automatically.</Text>
-          <Text style={{fontSize:11,color:'#555',marginTop:10}}>On submit we create rules per selected hour (closed or priced) for every day in the chosen range.</Text>
-        </View>
-      )}
 
       {!(mode==='today' && layoutEnabled) && (
         <TouchableOpacity disabled={submitting || (mode==='week' && weekRanges.length>0 && weekRanges.every(r=> r.locked)) || (mode==='custom' && customStaged.length===0)} style={([styles.submitBtn, (submitting || (mode==='week' && weekRanges.length>0 && weekRanges.every(r=> r.locked)) || (mode==='custom' && customStaged.length===0)) && {opacity:0.5}]).filter(Boolean)} onPress={submit}>

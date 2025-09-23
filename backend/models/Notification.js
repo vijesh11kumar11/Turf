@@ -31,3 +31,5 @@ const notificationSchema = new mongoose.Schema(
 );
 
 module.exports = mongoose.model('Notification', notificationSchema);
+// Consider creating an index manually in Mongo shell:
+// db.notifications.createIndex({ createdAt: 1 }, { expireAfterSeconds: 60*60*24*180 }) // 180 days

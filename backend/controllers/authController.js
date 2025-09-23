@@ -13,11 +13,11 @@ exports.sendOtp = async (req, res) => {
   const otpCode = Math.floor(1000 + Math.random() * 9000).toString();
 
   try {
-    // Save or update OTP for the phone number
+    // Reset attempts and locked flag when issuing new OTP
     await OTP.findOneAndUpdate(
       { phone },
-      { phone, otp: otpCode, createdAt: new Date() },
-      { upsert: true, new: true }
+      { phone, otp: otpCode, createdAt: new Date(), attempts: 0, locked: false },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
     );
     console.log(`📨 OTP for ${phone}: ${otpCode}`);
     res.json({ message: 'OTP sent successfully' });
@@ -33,10 +33,29 @@ exports.verifyOtpAndRegister = async (req, res) => {
 
   console.log('🔐 OTP Verification Request:', { phone, role, username, email });
 
-  // Check if the OTP is valid
+  // 1. Validate OTP strictly BEFORE any owner/user verification changes
   const record = await OTP.findOne({ phone });
-  if (!record || record.otp !== otp) {
-    return res.status(401).json({ error: 'Invalid OTP' });
+  if (!record) {
+    return res.status(401).json({ error: 'Invalid or expired OTP' });
+  }
+  // Backfill defaults if old doc
+  if (record.attempts === undefined) record.attempts = 0;
+  if (record.locked === undefined) record.locked = false;
+  // Check locked state
+  if (record.locked) {
+    return res.status(429).json({ error: 'Too many attempts. Request a new OTP.' });
+  }
+  // Check TTL manually (defense in depth) - 5 minutes
+  const ageMs = Date.now() - new Date(record.createdAt).getTime();
+  if (ageMs > 5 * 60 * 1000) {
+    await OTP.deleteOne({ phone }).catch(()=>{});
+    return res.status(401).json({ error: 'OTP expired. Please request a new one.' });
+  }
+  if (record.otp !== otp) {
+    const updated = await OTP.registerAttempt(phone);
+    const attemptsUsed = (updated?.attempts) || 0;
+    const remaining = Math.max(0, 5 - attemptsUsed);
+    return res.status(401).json({ error: 'Incorrect OTP', remainingAttempts: remaining, locked: updated?.locked || false });
   }
 
   // Check if passwords match
@@ -63,36 +82,43 @@ exports.verifyOtpAndRegister = async (req, res) => {
       await newUser.save();
 
       // Generate JWT token for user
-      const token = jwt.sign({ userId: newUser.userId, role: 'user' }, process.env.JWT_SECRET, { expiresIn: '7d' });
+  const token = jwt.sign({ userId: newUser.userId, internalId: newUser._id, role: 'user' }, process.env.JWT_SECRET, { expiresIn: '7d' });
       console.log('✅ USER token generated');
       
       res.json({ token });
       
     } else if (role === 'owner') {
-      // Generate unique ownerId
+      // Ensure OTP matched; now proceed with creation or controlled upgrade
+      const existingOwner = await Owner.findOne({ phone });
+      if (existingOwner) {
+        // Only mark verified AFTER successful OTP (already validated above)
+        console.log('♻️ Completing existing owner registration after OTP success');
+        if (username) existingOwner.username = username; // allow filling missing fields
+        if (email) existingOwner.email = email;
+        if (password) existingOwner.password = password; // TODO: hash later
+        if (gst) existingOwner.gst = gst;
+        // Assign an ownerId if missing
+        if (!existingOwner.ownerId) {
+          existingOwner.ownerId = `owner-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+        }
+        existingOwner.verified = true; // verified only now, due to OTP success
+        await existingOwner.save();
+        await OTP.deleteOne({ phone }).catch(()=>{});
+  const token = jwt.sign({ ownerId: existingOwner.ownerId, internalId: existingOwner._id, phone: existingOwner.phone, role: 'owner' }, process.env.JWT_SECRET, { expiresIn: '7d' });
+        console.log('✅ Existing OWNER completed & token generated');
+        return res.json({ token, verified: true, upgraded: true });
+      }
+
+      // Create new owner record (verified because OTP succeeded right now)
       const ownerId = `owner-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-      
-      console.log('🏢 Creating OWNER with ownerId:', ownerId);
-
-      // Create new owner
-      const newOwner = new Owner({
-        ownerId,
-        phone,
-        username,
-        email,
-        password,
-        gst,
-        role: 'owner'
-      });
-
+      console.log('🏢 Creating new OWNER after OTP success with ownerId:', ownerId);
+      const newOwner = new Owner({ ownerId, phone, username, email, password, gst, role: 'owner', verified: true });
       await newOwner.save();
+      await OTP.deleteOne({ phone }).catch(()=>{});
+  const token = jwt.sign({ ownerId: newOwner.ownerId, internalId: newOwner._id, phone: newOwner.phone, role: 'owner' }, process.env.JWT_SECRET, { expiresIn: '7d' });
+      console.log('✅ New OWNER token generated');
+      return res.json({ token, verified: true, upgraded: false });
 
-      // Generate JWT token for owner
-      const token = jwt.sign({ ownerId: newOwner.ownerId, phone: newOwner.phone, role: 'owner' }, process.env.JWT_SECRET, { expiresIn: '7d' });
-      console.log('✅ OWNER token generated');
-      
-      res.json({ token });
-      
     } else {
       return res.status(400).json({ error: 'Invalid role specified' });
     }
@@ -112,7 +138,7 @@ exports.verifyOtpAndRegister = async (req, res) => {
 exports.login = async (req, res) => {
   const { phone, username, password } = req.body;
 
-  console.log('Login request received:', req.body);
+  console.log('Login request received:', { phone, username, password: '****' });
   console.log('Phone:', phone, 'Username:', username, 'Password:', password);
 
   try {
@@ -140,7 +166,7 @@ exports.login = async (req, res) => {
     }
 
     // Generate JWT token
-    const token = jwt.sign({ userId: user.userId, role: 'user' }, process.env.JWT_SECRET, { expiresIn: '7d' });
+  const token = jwt.sign({ userId: user.userId, internalId: user._id, role: 'user' }, process.env.JWT_SECRET, { expiresIn: '7d' });
 
     res.json({ 
       token, 
@@ -199,17 +225,30 @@ exports.ownerLogin = async (req, res) => {
       return res.status(401).json({ error: 'Account not verified. Please complete registration first.' });
     }
 
-    // Compare password directly
-    console.log('🔒 Comparing password:', { stored: owner.password, provided: password });
-    if (password !== owner.password) {
+    // Compare password (supports legacy plaintext or hashed)
+    let valid = false;
+    const stored = owner.password || '';
+    if (/^\$2[aby]\$\d+\$/.test(stored)) {
+      // hashed
+      valid = await bcrypt.compare(password, stored);
+    } else {
+      // legacy plaintext
+      valid = (password === stored);
+    }
+    if(!valid){
       console.log('❌ Password mismatch');
       return res.status(401).json({ error: 'Invalid email or password' });
+    }
+    // If legacy plaintext, upgrade to hash silently
+    if(!/^\$2[aby]\$\d+\$/.test(stored)){
+      owner.password = password; // pre-save hook will hash
+      await owner.save();
     }
 
     console.log('✅ Login successful, generating token');
     // Generate JWT token
     const token = jwt.sign(
-      { ownerId: owner.ownerId, phone: owner.phone, role: 'owner' },
+      { ownerId: owner.ownerId, internalId: owner._id, phone: owner.phone, role: 'owner' },
       process.env.JWT_SECRET,
       { expiresIn: '7d' }
     );

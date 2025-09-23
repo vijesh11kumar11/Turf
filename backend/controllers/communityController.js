@@ -165,40 +165,52 @@ exports.respondInvite = async (req, res) => {
     }
 
     if (action === 'accept') {
-      // If user in another community, remove them first (leave old)
+      // Remove from old community (non-atomic step acceptable; race only affects old community membership list)
       const existingCommunity = await Community.findOne({ 'members.user': currentUser._id });
       if (existingCommunity && existingCommunity._id.toString() !== invite.community._id.toString()) {
         existingCommunity.members = existingCommunity.members.filter(m => m.user.toString() !== currentUser._id.toString());
         await existingCommunity.save();
-        // Notify old community head (optional) skipped for MVP
       }
 
-      // Add to new community if space
-      const community = await Community.findById(invite.community._id).populate('members.user');
-      if (!community) return res.status(404).json({ error: 'Community missing' });
-      if (community.members.length >= community.capacity) {
-        return res.status(400).json({ error: 'Community at capacity' });
-      }
+      // Atomic add with capacity guard: only add if not already member and current size < capacity
+      const updated = await Community.findOneAndUpdate(
+        {
+          _id: invite.community._id,
+          // ensure still space: members count strictly less than capacity
+          $expr: { $lt: [ { $size: '$members' }, '$capacity' ] },
+          'members.user': { $ne: currentUser._id }
+        },
+        { $push: { members: { user: currentUser._id, role: 'member' } } },
+        { new: true }
+      ).populate('members.user');
 
-      if (!community.members.some(m => m.user.toString() === currentUser._id.toString())) {
-        community.members.push({ user: currentUser._id, role: 'member' });
-        await community.save();
+      if (!updated) {
+        // Either full or already member (or community gone)
+        const existing = await Community.findById(invite.community._id).select('communityId capacity members head');
+        if (!existing) return res.status(404).json({ error: 'Community missing' });
+        if (existing.members.some(m => m.user.toString() === currentUser._id.toString())) {
+          // Already member: treat as idempotent accept
+        } else if (existing.members.length >= existing.capacity) {
+          return res.status(400).json({ error: 'Community at capacity' });
+        } else {
+          return res.status(409).json({ error: 'Could not join (race condition)' });
+        }
       }
 
       invite.status = 'accepted';
       invite.respondedAt = new Date();
       await invite.save();
 
-      // Notify head
+      const communityForNotify = updated || await Community.findById(invite.community._id);
       await Notification.create({
-        user: community.head,
+        user: communityForNotify.head,
         fromUser: currentUser._id,
-        community: community._id,
+        community: communityForNotify._id,
         type: 'community_join',
-        message: `${currentUser.username} joined ${community.name}`
+        message: `${currentUser.username} joined ${communityForNotify.name}`
       });
 
-      return res.json({ success: true, status: invite.status, communityId: community.communityId });
+      return res.json({ success: true, status: invite.status, communityId: communityForNotify.communityId });
     }
 
     res.status(400).json({ error: 'Invalid action' });
@@ -237,12 +249,19 @@ exports.leaveCommunity = async (req, res) => {
   }
 };
 
+const sanitizeQuery = (query) => {
+  if (!query || typeof query !== 'string') return '';
+  return query.trim().slice(0, 50); // Limit length to 50 characters
+};
+
 exports.searchCommunities = async (req, res) => {
   try {
-    const { query } = req.query;
-    if (!query || !String(query).trim()) return res.json({ success: true, communities: [] });
+    const query = sanitizeQuery(req.query.query);
+    if (!query) return res.json({ success: true, communities: [] });
+
     const communities = await Community.find({ name: { $regex: query, $options: 'i' } })
       .select('communityId name capacity members.length');
+
     res.json({ success: true, communities });
   } catch (e) {
     console.error('Search communities error', e);
@@ -356,33 +375,46 @@ exports.removeMember = async (req, res) => {
     const currentUser = await findUserByCustomId(req.userId);
     const { communityId } = req.params;
     const { targetUserId } = req.body;
-    const community = await Community.findOne({ communityId }).populate('members.user head');
-    if (!community) return res.status(404).json({ error: 'Community not found' });
-    const requesterEntry = community.members.find(m => m.user._id.toString() === currentUser._id.toString());
-    if (!requesterEntry) return res.status(403).json({ error: 'Not a member' });
     if (!targetUserId) return res.status(400).json({ error: 'targetUserId required' });
     const targetUser = await findUserByCustomId(targetUserId);
     if (!targetUser) return res.status(404).json({ error: 'Target user not found' });
-    const targetEntry = community.members.find(m => m.user._id.toString() === targetUser._id.toString());
-    if (!targetEntry) return res.status(404).json({ error: 'User not a member' });
-    if (targetUser._id.toString() === community.head._id.toString()) {
+
+    // Attempt atomic pull with role constraints.
+    // Build permission filter variants: head removing (any non-head), or subadmin removing member only.
+    const community = await Community.findOne({ communityId }).select('_id head members.user members.role name');
+    if (!community) return res.status(404).json({ error: 'Community not found' });
+    const requesterEntry = community.members.find(m => m.user.toString() === currentUser._id.toString());
+    if (!requesterEntry) return res.status(403).json({ error: 'Not a member' });
+    if (targetUser._id.toString() === community.head.toString()) {
       return res.status(400).json({ error: 'Cannot remove head' });
     }
-    // Permission logic: head can remove anyone (not head); subadmin can remove members only
-    if (requesterEntry.role === 'subadmin') {
-      if (targetEntry.role !== 'member') {
-        return res.status(403).json({ error: 'Subadmin can remove only members' });
-      }
-    } else if (requesterEntry.role !== 'head') {
+    const targetEntry = community.members.find(m => m.user.toString() === targetUser._id.toString());
+    if (!targetEntry) return res.status(404).json({ error: 'User not a member' });
+
+    if (requesterEntry.role === 'subadmin' && targetEntry.role !== 'member') {
+      return res.status(403).json({ error: 'Subadmin can remove only members' });
+    }
+    if (!['head','subadmin'].includes(requesterEntry.role)) {
       return res.status(403).json({ error: 'Not allowed to remove' });
     }
-    const beforeCount = community.members.length;
-    community.members = community.members.filter(m => m.user.toString() !== targetUser._id.toString());
-    if (community.members.length === beforeCount) {
-      return res.status(404).json({ error: 'User not a member' });
+
+    const roleConstraint = requesterEntry.role === 'subadmin'
+      ? { 'members.role': 'member' }
+      : {}; // head path
+
+    const updated = await Community.findOneAndUpdate(
+      {
+        _id: community._id,
+        'members.user': targetUser._id,
+        ...roleConstraint
+      },
+      { $pull: { members: { user: targetUser._id } } },
+      { new: false }
+    );
+    if (!updated) {
+      return res.status(409).json({ error: 'Removal race or conditions not met' });
     }
-    await community.save();
-    // Notify removed user
+
     await Notification.create({
       user: targetUser._id,
       fromUser: currentUser._id,

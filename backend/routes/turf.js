@@ -2,9 +2,8 @@ const express = require('express');
 const router = express.Router();
 
 
-const multer = require('multer');
-const path = require('path');
 const mongoose = require('mongoose'); // ✅ Required for ObjectId validation
+const { createStorage, imageFilter, mediaFilter, createUpload } = require('../utils/multerUtils');
 
 
 const Turf = require('../models/Turf');
@@ -14,60 +13,13 @@ const authenticate = require('../middleware/authenticate');
 
 
 // Setup logo image upload (jpeg/png only)
-const logoStorage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, 'uploads/'),
-  filename: (req, file, cb) =>
-    cb(null, `logo-${Date.now()}${path.extname(file.originalname)}`),
-});
-
-
-const logoUpload = multer({
-  storage: logoStorage,
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) cb(null, true);
-    else cb(new Error('Only image files allowed'), false);
-  },
-});
+const logoStorage = createStorage('uploads/', 'logo');
+const logoUpload = createUpload(logoStorage, imageFilter);
 
 
 // Setup post media upload (images and videos)
-const postStorage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    console.log('📁 Multer destination called for file:', file.originalname);
-    cb(null, 'uploads/');
-  },
-  filename: (req, file, cb) => {
-    console.log('📝 Multer filename called for file:', file.originalname);
-    const ext = path.extname(file.originalname);
-    const name = path.basename(file.originalname, ext).replace(/\s+/g, '_').replace(/[^\w\-]/g, '');
-    const filename = `post-${name}-${Date.now()}${ext}`;
-    console.log('📝 Generated filename:', filename);
-    cb(null, filename);
-  },
-});
-
-
-const postUpload = multer({
-  storage: postStorage,
-  fileFilter: (req, file, cb) => {
-    console.log('🔍 Multer fileFilter called:', {
-      fieldname: file.fieldname,
-      originalname: file.originalname,
-      mimetype: file.mimetype
-    });
-   
-    if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) {
-      console.log('✅ File type accepted');
-      cb(null, true);
-    } else {
-      console.log('❌ File type rejected');
-      cb(new Error('Only image and video files allowed'), false);
-    }
-  },
-  limits: {
-    fileSize: 50 * 1024 * 1024, // 50MB limit for videos
-  },
-});
+const postStorage = createStorage('uploads/', 'post');
+const postUpload = createUpload(postStorage, mediaFilter, { fileSize: 50 * 1024 * 1024 });
 
 
 // GET /turf/:ownerId/profile ✅

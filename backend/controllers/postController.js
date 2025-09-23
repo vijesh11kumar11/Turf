@@ -292,7 +292,9 @@ exports.uploadPost = async (req, res) => {
     console.log('-------------------------');
 
     const { description } = req.body;
-    const userPhone = req.user.phone; // Get phone from JWT
+  // Prefer principal (resolved from token) to avoid phone-based ambiguous lookups
+  const principal = req.principal;
+  const userPhone = req.user.phone; // legacy
 
     // Validate required fields
     if (!description || !description.trim()) {
@@ -326,8 +328,13 @@ exports.uploadPost = async (req, res) => {
     });
 
 
-    // Find the owner by phone
-    const owner = await Owner.findOne({ phone: userPhone }).populate('turf');
+    // Resolve owner: if principal is owner use it; else fallback to phone lookup
+    let owner;
+    if (principal?.type === 'owner') {
+      owner = await Owner.findById(principal.id).populate('turf');
+    } else {
+      owner = await Owner.findOne({ phone: userPhone }).populate('turf');
+    }
     if (!owner) {
       return res.status(404).json({ error: 'Owner not found' });
     }
@@ -514,11 +521,17 @@ exports.getTurfPosts = async (req, res) => {
 exports.deletePost = async (req, res) => {
   try {
     const { postId } = req.params;
-    const userPhone = req.user.phone;
+  const principal = req.principal;
+  const userPhone = req.user.phone;
 
 
-    // Find owner by phone
-    const owner = await Owner.findOne({ phone: userPhone });
+    // Resolve owner via principal when possible
+    let owner;
+    if (principal?.type === 'owner') {
+      owner = await Owner.findById(principal.id);
+    } else {
+      owner = await Owner.findOne({ phone: userPhone });
+    }
     if (!owner) {
       return res.status(404).json({ error: 'Owner not found' });
     }
@@ -565,18 +578,19 @@ exports.deletePost = async (req, res) => {
 exports.toggleLike = async (req, res) => {
   try {
     const { postId } = req.params;
-    const userPhone = req.user.phone;
+  const principal = req.principal;
+  const userPhone = req.user.phone;
 
 
     // Find user by phone (could be Owner or User)
     let userId;
-    const owner = await Owner.findOne({ phone: userPhone });
-    if (owner) {
-      userId = owner._id;
+    if (principal) {
+      userId = principal.id; // canonical ObjectId
     } else {
-      const user = await require('../models/User').findOne({ phone: userPhone });
-      if (user) {
-        userId = user._id;
+      const owner = await Owner.findOne({ phone: userPhone });
+      if (owner) userId = owner._id; else {
+        const user = await require('../models/User').findOne({ phone: userPhone });
+        if (user) userId = user._id;
       }
     }
 
@@ -625,8 +639,7 @@ exports.getPost = async (req, res) => {
   try {
     const { postId } = req.params;
 
-
-    const post = await Post.findById(postId)
+    const post = await Post.findOne({ _id: postId, isActive: true })
       .populate({
         path: 'ownerId',
         select: 'username turfName',
@@ -638,7 +651,7 @@ exports.getPost = async (req, res) => {
       .populate('turfId', 'name')
       .populate({
         path: 'comments.userId',
-        model: 'Owner', // Explicitly specify the model
+        model: 'Owner',
         select: 'username turfName',
         populate: {
           path: 'turf',
@@ -648,11 +661,9 @@ exports.getPost = async (req, res) => {
       .sort({ 'comments.createdAt': -1 })
       .lean();
 
-
     if (!post) {
       return res.status(404).json({ error: 'Post not found' });
     }
-
 
     // Add full URLs for media and profile pictures
     const postWithUrls = {
@@ -675,7 +686,6 @@ exports.getPost = async (req, res) => {
       }))
     };
 
-
     res.json({
       success: true,
       post: postWithUrls
@@ -694,7 +704,8 @@ exports.addComment = async (req, res) => {
   try {
     const { postId } = req.params;
     const { text } = req.body;
-    const userPhone = req.user.phone;
+  const principal = req.principal;
+  const userPhone = req.user.phone;
 
 
     if (!text || !text.trim()) {
@@ -704,13 +715,13 @@ exports.addComment = async (req, res) => {
 
     // Find user by phone (could be Owner or User)
     let userId;
-    const owner = await Owner.findOne({ phone: userPhone });
-    if (owner) {
-      userId = owner._id;
+    if (principal) {
+      userId = principal.id;
     } else {
-      const user = await require('../models/User').findOne({ phone: userPhone });
-      if (user) {
-        userId = user._id;
+      const owner = await Owner.findOne({ phone: userPhone });
+      if (owner) userId = owner._id; else {
+        const user = await require('../models/User').findOne({ phone: userPhone });
+        if (user) userId = user._id;
       }
     }
 
@@ -759,7 +770,8 @@ exports.sharePost = async (req, res) => {
   try {
     const { postId } = req.params;
     const { toUserIds } = req.body;
-    const userPhone = req.user.phone;
+  const principal = req.principal;
+  const userPhone = req.user.phone;
 
 
     if (!toUserIds || !Array.isArray(toUserIds) || toUserIds.length === 0) {
@@ -770,15 +782,14 @@ exports.sharePost = async (req, res) => {
     // Find user by phone (could be Owner or User)
     let fromUserId;
     let fromUser;
-    const owner = await Owner.findOne({ phone: userPhone });
-    if (owner) {
-      fromUserId = owner._id;
-      fromUser = owner;
+    if (principal) {
+      fromUserId = principal.id;
+      fromUser = principal.doc;
     } else {
-      const user = await require('../models/User').findOne({ phone: userPhone });
-      if (user) {
-        fromUserId = user._id;
-        fromUser = user;
+      const owner = await Owner.findOne({ phone: userPhone });
+      if (owner) { fromUserId = owner._id; fromUser = owner; } else {
+        const user = await require('../models/User').findOne({ phone: userPhone });
+        if (user) { fromUserId = user._id; fromUser = user; }
       }
     }
 

@@ -13,6 +13,7 @@ const messageSchema = new mongoose.Schema({
 
 const chatSchema = new mongoose.Schema({
   participants: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Owner', required: true }],
+  participantsKey: { type: String, index: true }, // sorted participant IDs joined
   messages: [messageSchema],
   lastMessage: {
     content: String,
@@ -25,8 +26,25 @@ const chatSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 
-// Ensure only two participants per chat
-chatSchema.index({ participants: 1 }, { unique: true });
+// Unique pair index using normalized key
+chatSchema.index({ participantsKey: 1 }, { unique: true });
+
+// Pre-save: build participantsKey (supports exactly 2 participants; if more, sorts anyway)
+chatSchema.pre('save', function(next){
+  if (this.participants && this.participants.length) {
+    const sorted = this.participants.map(p => p.toString()).sort();
+    this.participantsKey = sorted.join(':');
+  }
+  next();
+});
+
+// Validate participant count to ensure exactly 2 participants
+chatSchema.pre('validate', function(next) {
+  if (this.participants.length !== 2) {
+    return next(new Error('Chat must have exactly 2 participants.'));
+  }
+  next();
+});
 
 
 module.exports = mongoose.model('Chat', chatSchema);

@@ -12,7 +12,7 @@ exports.getAllUserPosts = async (req, res) => {
     const userId = req.userId; // Current logged-in user's ID
     const currentUser = await User.findOne({ userId });
     
-    const posts = await Post.find()
+  const posts = await Post.find({ isActive: true })
       .populate('user', 'userId username profilePhoto') // include userId, username and profile image
       .populate('likes', 'userId') // populate likes to check if current user liked
       .sort({ createdAt: -1 });
@@ -165,7 +165,7 @@ exports.getUserPosts = async (req, res) => {
       return res.status(404).json({ error: 'User not found. Please log in again.' });
     }
 
-    const posts = await Post.find({ user: user._id })
+  const posts = await Post.find({ user: user._id, isActive: true })
       .populate('user', 'username profilePhoto')
       .populate('likes', 'username')
       .sort({ createdAt: -1 });
@@ -199,7 +199,7 @@ exports.getPostsByUserId = async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    const posts = await Post.find({ user: user._id })
+  const posts = await Post.find({ user: user._id, isActive: true })
       .populate('user', 'username profilePhoto')
       .populate('likes', 'username')
       .sort({ createdAt: -1 });
@@ -271,12 +271,44 @@ exports.deletePost = async (req, res) => {
     }
 
     console.log('Found post, attempting to delete...');
-    await Post.deleteOne({ _id: new mongoose.Types.ObjectId(postId) });
-    console.log('Post deleted successfully');
+  post.isActive = false;
+  await post.save();
+  console.log('Post soft deleted successfully');
 
     res.json({ success: true, message: 'Post deleted successfully' });
   } catch (err) {
     console.error('Error deleting post:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Delete user post
+exports.deleteUserPost = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const { postId } = req.params;
+
+    // Validate ObjectId format
+    if (!mongoose.Types.ObjectId.isValid(postId)) {
+      return res.status(400).json({ error: 'Invalid post ID format' });
+    }
+
+    const user = await User.findOne({ userId });
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const post = await Post.findOne({ _id: new mongoose.Types.ObjectId(postId), user: user._id });
+    if (!post) {
+      return res.status(404).json({ error: 'Post not found or unauthorized' });
+    }
+
+    post.isActive = false;
+    await post.save();
+
+    res.json({ success: true, message: 'User post soft deleted successfully' });
+  } catch (err) {
+    console.error('Error deleting user post:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 };

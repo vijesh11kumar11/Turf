@@ -26,8 +26,10 @@ const SlotSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now }
 });
 
-// Unique per owner/unit(start null treated same) + startTime + duration
-SlotSchema.index({ owner:1, unit:1, startTime:1, durationMinutes:1 }, { unique: true });
+// Updated uniqueness: include turf to prevent collisions when unit is null across multiple turfs.
+// Legacy index was: { owner:1, unit:1, startTime:1, durationMinutes:1 }
+// New compound unique index differentiates turfs while still grouping by owner.
+SlotSchema.index({ owner:1, turf:1, unit:1, startTime:1, durationMinutes:1 }, { unique: true });
 SlotSchema.index({ date:1, owner:1 });
 
 SlotSchema.pre('save', function(next){ this.updatedAt = new Date(); next(); });

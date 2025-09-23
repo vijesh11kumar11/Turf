@@ -77,6 +77,9 @@ router.delete('/slot-rules/:id', authenticate, slotController.deleteRule);
 router.patch('/slot-rules/:id', authenticate, slotController.updateRule);
 router.get('/slot-rules/evaluate', slotController.evaluate); // public evaluation (optional auth)
 
+// Secure password change
+router.post('/change-password', authenticate, ownerController.changePassword);
+
 
 module.exports = router;
 // ===== Layout Feature Routes (mounted under /owner/layout/*) =====

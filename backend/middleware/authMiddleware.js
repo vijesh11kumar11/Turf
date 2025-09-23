@@ -1,15 +1,12 @@
-const jwt = require('jsonwebtoken');
+// Legacy alternative verifyToken; now simply delegates to unified helper.
+const { decodeAndAttach } = require('./authCore');
 
 exports.verifyToken = (req, res, next) => {
-  const auth = req.headers.authorization;
-  if (!auth || !auth.startsWith('Bearer ')) return res.status(401).json({ error: 'No token' });
-
-  const token = auth.split(' ')[1];
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded; // { phone, role }
+    decodeAndAttach(req); // sets req.user etc.
     next();
-  } catch (err) {
-    return res.status(401).json({ error: 'Invalid token' });
+  } catch(e){
+    return res.status(e.statusCode||401).json({ error: e.message });
   }
 };
+

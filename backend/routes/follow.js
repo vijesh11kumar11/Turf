@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const Owner = require('../models/Owner');
 const User = require('../models/User');
 const { verifyToken } = require('../middleware/auth');
+const principalResolver = require('../middleware/principalResolver');
 
 // Helper function to find owner by ownerId (custom string) or _id (MongoDB ObjectId)
 const findOwnerById = async (id) => {
@@ -15,13 +16,15 @@ const findOwnerById = async (id) => {
 };
 
 // Follow/unfollow turf owner (for both users and owners)
-router.post('/:ownerId/follow', async (req, res) => {
+// Protected: follow action derives follower from token (user or owner)
+router.post('/:ownerId/follow', verifyToken, principalResolver, async (req, res) => {
   try {
     const { ownerId } = req.params;
-    const { followerId } = req.body;
+    // Derive follower identity from auth context
+  if(!req.principal) return res.status(401).json({ error: 'Unauthorized' });
 
-    const targetOwner = await findOwnerById(ownerId);
-    const follower = await findOwnerById(followerId) || await User.findById(followerId);
+  const targetOwner = await findOwnerById(ownerId);
+  const follower = req.principal.doc;
 
 
     if (!follower || !targetOwner) {
@@ -30,7 +33,7 @@ router.post('/:ownerId/follow', async (req, res) => {
 
     // Use MongoDB ObjectIds for the relationships
     const targetOwnerObjectId = targetOwner._id;
-    const followerObjectId = follower._id;
+  const followerObjectId = follower._id;
 
     const isFollowing = follower.following.includes(targetOwnerObjectId);
 
@@ -66,13 +69,13 @@ router.post('/:ownerId/follow', async (req, res) => {
 
 
 // Unfollow
-router.post('/:ownerId/unfollow', async (req, res) => {
+router.post('/:ownerId/unfollow', verifyToken, principalResolver, async (req, res) => {
   try {
     const { ownerId } = req.params;
-    const { followerId } = req.body;
+  if(!req.principal) return res.status(401).json({ error: 'Unauthorized' });
 
-    const targetOwner = await findOwnerById(ownerId);
-    const follower = await findOwnerById(followerId) || await User.findById(followerId);
+  const targetOwner = await findOwnerById(ownerId);
+  const follower = req.principal.doc;
 
     if (!follower || !targetOwner) {
       return res.status(404).json({ error: 'User or Turf Owner not found' });
@@ -99,13 +102,13 @@ router.post('/:ownerId/unfollow', async (req, res) => {
 
 
 // Check follow status
-router.get('/:ownerId/status', async (req, res) => {
+router.get('/:ownerId/status', verifyToken, principalResolver, async (req, res) => {
   try {
     const { ownerId } = req.params;
-    const { followerId } = req.query;
+  if(!req.principal) return res.status(401).json({ error: 'Unauthorized' });
 
-    const targetOwner = await findOwnerById(ownerId);
-    const follower = await findOwnerById(followerId) || await User.findById(followerId);
+  const targetOwner = await findOwnerById(ownerId);
+  const follower = req.principal.doc;
    
     if (!follower || !targetOwner) {
       return res.status(404).json({ error: 'User or Owner not found' });
@@ -122,13 +125,16 @@ router.get('/:ownerId/status', async (req, res) => {
 
 
 // Get notifications for an owner
-router.get('/:ownerId/notifications', async (req, res) => {
+router.get('/:ownerId/notifications', verifyToken, principalResolver, async (req, res) => {
   try {
     const { ownerId } = req.params;
-   
     const owner = await findOwnerById(ownerId);
     if (!owner) {
       return res.status(404).json({ error: 'Owner not found' });
+    }
+    // Only the owner themself can view their notifications
+    if (req.auth?.ownerId !== owner.ownerId && req.auth?.ownerId !== owner._id.toString()) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
 
 
@@ -145,13 +151,15 @@ router.get('/:ownerId/notifications', async (req, res) => {
 
 
 // Mark notification as read
-router.patch('/:ownerId/notifications/:notificationId/read', async (req, res) => {
+router.patch('/:ownerId/notifications/:notificationId/read', verifyToken, principalResolver, async (req, res) => {
   try {
     const { ownerId, notificationId } = req.params;
-   
     const owner = await findOwnerById(ownerId);
     if (!owner) {
       return res.status(404).json({ error: 'Owner not found' });
+    }
+    if (req.auth?.ownerId !== owner.ownerId && req.auth?.ownerId !== owner._id.toString()) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
 
 

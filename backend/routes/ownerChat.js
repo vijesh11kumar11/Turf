@@ -3,6 +3,8 @@ const router = express.Router();
 const mongoose = require('mongoose');
 const Chat = require('../models/Chat');
 const Owner = require('../models/Owner');
+const { verifyOwnerToken } = require('../middleware/auth');
+const principalResolver = require('../middleware/principalResolver');
 
 // Helper function to find owner by ownerId (custom string) or _id (MongoDB ObjectId)
 const findOwnerById = async (id) => {
@@ -15,9 +17,13 @@ const findOwnerById = async (id) => {
 
 
 // Get all chats for a user
-router.get('/:ownerId/chats', async (req, res) => {
+router.get('/:ownerId/chats', verifyOwnerToken, principalResolver, async (req, res) => {
   try {
     const { ownerId } = req.params;
+    // Auth owner must match requested owner
+    if (!(req.auth?.ownerId === ownerId || req.auth?.ownerId === (await findOwnerById(ownerId))?._id.toString())) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
    
     const chats = await Chat.find({
       participants: ownerId
@@ -83,14 +89,20 @@ router.get('/:ownerId/chats', async (req, res) => {
 
 
 // Get or create a chat between two users
-router.post('/:ownerId/chat/:targetId', async (req, res) => {
+router.post('/:ownerId/chat/:targetId', verifyOwnerToken, principalResolver, async (req, res) => {
   try {
     const { ownerId, targetId } = req.params;
+    if (!(req.auth?.ownerId === ownerId || req.auth?.ownerId === (await findOwnerById(ownerId))?._id.toString())) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
    
-    // Check if chat already exists
-    let chat = await Chat.findOne({
-      participants: { $all: [ownerId, targetId] }
-    }).populate('participants', 'username turfName')
+    // Normalized participants key (sorted) matches model logic
+    const keyParts = [ownerId, targetId].map(String).sort();
+    const participantsKey = keyParts.join(':');
+
+    // Check if chat already exists by participantsKey OR legacy query
+    let chat = await Chat.findOne({ participantsKey })
+      .populate('participants', 'username turfName')
       .populate('messages.sender', 'username')
       .populate('messages.sharedPost', 'mediaUrl mediaType ownerId turfId createdAt')
       .populate({
@@ -114,12 +126,13 @@ router.post('/:ownerId/chat/:targetId', async (req, res) => {
 
 
     if (!chat) {
-      // Create new chat
-      chat = new Chat({
-        participants: [ownerId, targetId],
-        messages: []
-      });
-      await chat.save();
+      // Fallback legacy existence check if participantsKey missing in older docs
+      chat = await Chat.findOne({ participants: { $all: keyParts } });
+    }
+
+    if (!chat) {
+      chat = new Chat({ participants: keyParts, messages: [] });
+      await chat.save(); // pre-save hook sets participantsKey
       await chat.populate('participants', 'username turfName');
     }
 
@@ -133,9 +146,12 @@ router.post('/:ownerId/chat/:targetId', async (req, res) => {
 
 
 // Send a message
-router.post('/:ownerId/chat/:chatId/message', async (req, res) => {
+router.post('/:ownerId/chat/:chatId/message', verifyOwnerToken, principalResolver, async (req, res) => {
   try {
     const { ownerId, chatId } = req.params;
+    if (!(req.auth?.ownerId === ownerId || req.auth?.ownerId === (await findOwnerById(ownerId))?._id.toString())) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     const { content } = req.body;
 
 
@@ -185,9 +201,12 @@ router.post('/:ownerId/chat/:chatId/message', async (req, res) => {
 
 
 // Get messages for a specific chat
-router.get('/:ownerId/chat/:chatId/messages', async (req, res) => {
+router.get('/:ownerId/chat/:chatId/messages', verifyOwnerToken, principalResolver, async (req, res) => {
   try {
     const { ownerId, chatId } = req.params;
+    if (!(req.auth?.ownerId === ownerId || req.auth?.ownerId === (await findOwnerById(ownerId))?._id.toString())) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
    
     const chat = await Chat.findById(chatId)
       .populate('messages.sender', 'username turfName')
@@ -245,9 +264,12 @@ router.get('/:ownerId/chat/:chatId/messages', async (req, res) => {
 
 
 // Get followers list for chat
-router.get('/:ownerId/followers', async (req, res) => {
+router.get('/:ownerId/followers', verifyOwnerToken, principalResolver, async (req, res) => {
   try {
     const { ownerId } = req.params;
+    if (!(req.auth?.ownerId === ownerId || req.auth?.ownerId === (await findOwnerById(ownerId))?._id.toString())) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
    
     const owner = await findOwnerById(ownerId);
    

@@ -1,14 +1,14 @@
-const jwt = require('jsonwebtoken');
+// General authenticate middleware originally used mainly for owner routes.
+// Now delegates to unified core and allows any role (owner/user) – existing
+// controllers still inspect req.user.role or req.userId.
+const { decodeAndAttach } = require('./authCore');
 
 module.exports = (req, res, next) => {
-  const token = req.header('Authorization')?.replace('Bearer ', '');
-  if (!token) return res.status(401).json({ error: 'Token missing' });
-
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded;
+    decodeAndAttach(req); // side-effects attach legacy + req.auth
     next();
-  } catch (err) {
-    res.status(401).json({ error: 'Invalid token' });
+  } catch(e){
+    return res.status(e.statusCode||401).json({ error: e.message });
   }
 };
+
