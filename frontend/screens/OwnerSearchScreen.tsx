@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { SafeAreaView, View, Text, TextInput, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types/navigation';
@@ -20,32 +20,48 @@ const OwnerSearchScreen: React.FC = () => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<OwnerItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const mountedRef = useRef(true);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
       search(query);
     }, 300);
-    return () => clearTimeout(t);
+    return () => {
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+    };
   }, [query]);
 
   const search = async (q: string) => {
     if (!q.trim()) {
-      setResults([]);
+      if (mountedRef.current) setResults([]);
       return;
     }
-    setLoading(true);
+    if (mountedRef.current) setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/owner/search?query=${encodeURIComponent(q)}`);
-      const data = await res.json();
-      if (res.ok) {
-        setResults(data.owners || []);
-      } else {
-        setResults([]);
-      }
+      const res = await api.get(`/owner/search`, { params: { query: q } });
+      if (!mountedRef.current) return;
+      setResults(res.data?.owners || []);
     } catch (e) {
+      if (!mountedRef.current) return;
       setResults([]);
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   };
 

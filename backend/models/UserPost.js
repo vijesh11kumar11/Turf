@@ -13,4 +13,4 @@ const userPostSchema = new mongoose.Schema({
   isActive: { type: Boolean, default: true }
 }, { timestamps: true });
 
-module.exports = mongoose.model('Userpost', userPostSchema);
+module.exports = mongoose.model('UserPost', userPostSchema);

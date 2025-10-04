@@ -1,11 +1,11 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, RefreshControl, ScrollView, TextInput, Alert, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
+import confirmAsync from '../utils/confirm';
 
 interface SlotItem {
   _id: string;
@@ -59,7 +59,7 @@ const OwnerSlotsScreen: React.FC = () => {
       }
       const statuses = Object.keys(statusFilter).filter(k=> statusFilter[k]);
       if(statuses.length && statuses.length<4) params.status = statuses.join(',');
-      const res = await axios.get(`${API_BASE_URL}/owner/slots`, { params, headers:{ Authorization:`Bearer ${token}` }});
+  const res = await api.get(`/owner/slots`, { params });
       if(res.data.success){ setSlots(res.data.slots); }
     } catch(e){ console.error('load slots', e); } finally { setLoading(false); }
   };
@@ -74,7 +74,7 @@ const OwnerSlotsScreen: React.FC = () => {
     try {
       const token = await AsyncStorage.getItem('authToken');
       if(!token) return;
-      await axios.patch(`${API_BASE_URL}/owner/slots/${id}/status`, { action }, { headers:{ Authorization:`Bearer ${token}` }});
+  await api.patch(`/owner/slots/${id}/status`, { action });
       await load();
     } catch(e){ console.error('set status', e); }
   };
@@ -84,39 +84,18 @@ const OwnerSlotsScreen: React.FC = () => {
       setDeleting(true);
       const token = await AsyncStorage.getItem('authToken');
       if(!token) return;
-      const url = `${API_BASE_URL}/owner/slots${force? '?force=1':''}`;
-      const res = await axios.delete(url, { headers:{ Authorization:`Bearer ${token}` }});
+  const url = `/owner/slots${force? '?force=1':''}`;
+  const res = await api.delete(url);
       await load();
       Alert.alert('Delete Slots', `Deleted ${res.data.deleted} of ${res.data.preCount || '?'} slots${res.data.force? ' (forced)':''}.`);
     } catch(e){ console.error('delete slots', e); Alert.alert('Error','Delete failed'); } finally { setDeleting(false); }
   };
 
-  const confirmDelete = () => {
-    // Native platforms: use Alert with buttons
-    if(Platform.OS !== 'web'){
-      Alert.alert('Delete Slots','Delete all AVAILABLE & CLOSED slots? (Booked/Reserved kept)',[
-        { text:'Cancel', style:'cancel' },
-        { text:'Delete', style:'destructive', onPress: ()=> { console.log('Deleting non-force'); deleteAll(false); } },
-        { text:'Force All', onPress: ()=> Alert.alert('Force Delete','This removes every slot including reserved/booked. Continue?',[
-          { text:'Cancel', style:'cancel' },
-          { text:'Delete All', style:'destructive', onPress: ()=> { console.log('Deleting FORCE'); deleteAll(true); } }
-        ]) }
-      ]);
-      return;
-    }
-    // Web fallback: window.confirm style (Alert with multiple buttons not supported identically)
-    try {
-      // @ts-ignore
-      const basic = window.confirm('Delete all AVAILABLE & CLOSED slots? (Booked/Reserved kept)');
-      if(!basic) return;
-      // @ts-ignore
-      const force = window.confirm('Force delete INCLUDING reserved/booked? Press OK to FORCE, Cancel for normal delete');
-      console.log('Web delete confirmed', { force });
-      deleteAll(!!force);
-    } catch(e){
-      // Fallback single path
-      deleteAll(false);
-    }
+  const confirmDelete = async () => {
+    const proceed = await confirmAsync('Delete Slots', 'Delete all AVAILABLE & CLOSED slots? (Booked/Reserved kept)', { okLabel: 'Delete', destructive: true });
+    if (!proceed) return;
+    const force = await confirmAsync('Force Delete', 'This removes every slot including reserved/booked. Continue?', { okLabel: 'Delete All', destructive: true });
+    await deleteAll(!!force);
   };
 
   // Grouping

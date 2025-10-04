@@ -10,11 +10,10 @@ exports.profileSetup = async (req, res) => {
     console.log('---------------------------');
 
 
-  const { username, turfName, email, password, address } = req.body; // password accepted but not overwritten here
+  const { gstNumber, address, turfName } = req.body; // Only fields allowed now (turfName optional)
 
-
-    if (!username || !turfName || !email || !password || !address) {
-      return res.status(400).json({ error: 'All fields are required' });
+    if (!gstNumber || !address) {
+      return res.status(400).json({ error: 'gstNumber and address are required' });
     }
 
 
@@ -61,14 +60,13 @@ exports.profileSetup = async (req, res) => {
     }
 
 
-    // update details
-    owner.username = username;
-    owner.turfName = turfName;
-  owner.email = email;
-  // Intentionally NOT overwriting password here to avoid resetting hashed password.
+    // update details (only new editable fields)
+    if(turfName) owner.turfName = turfName; // optional adjustment
     owner.address = address;
+    owner.gst = gstNumber;
     owner.gstDocUrl = `/uploads/${gstDocFile.filename}`;
     owner.landDocUrl = `/uploads/${landDocFile.filename}`;
+    owner.profileCompleted = true;
     // Do not downgrade verification if already verified via OTP registration
     if(!owner.verified) {
       owner.verificationStatus = 'pending';
@@ -86,10 +84,9 @@ exports.profileSetup = async (req, res) => {
       landDocName: landDocFile.originalname,
       owner: {
         ownerId: owner.ownerId,
-        username: owner.username,
         turfName: owner.turfName,
-        email: owner.email,
         address: owner.address,
+        profileCompleted: owner.profileCompleted,
         verificationStatus: owner.verificationStatus,
       },
     });
@@ -174,6 +171,20 @@ exports.changePassword = async (req, res) => {
     return res.json({ success: true, message: 'Password updated' });
   } catch(err){
     console.error('changePassword error', err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Get lightweight owner status (profile completion)
+exports.status = async (req, res) => {
+  try {
+    const ownerId = req.user?.ownerId;
+    if(!ownerId) return res.status(401).json({ error: 'Unauthorized' });
+    const owner = await Owner.findOne({ ownerId }).select('ownerId profileCompleted turfName verified');
+    if(!owner) return res.status(404).json({ error: 'Owner not found' });
+    return res.json({ ownerId: owner.ownerId, profileCompleted: owner.profileCompleted, turfName: owner.turfName, verified: owner.verified });
+  } catch(err){
+    console.error('status error', err);
     return res.status(500).json({ error: 'Internal server error' });
   }
 };

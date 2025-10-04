@@ -11,10 +11,9 @@ import {
   SafeAreaView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import axios from 'axios';
+import api from '../services/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRoute, RouteProp } from '@react-navigation/native';
-import { API_BASE_URL } from '../config/env';
 import { RootStackParamList } from '../types/navigation';
 
 
@@ -84,7 +83,7 @@ const FollowersFollowingScreen: React.FC<FollowersFollowingScreenProps> = ({ nav
 
   const fetchFollowers = async () => {
     try {
-      const response = await axios.get(`${API_BASE_URL}/follow/${ownerId}/followers`);
+  const response = await api.get(`/follow/${ownerId}/followers`);
       if (response.data.success) {
         setFollowers(response.data.followers || []);
       }
@@ -97,7 +96,7 @@ const FollowersFollowingScreen: React.FC<FollowersFollowingScreenProps> = ({ nav
 
   const fetchFollowing = async () => {
     try {
-      const response = await axios.get(`${API_BASE_URL}/follow/${ownerId}/following`);
+  const response = await api.get(`/follow/${ownerId}/following`);
       if (response.data.success) {
         setFollowing(response.data.following || []);
       }
@@ -116,7 +115,7 @@ const FollowersFollowingScreen: React.FC<FollowersFollowingScreenProps> = ({ nav
       const isFollowing = following.some(user => user._id === targetUserId);
       const endpoint = isFollowing ? 'unfollow' : 'follow';
      
-      await axios.post(`${API_BASE_URL}/follow/${targetUserId}/${endpoint}`, {
+      await api.post(`/follow/${targetUserId}/${endpoint}`, {
         followerId: currentUserId
       });
      
@@ -132,7 +131,7 @@ const FollowersFollowingScreen: React.FC<FollowersFollowingScreenProps> = ({ nav
     if (!currentUserId) return;
    
     try {
-      const response = await axios.post(`${API_BASE_URL}/chat/${currentUserId}/chat/${targetUserId}`);
+  const response = await api.post(`/chat/${currentUserId}/chat/${targetUserId}`);
       const chat = response.data.chat;
      
       const targetUser = [...followers, ...following].find(user => user._id === targetUserId);

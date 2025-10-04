@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
 import { View, TextInput, Button, StyleSheet, Text, Alert, TouchableOpacity } from 'react-native';
-import axios from 'axios';
+import api from '../services/api';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types/navigation';
-import { API_BASE_URL } from '../config/env';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 
@@ -25,7 +24,7 @@ const OwnerEmailLoginScreen = () => {
 
     setLoading(true);
     try {
-      const response = await axios.post(`${API_BASE_URL}/auth/owner-login`, {
+      const response = await api.post(`/auth/owner-login`, {
         email,
         password,
       });

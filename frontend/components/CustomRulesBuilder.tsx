@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, TextInput, StyleSheet, ScrollView, Alert } from 'react-native';
-import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
+import DaySelector from './DaySelector';
+import HourSelector from './HourSelector';
+import PresetSelector from './PresetSelector';
 
 const HOURS = Array.from({length:24},(_,i)=> i);
 const hourLabel = (h:number)=> {
@@ -72,7 +74,7 @@ const CustomRulesBuilder: React.FC = () => {
     try {
       const token = await AsyncStorage.getItem('authToken');
       if(!token) return Alert.alert('Auth','Missing token');
-      await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules: pendingRules }, { headers:{ Authorization:`Bearer ${token}` }});
+  await api.post(`/owner/slot-rules`, { rules: pendingRules });
       Alert.alert('Success', `Created ${pendingRules.length} rules`);
       setPendingRules([]);
     } catch(e:any){ Alert.alert('Error', e.response?.data?.error || e.message); } finally { setSubmitting(false); }
@@ -89,36 +91,10 @@ const CustomRulesBuilder: React.FC = () => {
         <TextInput style={styles.input} placeholder='End YYYY-MM-DD' value={endDate} onChangeText={setEndDate} />
       </View>
       <Text style={styles.label}>Days</Text>
-      <View style={styles.rowWrap}>
-        {dayNames.map((d,i)=> (
-          <TouchableOpacity key={d} style={[styles.chip, selectedDays.includes(i+1) && styles.chipActive]} onPress={()=> toggleDay(i+1)}>
-            <Text style={styles.chipText}>{d}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <DaySelector selectedDays={selectedDays} onToggleDay={toggleDay} />
       <Text style={styles.label}>Hours</Text>
-      <View style={styles.rowWrap}>
-        {HOURS.map(h=> (
-          <TouchableOpacity key={h} style={[styles.hourBox, hourStage.includes(h) && styles.hourSelected]} onPress={()=> toggleHour(h)}>
-            <Text style={styles.hourText}>{hourLabel(h)}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-      <View style={styles.rowWrap}>
-        {presets.map(p=> (
-          <TouchableOpacity key={p.label} style={styles.presetBtn} onPress={()=> {
-            // convert preset ranges into hours selection
-            const hours:number[] = [];
-            p.ranges.forEach(r=> {
-              const sh = parseInt(r.start.split(':')[0],10); const eh = parseInt(r.end.split(':')[0],10);
-              for(let x=sh; x<eh; x++) hours.push(x);
-            });
-            setHourStage(hours);
-          }}>
-            <Text style={styles.presetText}>{p.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <HourSelector selectedHours={hourStage} onToggleHour={toggleHour} />
+      <PresetSelector onSelectPreset={(hours) => setHourStage(hours)} />
       <Text style={styles.label}>Action</Text>
       <View style={styles.rowWrap}>
         <TouchableOpacity style={[styles.chip, action==='CLOSE' && styles.chipActive]} onPress={()=> setAction(a=> a==='CLOSE'? undefined:'CLOSE')}><Text style={styles.chipText}>Close</Text></TouchableOpacity>

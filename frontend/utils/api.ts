@@ -18,7 +18,7 @@ API.interceptors.response.use(
   async (error) => {
     if (error.response?.status === 401) {
       // Token is invalid or expired, clear auth data
-      console.log('API - 401 error detected, clearing auth data');
+  if(__DEV__) console.log('API - 401 error detected, clearing auth data');
       try {
         await AsyncStorage.multiRemove([
           'authToken', 
@@ -35,7 +35,7 @@ API.interceptors.response.use(
     }
     
     // Don't throw error for failed API calls, just log them
-    console.log('API Error:', error.response?.status, error.response?.data || error.message);
+  if(__DEV__) console.log('API Error:', error.response?.status, error.response?.data || error.message);
     return Promise.reject(error);
   }
 );

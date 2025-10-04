@@ -10,13 +10,15 @@ import {
   TextInput,
   Alert,
   ScrollView,
+  Platform,
 } from 'react-native';
 import { Video, ResizeMode } from 'expo-av';
-import axios from 'axios';
+import api from '../services/api';
 import { useRoute, RouteProp, useFocusEffect, useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config/env';
+import { appendFormFile } from '../utils/upload';
 import { RootStackParamList } from '../types/navigation';
 
 type TurfProfileRouteProp = RouteProp<RootStackParamList, 'TurfProfileView'>;
@@ -65,7 +67,7 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
   const fetchProfile = async () => {
     if (!ownerId) return;
     try {
-      const res = await axios.get(`${API_BASE_URL}/turf/${ownerId}/profile`);
+      const res = await api.get(`/turf/${ownerId}/profile`);
       setProfile(res.data);
       setNewBio(res.data.bio || '');
     } catch (err) {
@@ -80,7 +82,7 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
     if (!ownerId) return;
     try {
       setPostsLoading(true);
-      const res = await axios.get(`${API_BASE_URL}/turf/${ownerId}/posts`);
+      const res = await api.get(`/turf/${ownerId}/posts`);
       
       if (res.data.success) {
         const allPosts = res.data.posts || [];
@@ -107,17 +109,13 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
     if (!result.canceled && result.assets.length > 0) {
       const selected = result.assets[0];
       const uri = selected.uri;
-      const response = await fetch(uri);
-      const blob = await response.blob();
-
+      const fileName = 'logo.jpg';
       const formData = new FormData();
-      formData.append('logo', blob, 'logo.jpg');
+      await appendFormFile(formData, 'logo', uri, { name: fileName, type: 'image/jpeg' });
 
       try {
         setUpdating(true);
-        await axios.patch(`${API_BASE_URL}/turf/${ownerId}/update`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
+        await api.patch(`/turf/${ownerId}/update`, formData);
         fetchProfile();
       } catch (error) {
         Alert.alert('Upload failed', 'Error updating profile image.');
@@ -130,7 +128,7 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
   const updateBio = async () => {
     try {
       setUpdating(true);
-      await axios.patch(`${API_BASE_URL}/turf/${ownerId}/update`, { bio: newBio });
+  await api.patch(`/turf/${ownerId}/update`, { bio: newBio });
       fetchProfile();
       setEditMode(false);
     } catch (err) {
@@ -150,7 +148,7 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
     try {
       setFollowLoading(true);
       const endpoint = isFollowing ? 'unfollow' : 'follow';
-      await axios.post(`${API_BASE_URL}/follow/${ownerId}/${endpoint}`, {
+      await api.post(`/follow/${ownerId}/${endpoint}`, {
         followerId: currentUserId
       });
       
@@ -169,7 +167,7 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
     if (!currentUserId || !ownerId) return;
     
     try {
-      const response = await axios.post(`${API_BASE_URL}/chat/${currentUserId}/chat/${ownerId}`);
+  const response = await api.post(`/chat/${currentUserId}/chat/${ownerId}`);
       const chat = response.data.chat;
       
       navigation.navigate('ChatConversation', {
@@ -186,7 +184,7 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
     if (!currentUserId || !ownerId || currentUserId === ownerId) return;
     
     try {
-      const response = await axios.get(`${API_BASE_URL}/follow/${ownerId}/status`, {
+      const response = await api.get(`/follow/${ownerId}/status`, {
         params: { followerId: currentUserId }
       });
       setIsFollowing(response.data.isFollowing);

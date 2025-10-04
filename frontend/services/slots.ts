@@ -1,0 +1,33 @@
+import api from './api';
+
+export type SlotRule = {
+  _id?: string;
+  action: 'CLOSE' | 'PRICE';
+  price?: number;
+  date_start: string;
+  date_end: string;
+  days_of_week: number;
+  time_ranges?: Array<{ start: string; end: string }>;
+  exclusions?: string[];
+  unit?: string;
+};
+
+export const SlotsService = {
+  // Rules CRUD
+  listRules: () => api.get('/owner/slot-rules'),
+  createRules: (rules: SlotRule[]) => api.post('/owner/slot-rules', { rules }),
+  updateRule: (id: string, payload: Partial<SlotRule>) => api.patch(`/owner/slot-rules/${id}`, payload),
+  deleteRule: (id: string) => api.delete(`/owner/slot-rules/${id}`),
+
+  // Slots and layout
+  listSlots: (params?: Record<string, any>) => api.get('/owner/slots', { params }),
+  listUnits: () => api.get('/owner/layout/units'),
+  layoutEnable: () => api.post('/owner/layout/enable', {}),
+  layoutFootball: (action: 'split' | 'merge') => api.post(`/owner/layout/football/${action}`, {}),
+  layoutApplyTemplate: (sport: string) => api.post('/owner/layout/apply-template', { sport }),
+
+  // Generation
+  generate: (body: any) => api.post('/owner/slots/generate', body),
+};
+
+export default SlotsService;

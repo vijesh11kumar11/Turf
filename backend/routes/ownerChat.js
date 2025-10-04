@@ -96,8 +96,12 @@ router.post('/:ownerId/chat/:targetId', verifyOwnerToken, principalResolver, asy
       return res.status(403).json({ error: 'Forbidden' });
     }
    
-    // Normalized participants key (sorted) matches model logic
-    const keyParts = [ownerId, targetId].map(String).sort();
+    // Ensure participants are converted to ObjectId for queries
+    const ownerObjectId = mongoose.Types.ObjectId(ownerId);
+    const targetObjectId = mongoose.Types.ObjectId(targetId);
+
+    // Use ObjectId in participantsKey logic
+    const keyParts = [ownerObjectId, targetObjectId].map(String).sort();
     const participantsKey = keyParts.join(':');
 
     // Check if chat already exists by participantsKey OR legacy query

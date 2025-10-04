@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Button, Alert, View, Text, Modal, TouchableOpacity, StyleSheet } from 'react-native';
-import axios from 'axios';
+import api from '../services/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config/env';
 
@@ -21,14 +21,10 @@ const ConnectButton: React.FC<ConnectButtonProps> = ({ targetUserId, onConnectio
       const token = await AsyncStorage.getItem('authToken');
       try {
         // Get connection status
-        const statusRes = await axios.get(`${API_BASE_URL}/user/connection-status/${targetUserId}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const statusRes = await api.get(`/user/connection-status/${targetUserId}`);
 
         // Get target user's profile for username
-        const profileRes = await axios.get(`${API_BASE_URL}/user/profile/${targetUserId}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const profileRes = await api.get(`/user/profile/${targetUserId}`);
 
         setConnectionStatus(statusRes.data.status);
         setTargetUsername(profileRes.data.user.username);
@@ -79,12 +75,9 @@ const ConnectButton: React.FC<ConnectButtonProps> = ({ targetUserId, onConnectio
       console.log('Performing connect action...');
       console.log('Current connectionStatus before action:', connectionStatus);
       
-      const response = await axios.patch(
-        `${API_BASE_URL}/user/connect`,
+      const response = await api.patch(
+        `/user/connect`,
         { targetUserId },
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        }
       );
 
       console.log('Connect response:', response.data);
@@ -95,9 +88,7 @@ const ConnectButton: React.FC<ConnectButtonProps> = ({ targetUserId, onConnectio
         
         // Immediately refresh connection status
         console.log('Refreshing connection status...');
-        const statusRes = await axios.get(`${API_BASE_URL}/user/connection-status/${targetUserId}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const statusRes = await api.get(`/user/connection-status/${targetUserId}`);
         
         console.log('New status response:', statusRes.data);
         console.log('Setting new status to:', statusRes.data.status);

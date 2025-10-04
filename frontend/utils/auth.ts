@@ -35,7 +35,7 @@ export const logout = async () => {
       "profilePhoto"
     ])
 
-    console.log("Auth - User logged out successfully, all data cleared")
+  if(__DEV__) console.log("Auth - User logged out successfully, all data cleared")
   } catch (error) {
     console.error("Error during logout:", error)
   }
@@ -44,7 +44,7 @@ export const logout = async () => {
 export const clearWelcomeFlag = async () => {
   try {
     await AsyncStorage.removeItem("hasSeenWelcome")
-    console.log("Auth - Welcome flag cleared")
+  if(__DEV__) console.log("Auth - Welcome flag cleared")
   } catch (error) {
     console.error("Error clearing welcome flag:", error)
   }
@@ -53,7 +53,7 @@ export const clearWelcomeFlag = async () => {
 export const setWelcomeSeen = async () => {
   try {
     await AsyncStorage.setItem("hasSeenWelcome", "true")
-    console.log("Auth - Welcome flag set")
+  if(__DEV__) console.log("Auth - Welcome flag set")
   } catch (error) {
     console.error("Error setting welcome flag:", error)
   }
@@ -73,7 +73,7 @@ export const clearAllAuthData = async () => {
       "hasSeenWelcome"
     ])
 
-    console.log("Auth - All authentication data cleared")
+  if(__DEV__) console.log("Auth - All authentication data cleared")
   } catch (error) {
     console.error("Error clearing all auth data:", error)
   }

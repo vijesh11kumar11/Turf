@@ -8,9 +8,8 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
-import axios from 'axios';
+import api from '../services/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
 
 
 interface Notification {
@@ -49,7 +48,7 @@ const NotificationScreen: React.FC<NotificationScreenProps> = ({ navigation }) =
     if (!ownerId) return;
    
     try {
-      const response = await axios.get(`${API_BASE_URL}/follow/${ownerId}/notifications`);
+  const response = await api.get(`/follow/${ownerId}/notifications`);
       setNotifications(response.data.notifications || []);
     } catch (error) {
       console.error('Error fetching notifications:', error);
@@ -64,7 +63,7 @@ const NotificationScreen: React.FC<NotificationScreenProps> = ({ navigation }) =
     if (!ownerId) return;
    
     try {
-      await axios.patch(`${API_BASE_URL}/follow/${ownerId}/notifications/${notificationId}/read`);
+  await api.patch(`/follow/${ownerId}/notifications/${notificationId}/read`);
       // Update local state
       setNotifications(prev =>
         prev.map(notif =>

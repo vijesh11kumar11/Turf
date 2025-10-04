@@ -5,7 +5,7 @@ const notificationSchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }, // recipient
     message: { type: String, required: true },
     read: { type: Boolean, default: false },
-    post: { type: mongoose.Schema.Types.ObjectId, ref: 'Userpost' },
+  post: { type: mongoose.Schema.Types.ObjectId, ref: 'UserPost' },
     type: { 
       type: String, 
       enum: [

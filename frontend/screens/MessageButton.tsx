@@ -3,9 +3,8 @@ import { TouchableOpacity, Text, StyleSheet, Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
-import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -26,9 +25,7 @@ const MessageButton: React.FC<MessageButtonProps> = ({ targetUserId, targetUsern
   const checkIfCanChat = async () => {
     try {
       const token = await AsyncStorage.getItem('authToken');
-      const response = await axios.get(`${API_BASE_URL}/user/connection-status/${targetUserId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get(`/user/connection-status/${targetUserId}`);
 
       if (response.data.success) {
         // Users can chat if either is connected to the other

@@ -4,6 +4,7 @@ const Userpost = require('../models/UserPost');
 
 // Get all notifications for a user
 exports.getNotifications = async (req, res) => {
+  const { limit = 10, skip = 0 } = req.query; // Added pagination defaults
   try {
     const userId = req.userId;
     const currentUser = await User.findOne({ userId });
@@ -13,8 +14,10 @@ exports.getNotifications = async (req, res) => {
       .populate('post', 'imageUrl caption')
       .populate('community', 'communityId name')
       .populate('fromUser', 'userId username')
-  .populate('invite', '_id status')
-      .sort({ createdAt: -1 });
+      .populate('invite', '_id status')
+      .sort({ createdAt: -1 })
+      .limit(parseInt(limit))
+      .skip(parseInt(skip));
 
     res.json({ success: true, notifications });
   } catch (err) {

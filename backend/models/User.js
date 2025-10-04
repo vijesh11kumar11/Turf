@@ -12,11 +12,18 @@ const UserSchema = new mongoose.Schema({
     required: true, 
     index: true // Multiple userIds can share the same phone number
   }, // Phone number can be shared by multiple users
-  username: { 
-    type: String, 
+  username: {
+    type: String,
     required: true,
-    unique: true, // Ensure that username is unique
+    unique: true, // legacy unique (kept for now; case-sensitive)
   }, // Username (Instagram-like ID)
+  // Lower-cased shadow for case-insensitive uniqueness enforcement.
+  usernameLower: {
+    type: String,
+    index: true,
+    unique: true,
+    sparse: true // in case older docs lack this until backfilled
+  },
   email: { 
     type: String, 
     required: true, 
@@ -50,6 +57,9 @@ const UserSchema = new mongoose.Schema({
 UserSchema.pre('save', async function(next) {
   if (this.isModified('password')) {
     this.password = await bcrypt.hash(this.password, 10); // Hashing the password
+  }
+  if (this.isModified('username')) {
+    this.usernameLower = this.username.toLowerCase();
   }
   next();
 });

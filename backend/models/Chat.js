@@ -13,7 +13,7 @@ const messageSchema = new mongoose.Schema({
 
 const chatSchema = new mongoose.Schema({
   participants: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Owner', required: true }],
-  participantsKey: { type: String, index: true }, // sorted participant IDs joined
+  participantsKey: { type: String }, // index & uniqueness applied below (removed inline to avoid duplicate warning)
   messages: [messageSchema],
   lastMessage: {
     content: String,

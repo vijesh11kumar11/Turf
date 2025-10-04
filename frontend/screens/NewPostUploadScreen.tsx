@@ -18,12 +18,12 @@ import {
   ActivityIndicator,
 } from "react-native"
 import * as ImagePicker from "expo-image-picker"
-import axios from "axios"
-import { API_BASE_URL } from "../config/env"
+import api from "../services/api"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { useNavigation } from "@react-navigation/native"
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack"
 import type { RootStackParamList } from "../types/navigation"
+import { appendFormFile } from "../utils/upload"
 
 const { width, height } = Dimensions.get("window")
 const isTablet = width > 768
@@ -145,27 +145,9 @@ const InstagramLikePostUpload = () => {
       const fileName = `post_${Date.now()}.${fileExtension}`
       const mimeType = "image/jpeg"
 
-      if (Platform.OS === 'web') {
-        // For web, fetch the blob and create proper File object
-        const response = await fetch(media.uri)
-        const blob = await response.blob()
-        const file = new File([blob], fileName, { type: mimeType })
-        formData.append("image", file)
-      } else {
-        // For React Native (iOS/Android)
-        formData.append("image", {
-          uri: media.uri,
-          name: fileName,
-          type: mimeType,
-        } as any)
-      }
+      await appendFormFile(formData, "image", media.uri, { name: fileName, type: mimeType })
 
-      const response = await axios.post(`${API_BASE_URL}/user/post/upload`, formData, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-          Authorization: `Bearer ${token}`,
-        },
-      })
+      const response = await api.post(`/user/post/upload`, formData)
 
       if (response.data.success) {
         Alert.alert("Success", "Post uploaded successfully!", [

@@ -140,6 +140,58 @@ For production deployment, update `.env.production` with your production API URL
 
 ## 🤝 Contributing
 
+## 🔤 Case-Insensitive Username Migration & Suggestions
+
+To enforce case-insensitive uniqueness of usernames and provide friendly suggestions, the backend introduces a shadow field `usernameLower` and related tooling.
+
+### Why
+Previously `User.username` was unique but case-sensitive, allowing duplicates like `Vijesh` and `vijesh`. We now:
+1. Store `usernameLower = username.toLowerCase()` on every save.
+2. Add a unique index on `usernameLower` (after cleaning legacy data).
+3. Provide suggestion generation when a username is taken (e.g., `vijesh1`, `vijesh123`, `vijesh7`).
+
+### Migration Steps
+1. (Dry run) Identify duplicates & missing lower values:
+   ```bash
+   DRY_RUN=1 MONGODB_URI="mongodb://localhost:27017/football" node backend/scripts/migrate_backfill_usernameLower.js
+   ```
+2. Fix any reported duplicate groups manually (choose canonical casing, rename or merge others).
+3. Apply updates:
+   ```bash
+   MONGODB_URI="mongodb://localhost:27017/football" node backend/scripts/migrate_backfill_usernameLower.js
+   ```
+4. Create unique index (after duplicates resolved):
+   ```js
+   db.users.createIndex({ usernameLower: 1 }, { unique: true, name: 'usernameLower_1' })
+   ```
+5. Verify:
+   ```js
+   db.users.countDocuments({ usernameLower: { $exists: false } }) // should be 0
+   db.users.getIndexes()
+   ```
+
+### Automatic Duplicate Fix (Optional)
+An upcoming script `migrate_fix_username_duplicates.js` can auto-rename conflicts by appending numeric suffixes (e.g., `vijesh`, `vijesh1`, `vijesh2`). Only use if bulk automatic resolution is acceptable for your UX.
+
+### Username Suggestions
+`GET /auth/check-username/:username` now returns:
+```json
+{ "available": false, "suggestions": ["vijesh1","vijesh7","vijesh123"] }
+```
+If available:
+```json
+{ "available": true }
+```
+Front-end can present suggestions as tappable chips; user may still type a custom value.
+
+### Rollback
+If an emergency rollback is required:
+```js
+db.users.dropIndex('usernameLower_1')
+```
+Then remove/ignore the migration scripts. (Not recommended unless critical.)
+
+
 1. Fork the repository
 2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
 3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)

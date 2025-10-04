@@ -26,6 +26,10 @@ router.post('/:ownerId/follow', verifyToken, principalResolver, async (req, res)
   const targetOwner = await findOwnerById(ownerId);
   const follower = req.principal.doc;
 
+    console.log('Incoming follow request:', {
+    ownerId,
+    principal: req.principal,
+  });
 
     if (!follower || !targetOwner) {
       return res.status(404).json({ error: 'User or Turf Owner not found' });
@@ -47,7 +51,7 @@ router.post('/:ownerId/follow', verifyToken, principalResolver, async (req, res)
       }
       targetOwner.notifications.push({
         type: 'follow',
-        fromUser: followerId,
+        fromUser: followerObjectId, // Use follower._id for valid ObjectId
         fromUsername: follower.username,
         message: `${follower.username} started following you`,
         createdAt: new Date(),

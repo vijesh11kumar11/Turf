@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Image, StyleSheet, FlatList, Dimensions, TouchableOpacity } from 'react-native';
-import axios from 'axios';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
+import resolveMediaUrl from '../utils/media';
 import PostDetailModal from './PostDetailModal';
 
 const screenWidth = Dimensions.get('window').width;
@@ -23,10 +22,7 @@ const PostGrid: React.FC<PostGridProps> = () => {
 
   const fetchPosts = async () => {
     try {
-      const token = await AsyncStorage.getItem('authToken');
-      const res = await axios.get(`${API_BASE_URL}/user/post/my-posts`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.get(`/user/post/my-posts`);
       setPosts(res.data.posts || []);
     } catch (error) {
       console.error('Error fetching posts:', error);
@@ -71,7 +67,7 @@ const PostGrid: React.FC<PostGridProps> = () => {
         contentContainerStyle={styles.container}
         renderItem={({ item }) => (
           <TouchableOpacity onPress={() => handlePostPress(item)}>
-            <Image source={{ uri: `${API_BASE_URL}${item.imageUrl}` }} style={styles.image} />
+            <Image source={{ uri: resolveMediaUrl(item.imageUrl) }} style={styles.image} />
           </TouchableOpacity>
         )}
       />

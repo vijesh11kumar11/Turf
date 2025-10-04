@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Modal, View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator } from 'react-native';
-import axios from 'axios';
+import api from '../../services/api';
 
 interface Props {
   visible: boolean;
@@ -9,7 +9,6 @@ interface Props {
   turfId?: string | null;
 }
 
-const API_BASE = process.env.EXPO_PUBLIC_API_BASE || 'http://localhost:5000';
 
 const PricingPreviewModal: React.FC<Props> = ({ visible, onClose, unitId, turfId }) => {
   const [date, setDate] = useState<string>(new Date().toISOString().slice(0,10));
@@ -24,7 +23,7 @@ const PricingPreviewModal: React.FC<Props> = ({ visible, onClose, unitId, turfId
       const params: any = { date, time };
       if(turfId) params.turfId = turfId;
       if(unitId) params.unitId = unitId;
-      const r = await axios.get(`${API_BASE}/owner/slot-rules/evaluate`, { params });
+  const r = await api.get(`/owner/slot-rules/evaluate`, { params });
       setResult(r.data);
     } catch(e:any){ setError(e?.response?.data?.error?.message || e.message); }
     finally { setLoading(false); }

@@ -15,8 +15,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
+import resolveMediaUrl from '../utils/media';
 
 
 interface PostFeedScreenProps {
@@ -111,17 +111,8 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
   const loadFeed = async () => {
     try {
       setLoading(true);
-      const token = await AsyncStorage.getItem('authToken');
-     
       // Get all posts from this owner to create a feed
-      const response = await axios.get(
-        `${API_BASE_URL}/turf/${ownerId}/posts`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      const response = await api.get(`/turf/${ownerId}/posts`);
 
 
       if (response.data.success) {
@@ -139,17 +130,10 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
         const postsWithDetails = await Promise.all(
           allPosts.map(async (post: Post) => {
             try {
-              const detailResponse = await axios.get(
-                `${API_BASE_URL}/turf/posts/${post._id}`,
-                {
-                  headers: {
-                    Authorization: `Bearer ${token}`,
-                  },
-                }
-              );
+              const detailResponse = await api.get(`/turf/posts/${post._id}`);
               return detailResponse.data.success ? detailResponse.data.post : post;
             } catch (error) {
-              console.error('Error loading post details:', error);
+              if (__DEV__) console.error('Error loading post details:', error);
               return post;
             }
           })
@@ -159,7 +143,7 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
         setPosts(postsWithDetails);
       }
     } catch (error) {
-      console.error('Error loading feed:', error);
+      if (__DEV__) console.error('Error loading feed:', error);
       Alert.alert('Error', 'Failed to load posts');
     } finally {
       setLoading(false);
@@ -169,18 +153,7 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
 
   const handleLike = async (postId: string) => {
     try {
-      const token = await AsyncStorage.getItem('authToken');
-
-
-      const response = await axios.post(
-        `${API_BASE_URL}/turf/posts/${postId}/like`,
-        { userId: currentUserId },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      const response = await api.post(`/turf/posts/${postId}/like`, { userId: currentUserId });
 
 
       if (response.data.success) {
@@ -198,7 +171,7 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
         );
       }
     } catch (error) {
-      console.error('Error liking post:', error);
+      if (__DEV__) console.error('Error liking post:', error);
       Alert.alert('Error', 'Failed to like post');
     }
   };
@@ -211,21 +184,10 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
 
     try {
       setCommentLoading(prev => ({ ...prev, [postId]: true }));
-      const token = await AsyncStorage.getItem('authToken');
-
-
-      const response = await axios.post(
-        `${API_BASE_URL}/turf/posts/${postId}/comment`,
-        {
-          userId: currentUserId,
-          text: commentText.trim()
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      const response = await api.post(`/turf/posts/${postId}/comment`, {
+        userId: currentUserId,
+        text: commentText.trim(),
+      });
 
 
       if (response.data.success) {
@@ -234,7 +196,7 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
         loadPostComments(postId);
       }
     } catch (error) {
-      console.error('Error adding comment:', error);
+      if (__DEV__) console.error('Error adding comment:', error);
       Alert.alert('Error', 'Failed to add comment');
     } finally {
       setCommentLoading(prev => ({ ...prev, [postId]: false }));
@@ -244,19 +206,11 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
 
   const loadPostComments = async (postId: string) => {
     try {
-      const token = await AsyncStorage.getItem('authToken');
-      const response = await axios.get(
-        `${API_BASE_URL}/turf/posts/${postId}`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      const response = await api.get(`/turf/posts/${postId}`);
 
 
       if (response.data.success) {
-        console.log('Loaded post with comments:', JSON.stringify(response.data.post.comments, null, 2));
+        if (__DEV__) console.log('Loaded post comments count:', response.data.post?.comments?.length ?? 0);
        
         setPosts(prevPosts =>
           prevPosts.map(post =>
@@ -270,17 +224,16 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
         }
       }
     } catch (error) {
-      console.error('Error loading comments:', error);
+      if (__DEV__) console.error('Error loading comments:', error);
     }
   };
 
 
   const toggleComments = (postId: string) => {
-    console.log('Toggle comments for post:', postId);
+    if (__DEV__) console.log('Toggle comments for post:', postId);
     const post = posts.find(p => p._id === postId);
     if (post) {
-      console.log('Post comments:', JSON.stringify(post.comments, null, 2)); // Better debug log
-      console.log('First comment userId:', post.comments[0]?.userId); // Check first comment
+      if (__DEV__) console.log('Post has comments:', post.comments?.length ?? 0);
       setSelectedPost(post);
       setCommentModalVisible(true);
     }
@@ -289,24 +242,14 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
 
   const loadFollowers = async () => {
     try {
-      const token = await AsyncStorage.getItem('authToken');
-
-
-      const response = await axios.get(
-        `${API_BASE_URL}/follow/${currentUserId}/followers`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      const response = await api.get(`/follow/${currentUserId}/followers`);
 
 
       if (response.data.success) {
         setFollowers(response.data.followers);
       }
     } catch (error) {
-      console.error('Error loading followers:', error);
+      if (__DEV__) console.error('Error loading followers:', error);
       Alert.alert('Error', 'Failed to load followers');
     }
   };
@@ -336,21 +279,10 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
 
 
     try {
-      const token = await AsyncStorage.getItem('authToken');
-
-
-      const response = await axios.post(
-        `${API_BASE_URL}/turf/posts/${sharePostId}/share`,
-        {
-          fromUserId: currentUserId,
-          toUserIds: selectedFollowers
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      const response = await api.post(`/turf/posts/${sharePostId}/share`, {
+        fromUserId: currentUserId,
+        toUserIds: selectedFollowers,
+      });
 
 
       if (response.data.success) {
@@ -360,7 +292,7 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
         setSharePostId('');
       }
     } catch (error) {
-      console.error('Error sharing post:', error);
+      if (__DEV__) console.error('Error sharing post:', error);
       Alert.alert('Error', 'Failed to share post');
     }
   };
@@ -373,7 +305,7 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
 
 
   const handleUserProfileNavigation = (userId: string) => {
-    console.log('Navigate to user profile:', userId);
+  if (__DEV__) console.log('Navigate to user profile:', userId);
    
     // Close the comments modal first
     setCommentModalVisible(false);
@@ -397,7 +329,7 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
         <View style={styles.profileSection}>
           <Image
             source={{
-              uri: post.ownerId.profilePicture || 'https://via.placeholder.com/50'
+              uri: resolveMediaUrl(post.ownerId.profilePicture) || 'https://via.placeholder.com/50',
             }}
             style={styles.profilePicture}
           />
@@ -412,7 +344,7 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
         <View style={styles.mediaContainer}>
           {post.mediaType === 'image' ? (
             <Image
-              source={{ uri: post.mediaUrl }}
+              source={{ uri: resolveMediaUrl(post.mediaUrl) }}
               style={styles.postImage}
             />
           ) : (
@@ -480,7 +412,7 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
     >
       <Image
         source={{
-          uri: item.profilePicture || 'https://via.placeholder.com/40'
+          uri: resolveMediaUrl(item.profilePicture) || 'https://via.placeholder.com/40',
         }}
         style={styles.followerAvatar}
       />
@@ -619,8 +551,7 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
               data={selectedPost?.comments || []}
               renderItem={({ item: comment }) => {
                 // Enhanced debug logging
-                console.log('Rendering comment ID:', comment._id);
-                console.log('Comment userId object:', JSON.stringify(comment.userId, null, 2));
+                if (__DEV__) console.log('Rendering comment ID:', comment._id);
                
                 // Handle the case where userId might be just an ID string
                 let username = 'Unknown User';
@@ -631,7 +562,7 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
                   if (typeof comment.userId === 'string') {
                     // userId is just an ID, not populated
                     username = 'User ID: ' + (comment.userId as string).slice(-4); // Show last 4 chars
-                    console.log('UserId not populated, just ID:', comment.userId);
+                    if (__DEV__) console.log('UserId not populated, just ID');
                   } else if (typeof comment.userId === 'object') {
                     // userId is populated object
                     username = comment.userId.username || 'User';
@@ -643,11 +574,10 @@ const PostFeedScreen: React.FC<PostFeedScreenProps> = ({ navigation, route }) =>
                 return (
                   <View style={styles.commentListItem}>
                     <Image
-                      source={{ uri: profilePicture }}
+                      source={{ uri: resolveMediaUrl(profilePicture) || 'https://via.placeholder.com/40' }}
                       style={styles.followerAvatar}
                       onError={(error) => {
-                        console.log('Comment avatar failed to load:', profilePicture);
-                        console.log('Error:', error);
+                        if (__DEV__) console.log('Comment avatar failed to load');
                       }}
                     />
                     <View style={styles.commentContentFlex}>

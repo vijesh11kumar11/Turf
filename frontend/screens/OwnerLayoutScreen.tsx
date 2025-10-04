@@ -1,11 +1,12 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator, FlatList, TouchableOpacity, Alert, ScrollView } from 'react-native';
 import { useToast } from '../components/common/ToastProvider';
-import axios from 'axios';
+import api from '../services/api';
 import FieldCanvas from '../components/layout/FieldCanvas';
 import LegendBar from '../components/layout/LegendBar';
 import { useLayoutUnits } from '../hooks/useLayoutUnits';
 import PricingPreviewModal from '../components/layout/PricingPreviewModal';
+import UnitCard from '../components/UnitCard';
 // lightweight debounce import (types fallback if @types not installed)
 // @ts-ignore
 import debounce from 'lodash.debounce';
@@ -22,7 +23,7 @@ interface TurfUnitDto {
   metadata?: { sport?: string };
 }
 
-const API_BASE = process.env.EXPO_PUBLIC_API_BASE || 'http://localhost:5000';
+// Use centralized API client (baseURL comes from config/env)
 
 const OwnerLayoutScreen: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -65,7 +66,7 @@ const OwnerLayoutScreen: React.FC = () => {
     try {
       const headers = await authHeaders();
       setSavingPos(true);
-      await axios.patch(`${API_BASE}/owner/layout/units/${id}`, { metadata: { position: { x, y } } }, { headers });
+  await api.patch(`/owner/layout/units/${id}`, { metadata: { position: { x, y } } }, { headers });
     } catch(e:any){
       // silent fail; could queue retry
     } finally { setSavingPos(false); }
@@ -80,7 +81,7 @@ const OwnerLayoutScreen: React.FC = () => {
     try {
       const headers = await authHeaders();
       setSavingPos(true);
-      await axios.patch(`${API_BASE}/owner/layout/units/${id}`, { metadata: { size: { w, h } } }, { headers });
+  await api.patch(`/owner/layout/units/${id}`, { metadata: { size: { w, h } } }, { headers });
     } catch(e:any){ /* silent */ } finally { setSavingPos(false); }
   }, 600), []);
 
@@ -94,7 +95,7 @@ const OwnerLayoutScreen: React.FC = () => {
     setBusyAction('generate');
     try {
       const headers = await authHeaders();
-      await axios.post(`${API_BASE}/owner/slots/generate`, {
+      await api.post(`/owner/slots/generate`, {
         mode: 'tomorrow',
         singleDayPricing: { '60': 1000, '120': 1800 },
         durations: [60,120],
@@ -112,7 +113,7 @@ const OwnerLayoutScreen: React.FC = () => {
     setBusyAction(action);
     try {
       const headers = await authHeaders();
-      await axios.post(`${API_BASE}/owner/slots/bulk-unit-status`, { unitId: selectedId, action }, { headers });
+  await api.post(`/owner/slots/bulk-unit-status`, { unitId: selectedId, action }, { headers });
   await fetchUnits();
   toast.show(`${action==='close'?'Closed':'Opened'} unit`, { kind:'info' });
     } catch(e:any){
@@ -125,7 +126,7 @@ const OwnerLayoutScreen: React.FC = () => {
     setError(null);
     try {
       const headers = await authHeaders();
-      const preview = await axios.get(`${API_BASE}/owner/layout/preview`, { headers });
+  const preview = await api.get(`/owner/layout/preview`, { headers });
       setUnits(preview.data.units || []);
       setLayoutEnabled(preview.data.layoutEnabled);
   if(preview.data.appliedTemplate) setLastTemplate(preview.data.appliedTemplate);
@@ -139,11 +140,11 @@ const OwnerLayoutScreen: React.FC = () => {
   try {
       const headers = await authHeaders();
       if(layoutEnabled){
-        await axios.post(`${API_BASE}/owner/layout/disable`, {}, { headers });
+  await api.post(`/owner/layout/disable`, {}, { headers });
         setLayoutEnabled(false);
     toast.show('Layout disabled', { kind:'info' });
       } else {
-        await axios.post(`${API_BASE}/owner/layout/enable`, {}, { headers });
+  await api.post(`/owner/layout/enable`, {}, { headers });
         setLayoutEnabled(true);
     toast.show('Layout enabled', { kind:'success' });
       }
@@ -159,15 +160,15 @@ const OwnerLayoutScreen: React.FC = () => {
       const headers = await authHeaders();
       // Create two atomic units and one bundle if not existing
       const existingCodes = new Set(units.map(u=> u.code));
-      if(!existingCodes.has('A')) await axios.post(`${API_BASE}/owner/layout/units`, { name:'Court A', code:'A', kind:'UNIT' }, { headers });
-      if(!existingCodes.has('B')) await axios.post(`${API_BASE}/owner/layout/units`, { name:'Court B', code:'B', kind:'UNIT' }, { headers });
+  if(!existingCodes.has('A')) await api.post(`/owner/layout/units`, { name:'Court A', code:'A', kind:'UNIT' }, { headers });
+  if(!existingCodes.has('B')) await api.post(`/owner/layout/units`, { name:'Court B', code:'B', kind:'UNIT' }, { headers });
       // Refresh to get ids
       await fetchUnits();
       const refreshed = units; // state might not yet updated but fine for sample; in production chain after fetch
       const a = refreshed.find(u=> u.code==='A');
       const b = refreshed.find(u=> u.code==='B');
       if(a && b && !units.some(u=> u.kind==='BUNDLE')){
-        await axios.post(`${API_BASE}/owner/layout/units`, { name:'Full Turf', code:'FULL', kind:'BUNDLE', childUnits:[a._id, b._id], bundleMultiplier:1, propagateDown:false }, { headers });
+  await api.post(`/owner/layout/units`, { name:'Full Turf', code:'FULL', kind:'BUNDLE', childUnits:[a._id, b._id], bundleMultiplier:1, propagateDown:false }, { headers });
       }
       await fetchUnits();
       toast.show('Sample units created / refreshed', { kind:'success' });
@@ -179,16 +180,13 @@ const OwnerLayoutScreen: React.FC = () => {
   useEffect(()=> { fetchUnits(); }, [fetchUnits]);
 
   const renderItem = ({ item }: { item: TurfUnitDto }) => (
-    <View style={[styles.unitCard, item.kind==='BUNDLE' && styles.bundleCard]}>
-      <Text style={styles.unitTitle}>{item.name} <Text style={styles.badge}>{item.kind}</Text></Text>
-      {item.kind==='BUNDLE' && item.childUnits?.length ? (
-        <Text style={styles.childText}>Children: {item.childUnits.length}</Text>
-      ) : null}
-      {item.kind==='BUNDLE' && (
-        <Text style={styles.childText}>Cascade Close: {item.propagateDown? 'ON':'OFF'}</Text>
-      )}
-      <Text style={styles.count}>Slots: {item.slotCount ?? 0}</Text>
-    </View>
+    <UnitCard
+      name={item.name}
+      kind={item.kind}
+      slotCount={item.slotCount}
+      childUnits={item.childUnits}
+      propagateDown={item.propagateDown}
+    />
   );
 
   return (
@@ -226,7 +224,7 @@ const OwnerLayoutScreen: React.FC = () => {
                     try {
                       setApplyingTemplate(true);
                       const headers = await authHeaders();
-                      const res = await axios.post(`${API_BASE}/owner/layout/apply-template`, { sport: sp }, { headers });
+                      const res = await api.post(`/owner/layout/apply-template`, { sport: sp }, { headers });
                       if(res.data?.success){
                         setLastTemplate(sp);
                         if(res.data.alreadyApplied){
@@ -291,7 +289,7 @@ const OwnerLayoutScreen: React.FC = () => {
             const toggleCascade = async () => {
               try {
                 const headers = await authHeaders();
-                await axios.patch(`${API_BASE}/owner/layout/units/${sel._id}`, { propagateDown: !sel.propagateDown }, { headers });
+                await api.patch(`/owner/layout/units/${sel._id}`, { propagateDown: !sel.propagateDown }, { headers });
                 await fetchUnits();
                 toast.show(`Cascade ${!sel.propagateDown? 'enabled':'disabled'}`, { kind: !sel.propagateDown? 'success':'info' });
               } catch(e:any){ Alert.alert('Error', e?.response?.data?.error?.message || e.message); }

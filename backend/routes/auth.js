@@ -17,13 +17,12 @@ router.post('/register', AuthController.verifyOtpAndRegister);
 // Route for checking if the username is already taken
 router.get('/check-username/:username', AuthController.checkUsername);
 
-// Route for login (via phone/username and password)
-router.post('/login', AuthController.login);
+// Route for login (via phone/username and password) with rate limiting
 // Rate limit login attempts per IP: 20 per 15 minutes
-router.post('/login', require('../middleware/rateLimit').rateLimit({ key: 'login', windowMs: 15*60*1000, max: 20 }), AuthController.login);
+router.post('/login', rateLimit({ key: 'login', windowMs: 15*60*1000, max: 20 }), AuthController.login);
 
 // Owner login stricter: 10 per 15 minutes
-router.post('/owner-login', require('../middleware/rateLimit').rateLimit({ key: 'owner-login', windowMs: 15*60*1000, max: 10 }), AuthController.ownerLogin);
+router.post('/owner-login', rateLimit({ key: 'owner-login', windowMs: 15*60*1000, max: 10 }), AuthController.ownerLogin);
 
 // Test endpoint to create a verified owner for development
 router.post('/create-test-owner', async (req, res) => {

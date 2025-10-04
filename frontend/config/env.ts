@@ -31,9 +31,16 @@ const getCurrentEnvironment = () => {
 const currentEnv = getCurrentEnvironment();
 const fallbackConfig = ENV[currentEnv] || ENV.development;
 
+// Resolve API base with support for legacy EXPO_PUBLIC_API_BASE as a fallback
+const apiBaseFromEnv =
+  process.env.EXPO_PUBLIC_API_BASE_URL ||
+  // Legacy variable name support
+  (process.env as any).EXPO_PUBLIC_API_BASE ||
+  undefined;
+
 // Create configuration object with environment variables or fallbacks
 const config = {
-  API_BASE_URL: getEnvVar('API_BASE_URL', fallbackConfig.API_BASE_URL),
+  API_BASE_URL: apiBaseFromEnv || getEnvVar('API_BASE_URL', fallbackConfig.API_BASE_URL),
   API_TIMEOUT: parseInt(getEnvVar('API_TIMEOUT', fallbackConfig.API_TIMEOUT.toString()), 10),
 };
 

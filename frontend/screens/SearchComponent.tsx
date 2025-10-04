@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, TextInput, FlatList, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types/navigation';
@@ -56,7 +55,7 @@ const SearchComponent: React.FC<Props> = ({ mode = 'users' }) => {
       setCommunityLoading(true);
       const token = await AsyncStorage.getItem('authToken');
       if (!token) return;
-      const res = await axios.get(`${API_BASE_URL}/community/mine`, { headers: { Authorization: `Bearer ${token}` } });
+  const res = await api.get(`/community/mine`);
       if (res.data.success && res.data.community) {
         const c = res.data.community;
         const me = c.members?.find((m: any) => m.user?.userId);
@@ -83,7 +82,7 @@ const SearchComponent: React.FC<Props> = ({ mode = 'users' }) => {
     try {
       setCreating(true);
       const token = await AsyncStorage.getItem('authToken');
-      await axios.post(`${API_BASE_URL}/community`, { name: newArenaName.trim() }, { headers: { Authorization: `Bearer ${token}` } });
+  await api.post(`/community`, { name: newArenaName.trim() });
       setNewArenaName('');
       await loadMyCommunity();
     } catch (e:any) {
@@ -99,7 +98,7 @@ const SearchComponent: React.FC<Props> = ({ mode = 'users' }) => {
     try {
       setRenaming(true);
       const token = await AsyncStorage.getItem('authToken');
-      await axios.patch(`${API_BASE_URL}/community/${myCommunity.communityId}/rename`, { name: renameValue.trim() }, { headers: { Authorization: `Bearer ${token}` } });
+  await api.patch(`/community/${myCommunity.communityId}/rename`, { name: renameValue.trim() });
       await loadMyCommunity();
     } catch (e:any) {
       console.log('Rename arena error', e.response?.data || e.message);
@@ -113,7 +112,7 @@ const SearchComponent: React.FC<Props> = ({ mode = 'users' }) => {
     try {
       setLeaving(true);
       const token = await AsyncStorage.getItem('authToken');
-      await axios.post(`${API_BASE_URL}/community/leave`, {}, { headers: { Authorization: `Bearer ${token}` } });
+  await api.post(`/community/leave`, {});
       await loadMyCommunity();
     } catch (e:any) {
       console.log('Leave arena error', e.response?.data || e.message);
@@ -133,21 +132,13 @@ const SearchComponent: React.FC<Props> = ({ mode = 'users' }) => {
     setLoading(true);
     try {
       if (mode === 'users') {
-        const token = await AsyncStorage.getItem('authToken');
-        const response = await axios.get(`${API_BASE_URL}/user/search?query=${encodeURIComponent(query)}`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
+        const response = await api.get(`/user/search`, { params: { query } });
         setSuggestions(response.data.users || []);
       } else if (mode === 'turfs') {
-        const response = await axios.get(`${API_BASE_URL}/owner/search?query=${encodeURIComponent(query)}`);
+        const response = await api.get(`/owner/search`, { params: { query } });
         setSuggestions(response.data.owners || []);
       } else if (mode === 'arenas') {
-        const token = await AsyncStorage.getItem('authToken');
-        const response = await axios.get(`${API_BASE_URL}/community/search?query=${encodeURIComponent(query)}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const response = await api.get(`/community/search`, { params: { query } });
         setSuggestions(response.data.communities || []);
       }
     } catch (err) {

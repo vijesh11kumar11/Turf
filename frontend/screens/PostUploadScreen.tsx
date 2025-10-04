@@ -20,9 +20,9 @@ import {
 } from "react-native"
 import { LinearGradient } from "expo-linear-gradient"
 import * as ImagePicker from "expo-image-picker"
-import axios from "axios"
-import { API_BASE_URL } from "../config/env"
+import api from "../services/api"
 import AsyncStorage from "@react-native-async-storage/async-storage"
+import { appendFormFile } from "../utils/upload"
 
 type MediaAsset = {
   uri: string;
@@ -178,29 +178,12 @@ const PostUploadScreen: React.FC<PostUploadScreenProps> = ({ navigation, route }
         const fileName = `${contentType}_${Date.now()}.${fileExtension}`
         const mimeType = media.type === 'image' ? "image/jpeg" : "video/mp4"
 
-        if (Platform.OS === 'web') {
-          const response = await fetch(media.uri)
-          const blob = await response.blob()
-          const file = new File([blob], fileName, { type: mimeType })
-          formData.append(media.type === 'image' ? "image" : "media", file)
-        } else {
-          formData.append(media.type === 'image' ? "image" : "media", {
-            uri: media.uri,
-            name: fileName,
-            type: mimeType,
-          } as any)
-        }
+        await appendFormFile(formData, media.type === 'image' ? "image" : "media", media.uri, { name: fileName, type: mimeType })
       }
 
       // Use different endpoints for user posts vs turf posts
       const endpoint = userRole === 'owner' ? '/turf/upload-post' : '/user/post/upload'
-      const response = await axios.post(`${API_BASE_URL}${endpoint}`, formData, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-          Authorization: `Bearer ${token}`,
-        },
-        timeout: 30000,
-      })
+      const response = await api.post(endpoint, formData, { timeout: 30000 })
 
       Alert.alert("Success", `${contentType === 'post' ? 'Post' : 'Reel'} uploaded successfully!`)
       navigation.goBack()

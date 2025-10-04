@@ -5,7 +5,7 @@ const OTPSchema = new mongoose.Schema({
   otp: { type: String, required: true },
   attempts: { type: Number, default: 0 },
   locked: { type: Boolean, default: false },
-  createdAt: { type: Date, default: Date.now, expires: 300 } // OTP expires in 5 mins
+  createdAt: { type: Date, default: Date.now } // Standardized naming convention
 });
 
 OTPSchema.statics.registerAttempt = async function(phone) {

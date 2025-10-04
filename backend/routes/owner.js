@@ -77,6 +77,9 @@ router.delete('/slot-rules/:id', authenticate, slotController.deleteRule);
 router.patch('/slot-rules/:id', authenticate, slotController.updateRule);
 router.get('/slot-rules/evaluate', slotController.evaluate); // public evaluation (optional auth)
 
+// Lightweight status
+router.get('/status', authenticate, ownerController.status);
+
 // Secure password change
 router.post('/change-password', authenticate, ownerController.changePassword);
 

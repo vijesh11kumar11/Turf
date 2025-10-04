@@ -5,6 +5,8 @@ const dotenv = require('dotenv');
 const path = require('path');
 const cron = require('node-cron');
 const { runNotificationCleanup } = require('./jobs/notificationCleanup');
+const { decodeAndAttach } = require('./middleware/authCore'); // Import decodeAndAttach
+const logger = require('./utils/logger');
 
 dotenv.config();
 const app = express(); 
@@ -14,6 +16,11 @@ if(!process.env.JWT_SECRET){
   process.exit(1);
 }
 const PORT = process.env.PORT || 5000;
+
+// Prevent duplicate mongoose.connect calls when server.js is required multiple times in Jest
+// (Non-destructive: original connect block retained below; we just short-circuit if already connected)
+// Always export app early for supertest (non-destructive). Connection logic below ensures single connect.
+module.exports = app;
 
 // CORS configuration for file uploads
 app.use(cors({
@@ -38,7 +45,7 @@ app.use(express.urlencoded({ extended: true }));
 // Serve static files
 // Secure static file serving for uploads: whitelist extensions (images, pdf)
 app.use('/uploads', (req, res, next) => {
-  const allowed = ['.png','.jpg','.jpeg','.gif','.webp','.pdf'];
+  const allowed = ['.png','.jpg','.jpeg','.gif','.webp','.mp4','.mov','.mkv','.avi'];
   const ext = path.extname(req.path).toLowerCase();
   if(!allowed.includes(ext)){
     return res.status(403).json({ error: 'Forbidden file type' });
@@ -48,7 +55,7 @@ app.use('/uploads', (req, res, next) => {
 
 // Logging middleware
 app.use((req, res, next) => {
-  console.log(`${req.method} ${req.path}`, req.body);
+  logger.info(`${req.method} ${req.path}`, req.body);
   next();
 });
 
@@ -89,26 +96,28 @@ app.use('/follow', withPrincipal(followRoutes)); // mounted as /follow/:ownerId/
 // Health
 app.get('/health', (_, res) => res.json({ status: 'OK' }));
 
-mongoose.connect(process.env.MONGODB_URI)
-  .then(() => {
-    console.log('✅ DB Connected');
-    if (require.main === module) {
-      app.listen(PORT, () => {
-        console.log(`Server running on port ${PORT}`);
-      });
-    }
-    // Schedule notification cleanup daily at 02:30 server time
-    if (!process.env.DISABLE_JOBS) {
-      cron.schedule('30 2 * * *', () => {
-        console.log('[Cron] Running notification cleanup job');
-        runNotificationCleanup();
-      });
-      console.log('Cron job scheduled: Notification cleanup @ 02:30 daily');
-    }
-    
-    module.exports = app;
-  })
-  .catch((err) => {
-    console.error('❌ Mongo Error:', err.message);
-    process.exit(1);
-  });
+// Wrapped in a guard so it only runs first time
+if (mongoose.connection.readyState === 0) {
+  mongoose.connect(process.env.MONGODB_URI)
+    .then(() => {
+      logger.info('✅ DB Connected');
+      if (require.main === module) {
+        app.listen(PORT, () => {
+          logger.info(`Server running on port ${PORT}`);
+        });
+      }
+      // Schedule notification cleanup daily at 02:30 server time (skipped in tests via DISABLE_JOBS=1)
+      if (!process.env.DISABLE_JOBS) {
+        cron.schedule('30 2 * * *', () => {
+          logger.info('[Cron] Running notification cleanup job');
+          runNotificationCleanup();
+        });
+        logger.info('Cron job scheduled: Notification cleanup @ 02:30 daily');
+      }
+      // app already exported above
+    })
+    .catch((err) => {
+      logger.error('Error connecting to database:', err);
+      process.exit(1);
+    });
+}

@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
+import { Animated, Easing } from 'react-native'
 import {
   View,
   TextInput,
@@ -17,12 +18,13 @@ import {
   Image,
 } from "react-native"
 import { LinearGradient } from "expo-linear-gradient"
-import axios from "axios"
+import api from "../services/api"
 import { useNavigation, useRoute } from "@react-navigation/native"
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack"
 import type { RouteProp } from "@react-navigation/native"
 import type { RootStackParamList } from "../types/navigation"
 import { API_BASE_URL } from "../config/env"
+import resolveMediaUrl from "../utils/media"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 
 const { width, height } = Dimensions.get("window")
@@ -38,11 +40,48 @@ const SafeLoginScreen = () => {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
-  const [gst, setGst] = useState("")
   const [isRegistering, setIsRegistering] = useState(false)
   const [usernameError, setUsernameError] = useState("")
+  const [usernameSuggestions, setUsernameSuggestions] = useState<string[]>([])
   const [loginInput, setLoginInput] = useState("")
   const [isLoading, setIsLoading] = useState(false)
+  const [isCheckingUsername, setIsCheckingUsername] = useState(false)
+  const [usernameAvailable, setUsernameAvailable] = useState(false)
+
+  // debounce ref
+  const usernameCheckTimeout = useRef<NodeJS.Timeout | null>(null)
+  const lastCheckedUsername = useRef("")
+  const spinAnim = useRef(new Animated.Value(0)).current
+
+  useEffect(() => {
+    if (isCheckingUsername) {
+      // Start infinite spin
+      Animated.loop(
+        Animated.timing(spinAnim, {
+          toValue: 1,
+          duration: 800,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        })
+      ).start()
+    } else {
+      // Reset animation value when not checking
+      spinAnim.stopAnimation(() => {
+        spinAnim.setValue(0)
+      })
+    }
+  }, [isCheckingUsername, spinAnim])
+
+  const spinStyle = {
+    transform: [
+      {
+        rotate: spinAnim.interpolate({
+          inputRange: [0, 1],
+          outputRange: ['0deg', '360deg']
+        })
+      }
+    ]
+  }
 
   const navigation = useNavigation<LoginScreenNavProp>()
   const route = useRoute<LoginScreenRouteProp>()
@@ -57,18 +96,71 @@ const SafeLoginScreen = () => {
     }
   }, [route.params?.isRegistering])
 
-  const handleUsernameChange = async (text: string) => {
+  const handleUsernameChange = (text: string) => {
     setUsername(text)
-    if (text) {
-      try {
-        const response = await axios.get(`${API_BASE_URL}/auth/check-username/${text}`)
-        setUsernameError("")
-      } catch (err) {
-        setUsernameError("Username already taken")
-      }
-    } else {
-      setUsernameError("")
+    setUsernameError("")
+    setUsernameAvailable(false)
+    setUsernameSuggestions([])
+
+    if (usernameCheckTimeout.current) {
+      clearTimeout(usernameCheckTimeout.current)
     }
+
+    if (!text) {
+      setIsCheckingUsername(false)
+      return
+    }
+
+    // basic client validation (optional)
+    if (!/^[a-zA-Z0-9_\.]{3,20}$/.test(text)) {
+      setUsernameError("3-20 chars: letters, numbers, _ or .")
+      return
+    }
+
+    setIsCheckingUsername(true)
+    usernameCheckTimeout.current = setTimeout(async () => {
+      // skip duplicate check
+      if (lastCheckedUsername.current === text) {
+        setIsCheckingUsername(false)
+        return
+      }
+      lastCheckedUsername.current = text
+      try {
+        const response = await api.get(`/auth/check-username/${text}`)
+        setIsCheckingUsername(false)
+        setUsernameError("")
+        setUsernameAvailable(true)
+        const suggestions = response.data?.suggestions
+        if (Array.isArray(suggestions) && suggestions.length) {
+          const filtered = suggestions.filter(s => s !== text).slice(0, 6)
+          setUsernameSuggestions(filtered)
+          if (filtered.length) {
+            try { await AsyncStorage.setItem('lastUsernameSuggestions', JSON.stringify(filtered)) } catch {}
+          }
+        }
+      } catch (err: any) {
+        setIsCheckingUsername(false)
+        setUsernameAvailable(false)
+        setUsernameError("Username already taken")
+        const suggestions = err?.response?.data?.suggestions
+        if (Array.isArray(suggestions) && suggestions.length) {
+          const filtered = suggestions.filter(s => s !== text).slice(0, 6)
+          setUsernameSuggestions(filtered)
+          try { await AsyncStorage.setItem('lastUsernameSuggestions', JSON.stringify(filtered)) } catch {}
+        } else {
+          // offline / network fallback: try cached
+          try {
+            const cached = await AsyncStorage.getItem('lastUsernameSuggestions')
+            if (cached) {
+              const parsed = JSON.parse(cached)
+              if (Array.isArray(parsed) && parsed.length) {
+                setUsernameSuggestions(parsed.slice(0,6))
+              }
+            }
+          } catch {}
+        }
+      }
+    }, 300)
   }
 
   const handleSendOtp = async () => {
@@ -78,16 +170,13 @@ const SafeLoginScreen = () => {
     if (password !== confirmPassword) {
       return Alert.alert("Error", "Passwords do not match")
     }
-    if (role === "owner" && !gst) {
-      return Alert.alert("Error", "GST is required for Turf Owner")
-    }
     if (usernameError) {
       return Alert.alert("Error", "Please choose a valid username")
     }
 
     try {
       setIsLoading(true)
-      const response = await axios.post(`${API_BASE_URL}/auth/send-otp`, { phone })
+  const response = await api.post(`/auth/send-otp`, { phone })
       navigation.navigate("Otp", {
         phone,
         role,
@@ -95,7 +184,7 @@ const SafeLoginScreen = () => {
         email,
         password,
         confirmPassword,
-        gst,
+  // gst removed from signup (collected later in owner profile setup)
       })
     } catch (err: any) {
       const errorMessage = err?.response?.data?.error || "Failed to send OTP"
@@ -121,7 +210,7 @@ const SafeLoginScreen = () => {
         ...(isPhoneNumber ? { phone: loginInput } : { username: loginInput }),
       }
 
-      const response = await axios.post(`${API_BASE_URL}/auth/login`, loginData)
+  const response = await api.post(`/auth/login`, loginData)
       const token = response.data.token
       const userInfo = response.data.user
 
@@ -138,16 +227,14 @@ const SafeLoginScreen = () => {
       })
 
       try {
-        const profileResponse = await axios.get(`${API_BASE_URL}/user/profile`, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
+        const profileResponse = await api.get(`/user/profile`)
 
         if (profileResponse.data.success) {
           const { bio, profilePhoto } = profileResponse.data.user
 
           await AsyncStorage.setItem("bio", bio || "")
           if (profilePhoto) {
-            const fullPhotoUrl = profilePhoto.startsWith("http") ? profilePhoto : `${API_BASE_URL}${profilePhoto}`
+            const fullPhotoUrl = resolveMediaUrl(profilePhoto) || profilePhoto
             await AsyncStorage.setItem("profilePhoto", fullPhotoUrl)
           }
 
@@ -288,7 +375,38 @@ const SafeLoginScreen = () => {
                         onChangeText={handleUsernameChange}
                       />
                     </View>
-                    {usernameError && <Text style={styles.errorText}>{usernameError}</Text>}
+                    {usernameError ? (
+                      <Text style={styles.errorText}>{usernameError}</Text>
+                    ) : null}
+                    {!usernameError && username && usernameAvailable && !isCheckingUsername && (
+                      <Text style={styles.usernameAvailableText}>Username available ✓</Text>
+                    )}
+                    {isCheckingUsername && username && !usernameError && (
+                      <View style={styles.usernameCheckingWrapper}>
+                        <Animated.Text style={[styles.usernameCheckingIcon, spinStyle]}>⚽</Animated.Text>
+                        <Text style={styles.usernameCheckingText}>Checking...</Text>
+                      </View>
+                    )}
+                    {usernameSuggestions.length > 0 && (
+                      <View style={styles.suggestionContainer}>
+                        <Text style={styles.suggestionLabel}>Suggestions:</Text>
+                        <View style={styles.suggestionChipsWrapper}>
+                          {usernameSuggestions.map(s => (
+                            <TouchableOpacity
+                              key={s}
+                              style={styles.suggestionChip}
+                              onPress={() => {
+                                setUsername(s)
+                                setUsernameError("")
+                                setUsernameSuggestions([])
+                              }}
+                            >
+                              <Text style={styles.suggestionChipText}>{s}</Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      </View>
+                    )}
                   </View>
 
                   <View style={styles.inputGroup}>
@@ -333,20 +451,7 @@ const SafeLoginScreen = () => {
                     </View>
                   </View>
 
-                  {role === "owner" && (
-                    <View style={styles.inputGroup}>
-                      <Text style={styles.label}>GST Number</Text>
-                      <View style={styles.inputContainer}>
-                        <TextInput 
-                          style={styles.input} 
-                          placeholder="GST number" 
-                          placeholderTextColor="#8e8e93"
-                          value={gst} 
-                          onChangeText={setGst} 
-                        />
-                      </View>
-                    </View>
-                  )}
+                  {/* GST field removed from initial registration. Will be captured in Owner profile setup screen. */}
 
                   <TouchableOpacity
                     style={[styles.primaryButton, (isLoading || usernameError !== "") && styles.buttonDisabled]}
@@ -585,6 +690,57 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.2)",
     alignSelf: "center",
+  },
+  /* Username suggestions */
+  suggestionContainer: {
+    marginTop: 6,
+  },
+  suggestionLabel: {
+    fontSize: 12,
+    color: '#555',
+    marginBottom: 4,
+    fontWeight: '600',
+  },
+  suggestionChipsWrapper: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  suggestionChip: {
+    backgroundColor: 'rgba(52,152,219,0.12)',
+    borderRadius: 20,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+    marginRight: 8,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(52,152,219,0.35)',
+  },
+  suggestionChipText: {
+    color: '#2c3e50',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  usernameAvailableText: {
+    color: '#27ae60',
+    fontSize: 14,
+    marginTop: 8,
+    fontWeight: '600',
+  },
+  usernameCheckingText: {
+    color: '#888',
+    fontSize: 13,
+    marginTop: 8,
+    fontStyle: 'italic',
+  },
+  usernameCheckingWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  usernameCheckingIcon: {
+    fontSize: 16,
+    marginRight: 6,
   },
   desktopFormContainer: {
     maxWidth: 600,

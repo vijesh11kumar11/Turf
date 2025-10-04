@@ -11,12 +11,13 @@ const ownerSchema = new mongoose.Schema({
   phone: { type: String, required: true, unique: true },
   username: { type: String, required: true },
   turfName: { type: String }, // Optional during registration, required during profile setup
-  email: { type: String, required: true },
+  email: { type: String, required: true, unique: true }, // Added unique index for email
   password: { type: String, required: true },
   address: { type: String }, // Optional during registration, required during profile setup
   gstDocUrl: { type: String }, // Optional during registration, required during profile setup
   landDocUrl: { type: String }, // Optional during registration, required during profile setup
   gst: { type: String }, // GST number from registration
+  profileCompleted: { type: Boolean, default: false }, // Indicates profile setup completion
   verified: { type: Boolean, default: false },
   role: { type: String, default: 'owner' },
   profilePicture: { type: String }, // Add profile picture field

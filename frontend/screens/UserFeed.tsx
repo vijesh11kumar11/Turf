@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Image, FlatList, ActivityIndicator, StyleSheet, TouchableOpacity } from 'react-native';
-import axios from 'axios';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
+import resolveMediaUrl from '../utils/media';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
@@ -37,10 +36,7 @@ const UserFeed = () => {
 
   const fetchFeed = async () => {
     try {
-      const token = await AsyncStorage.getItem('authToken');
-      const res = await axios.get(`${API_BASE_URL}/user/post/feed`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.get(`/user/post/feed`);
       setFeed(res.data.posts);
     } catch (err) {
       console.error('Error loading feed:', err);
@@ -56,7 +52,7 @@ const UserFeed = () => {
   const renderPost = ({ item }: { item: FeedPost }) => (
     <View style={styles.postContainer}>
       <View style={styles.userInfo}>
-        <Image source={{ uri: `${API_BASE_URL}${item.user.profilePhoto}` }} style={styles.avatar} />
+  <Image source={{ uri: resolveMediaUrl(item.user.profilePhoto) }} style={styles.avatar} />
         <TouchableOpacity 
           onPress={() => navigation.navigate('UserProfile', { 
             userId: item.user.userId, 
@@ -66,7 +62,7 @@ const UserFeed = () => {
           <Text style={styles.username}>{item.user.username}</Text>
         </TouchableOpacity>
       </View>
-      <Image source={{ uri: `${API_BASE_URL}${item.imageUrl}` }} style={styles.postImage} />
+  <Image source={{ uri: resolveMediaUrl(item.imageUrl) }} style={styles.postImage} />
       
       <View style={styles.postActions}>
         <PostLikeButton 

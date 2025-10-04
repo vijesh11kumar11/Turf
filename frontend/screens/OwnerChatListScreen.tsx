@@ -12,9 +12,9 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
-import axios from 'axios';
+import api from '../services/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
+import resolveMediaUrl from '../utils/media';
 
 
 interface Follower {
@@ -75,7 +75,7 @@ const OwnerChatListScreen: React.FC<ChatListScreenProps> = () => {
   useEffect(() => {
     const getOwnerId = async () => {
       const id = await AsyncStorage.getItem('ownerId');
-      console.log('Retrieved ownerId from AsyncStorage:', id);
+      if (__DEV__) console.log('Retrieved ownerId from AsyncStorage');
       setOwnerId(id);
     };
     getOwnerId();
@@ -86,14 +86,12 @@ const OwnerChatListScreen: React.FC<ChatListScreenProps> = () => {
     if (!ownerId) return;
    
     try {
-      console.log('Fetching chats for ownerId:', ownerId);
-      const response = await axios.get(`${API_BASE_URL}/chat/${ownerId}/chats`);
-      console.log('Chats response:', response.data);
-      console.log('First chat lastMessage:', response.data.chats?.[0]?.lastMessage);
-      console.log('First chat sharedPost:', response.data.chats?.[0]?.lastMessage?.sharedPost);
+      if (__DEV__) console.log('Fetching chats for owner');
+  const response = await api.get(`/chat/${ownerId}/chats`);
+      if (__DEV__) console.log('Chats count:', response.data?.chats?.length ?? 0);
       setChats(response.data.chats || []);
     } catch (error) {
-      console.error('Error fetching chats:', error);
+      if (__DEV__) console.error('Error fetching chats:', error);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -105,16 +103,13 @@ const OwnerChatListScreen: React.FC<ChatListScreenProps> = () => {
     if (!ownerId) return;
    
     try {
-      console.log('Fetching followers for ownerId:', ownerId);
-      console.log('API URL:', `${API_BASE_URL}/chat/${ownerId}/followers`);
-     
-      const response = await axios.get(`${API_BASE_URL}/chat/${ownerId}/followers`);
-      console.log('Followers response:', response.data);
-      console.log('Followers array:', response.data.followers);
+      if (__DEV__) console.log('Fetching followers for owner');
+  const response = await api.get(`/chat/${ownerId}/followers`);
+      if (__DEV__) console.log('Followers count:', response.data?.followers?.length ?? 0);
      
       setFollowers(response.data.followers || []);
     } catch (error) {
-      console.error('Error fetching followers:', error);
+      if (__DEV__) console.error('Error fetching followers:', error);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -126,7 +121,7 @@ const OwnerChatListScreen: React.FC<ChatListScreenProps> = () => {
     if (!ownerId) return;
    
     try {
-      const response = await axios.post(`${API_BASE_URL}/chat/${ownerId}/chat/${targetId}`);
+  const response = await api.post(`/chat/${ownerId}/chat/${targetId}`);
       const chat = response.data.chat;
      
       navigation.navigate('ChatConversation', {
@@ -134,7 +129,7 @@ const OwnerChatListScreen: React.FC<ChatListScreenProps> = () => {
         participantName: chat.participants.find((p: any) => p._id !== ownerId)?.username || 'User'
       });
     } catch (error) {
-      console.error('Error starting chat:', error);
+      if (__DEV__) console.error('Error starting chat:', error);
     }
   };
 
@@ -158,15 +153,14 @@ const OwnerChatListScreen: React.FC<ChatListScreenProps> = () => {
 
 
   useEffect(() => {
-    console.log('ChatListScreen - ownerId changed:', ownerId);
-    console.log('ChatListScreen - activeTab:', activeTab);
+    if (__DEV__) console.log('ChatListScreen - tab:', activeTab);
    
     if (ownerId) {
       if (activeTab === 'chats') {
-        console.log('Fetching chats...');
+        if (__DEV__) console.log('Fetching chats...');
         fetchChats();
       } else {
-        console.log('Fetching followers...');
+        if (__DEV__) console.log('Fetching followers...');
         fetchFollowers();
       }
     }
@@ -175,15 +169,9 @@ const OwnerChatListScreen: React.FC<ChatListScreenProps> = () => {
 
   const renderChatItem = ({ item }: { item: Chat }) => {
     // Debug logging for shared posts (development only)
+    // Minimal debug when developing
     if (__DEV__ && item.lastMessage?.messageType === 'shared_post') {
-      console.log('=== FRONTEND SHARED POST DEBUG ===');
-      console.log('Full lastMessage object:', JSON.stringify(item.lastMessage, null, 2));
-      console.log('SharedPost object:', JSON.stringify(item.lastMessage.sharedPost, null, 2));
-      console.log('OwnerId object:', JSON.stringify(item.lastMessage.sharedPost?.ownerId, null, 2));
-      console.log('MediaUrl:', item.lastMessage.sharedPost?.mediaUrl);
-      console.log('Profile Picture:', item.lastMessage.sharedPost?.ownerId?.profilePicture);
-      console.log('Turf Logo:', item.lastMessage.sharedPost?.ownerId?.turf?.logo);
-      console.log('====================================');
+      console.log('Rendering shared_post preview');
     }
    
     return (
@@ -200,18 +188,16 @@ const OwnerChatListScreen: React.FC<ChatListScreenProps> = () => {
                 <View style={styles.sharedPostPreview}>
                   <Image
                     source={{
-                      uri: item.lastMessage.sharedPost.mediaUrl || 'https://via.placeholder.com/50/cccccc/ffffff?text=IMG'
+                      uri:
+                        resolveMediaUrl(item.lastMessage.sharedPost.mediaUrl) ||
+                        'https://via.placeholder.com/50/cccccc/ffffff?text=IMG',
                     }}
                     style={styles.sharedPostImage}
                     onError={() => {
-                      if (__DEV__) {
-                        console.log('Failed to load shared post image:', item.lastMessage?.sharedPost?.mediaUrl);
-                      }
+                      if (__DEV__) console.log('Failed to load shared post image');
                     }}
                     onLoad={() => {
-                      if (__DEV__) {
-                        console.log('Successfully loaded shared post image');
-                      }
+                      if (__DEV__) console.log('Shared post image loaded');
                     }}
                   />
                   <View style={styles.sharedPostTextContainer}>
@@ -221,19 +207,18 @@ const OwnerChatListScreen: React.FC<ChatListScreenProps> = () => {
                         {item.lastMessage.sharedPost.ownerId?.profilePicture || item.lastMessage.sharedPost.ownerId?.turf?.logo ? (
                           <Image
                             source={{
-                              uri: item.lastMessage.sharedPost.ownerId?.profilePicture || item.lastMessage.sharedPost.ownerId?.turf?.logo
+                              uri:
+                                resolveMediaUrl(
+                                  item.lastMessage.sharedPost.ownerId?.profilePicture ||
+                                    item.lastMessage.sharedPost.ownerId?.turf?.logo
+                                ) || undefined,
                             }}
                             style={styles.sharedPostProfilePic}
                             onError={(error) => {
-                              if (__DEV__) {
-                                console.log('Profile picture load error:', error);
-                                console.log('Attempted URL:', item.lastMessage?.sharedPost?.ownerId?.profilePicture || item.lastMessage?.sharedPost?.ownerId?.turf?.logo);
-                              }
+                              if (__DEV__) console.log('Profile picture load error');
                             }}
                             onLoad={() => {
-                              if (__DEV__) {
-                                console.log('Profile picture loaded successfully');
-                              }
+                              if (__DEV__) console.log('Profile picture loaded');
                             }}
                           />
                         ) : (

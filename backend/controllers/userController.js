@@ -110,8 +110,10 @@ exports.connectUser = async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    // Check if current user is already connected to target user
-    const isAlreadyConnected = currentUser.connectedUsers.includes(targetUser._id);
+    // Check if current user is already connected to target user (ObjectId equality)
+    const isAlreadyConnected = currentUser.connectedUsers.some(
+      (id) => id.toString() === targetUser._id.toString()
+    );
 
     if (isAlreadyConnected) {
       // If already connected, disconnect them
@@ -136,7 +138,9 @@ exports.connectUser = async (req, res) => {
       await currentUser.save();
 
       // Check if target user is also connected to current user (mutual connection = turfmate)
-      const isTargetConnectedToCurrent = targetUser.connectedUsers.includes(currentUser._id);
+      const isTargetConnectedToCurrent = targetUser.connectedUsers.some(
+        (id) => id.toString() === currentUser._id.toString()
+      );
 
       if (isTargetConnectedToCurrent) {
         // Both are now connected = Turfmates! 🎉

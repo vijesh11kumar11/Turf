@@ -1,13 +1,12 @@
 
 import React, { useState } from 'react';
 import { View, TextInput, Button, StyleSheet, Alert, Text } from 'react-native';
-import axios from 'axios';
+import api from '../services/api';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types/navigation';
 import { RouteProp } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Otp'>;
 type RouteProps = RouteProp<RootStackParamList, 'Otp'>;
@@ -25,7 +24,7 @@ const OtpScreen = () => {
     }
 
     try {
-      const res = await axios.post(`${API_BASE_URL}/auth/verify-otp`, {
+      const res = await api.post(`/auth/verify-otp`, {
         phone,
         otp,
         username,

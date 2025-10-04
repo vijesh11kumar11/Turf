@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { TouchableOpacity, Text, View, StyleSheet } from 'react-native';
-import axios from 'axios';
+import api from '../services/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config/env';
 
@@ -17,10 +17,7 @@ export default function PostLikeButton({ postId, initialLiked = false, initialLi
 
   const toggleLike = async () => {
     try {
-      const token = await AsyncStorage.getItem('authToken');
-      const res = await axios.post(`${API_BASE_URL}/user/post/like/${postId}`, {}, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.post(`/user/post/like/${postId}`, {});
       
       const newLikedStatus = res.data.liked;
       const newLikesCount = res.data.likesCount || 0;

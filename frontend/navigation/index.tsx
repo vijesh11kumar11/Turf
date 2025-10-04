@@ -66,9 +66,11 @@ const AppNavigator = () => {
         console.log('Navigation - Is saved screen valid?', savedScreen && allValidScreens.includes(savedScreen))
         
         if (savedScreen && allValidScreens.includes(savedScreen)) {
-          console.log('Navigation - ✅ RESTORING to screen:', savedScreen)
-          setInitialRoute(savedScreen as keyof RootStackParamList)
-          console.log('Navigation - ✅ Initial route set to:', savedScreen)
+          // If last screen was Chat (which requires params), restore to ChatList instead
+          const restore = savedScreen === 'Chat' ? 'ChatList' : savedScreen;
+          console.log('Navigation - ✅ RESTORING to screen:', restore)
+          setInitialRoute(restore as keyof RootStackParamList)
+          console.log('Navigation - ✅ Initial route set to:', restore)
           return
         }
         

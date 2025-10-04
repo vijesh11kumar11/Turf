@@ -13,7 +13,14 @@ const storage = multer.diskStorage({
   },
 });
 
-const upload = multer({ storage, limits: { fileSize: 2 * 1024 * 1024 } });
+// Accept images and videos up to 50MB for messaging/media uploads
+const fileFilter = (req, file, cb) => {
+  const mime = (file.mimetype || '').toLowerCase();
+  if (mime.startsWith('image/') || mime.startsWith('video/')) return cb(null, true);
+  cb(new Error('Unsupported file type'));
+};
+
+const upload = multer({ storage, fileFilter, limits: { fileSize: 50 * 1024 * 1024 } });
 const ownerProfileUpload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
 
 module.exports = {

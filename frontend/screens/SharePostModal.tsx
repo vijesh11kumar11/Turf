@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal, View, Text, TouchableOpacity, FlatList, Alert, StyleSheet, Image } from 'react-native';
-import axios from 'axios';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
+import resolveMediaUrl from '../utils/media';
 
 interface ConnectedUser {
   userId: string;
@@ -22,12 +21,9 @@ const SharePostModal: React.FC<SharePostModalProps> = ({ postId, isVisible, onCl
 
   useEffect(() => {
     const fetchConnectedUsers = async () => {
-      const token = await AsyncStorage.getItem('authToken');
       try {
         setLoading(true);
-        const res = await axios.get(`${API_BASE_URL}/user/connected-users`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const res = await api.get(`/user/connected-users`);
         setConnectedUsers(res.data.users);
       } catch (err) {
         Alert.alert('Error', 'Failed to load connected users');
@@ -42,13 +38,8 @@ const SharePostModal: React.FC<SharePostModalProps> = ({ postId, isVisible, onCl
   }, [isVisible]);
 
   const handleSharePost = async (receiverId: string) => {
-    const token = await AsyncStorage.getItem('authToken');
     try {
-      await axios.post(
-        `${API_BASE_URL}/user/messages/share-post`,
-        { receiverId, postId },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      await api.post(`/user/messages/share-post`, { receiverId, postId });
       Alert.alert('Success', 'Post shared successfully');
       onClose(); // Close the modal
     } catch (err) {
@@ -59,7 +50,7 @@ const SharePostModal: React.FC<SharePostModalProps> = ({ postId, isVisible, onCl
   const renderUser = ({ item }: { item: ConnectedUser }) => (
     <TouchableOpacity style={styles.userItem} onPress={() => handleSharePost(item.userId)}>
       <Image
-        source={{ uri: item.profilePhoto || 'https://via.placeholder.com/50' }}
+        source={{ uri: resolveMediaUrl(item.profilePhoto) || 'https://via.placeholder.com/50' }}
         style={styles.profilePhoto}
       />
       <View style={styles.userInfo}>

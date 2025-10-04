@@ -12,8 +12,8 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
+import resolveMediaUrl from '../utils/media';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -30,6 +30,10 @@ interface Chat {
 
 const ChatList: React.FC = () => {
   const navigation = useNavigation<NavigationProp>();
+  const safeGoBack = () => {
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigateToHome();
+  };
   const [chats, setChats] = useState<Chat[]>([]);
   const [loading, setLoading] = useState(true);
   const [userRole, setUserRole] = useState<string | null>(null);
@@ -62,10 +66,7 @@ const ChatList: React.FC = () => {
 
   const fetchChats = async () => {
     try {
-      const token = await AsyncStorage.getItem('authToken');
-      const response = await axios.get(`${API_BASE_URL}/user/messages/chats`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get(`/user/messages/chats`);
 
       if (response.data.success) {
         setChats(response.data.chats);
@@ -87,9 +88,7 @@ const ChatList: React.FC = () => {
     >
       <Image
         source={{
-          uri: item.user.profilePhoto
-            ? `${API_BASE_URL}${item.user.profilePhoto}`
-            : 'https://via.placeholder.com/50',
+          uri: resolveMediaUrl(item.user.profilePhoto) || 'https://via.placeholder.com/50',
         }}
         style={styles.profilePhoto}
       />
@@ -132,7 +131,7 @@ const ChatList: React.FC = () => {
         <View style={styles.header}>
           <TouchableOpacity 
             style={styles.backButton} 
-            onPress={() => navigation.goBack()}
+            onPress={safeGoBack}
           >
             <Text style={styles.backButtonText}>← Back</Text>
           </TouchableOpacity>
@@ -160,7 +159,7 @@ const ChatList: React.FC = () => {
         <View style={styles.header}>
           <TouchableOpacity 
             style={styles.backButton} 
-            onPress={() => navigation.goBack()}
+            onPress={safeGoBack}
           >
             <Text style={styles.backButtonText}>← Back</Text>
           </TouchableOpacity>
@@ -190,7 +189,7 @@ const ChatList: React.FC = () => {
       <View style={styles.header}>
         <TouchableOpacity 
           style={styles.backButton} 
-          onPress={() => navigation.goBack()}
+          onPress={safeGoBack}
         >
           <Text style={styles.backButtonText}>← Back</Text>
         </TouchableOpacity>

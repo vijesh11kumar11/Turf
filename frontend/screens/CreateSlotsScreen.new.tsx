@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity, TextInput, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
@@ -148,7 +147,7 @@ const CreateSlotsScreen: React.FC = () => {
       if(mode==='week' && weekRanges.length){
         body.manageRanges = weekRanges.map(r=> ({ fromDayIndex:new Date(r.startDate).getDay(), toDayIndex:new Date(r.endDate).getDay(), fromHour:0, toHour:24, prices:{}, close:false }));
       }
-      await axios.post(`${API_BASE_URL}/owner/slots/generate`, body, { headers:{ Authorization:`Bearer ${token}` }});
+  await api.post(`/owner/slots/generate`, body);
       Alert.alert('Success','Slots generated');
       nav.goBack();
     } catch(e:any){ Alert.alert('Error', e.response?.data?.error|| e.message); } finally { setSubmitting(false); }

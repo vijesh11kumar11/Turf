@@ -5,7 +5,8 @@ exports.verifyToken = (req, res, next) => {
   try {
     const auth = decodeAndAttach(req);
     if(auth.role !== 'user' || !auth.userId){
-      return res.status(403).json({ error: 'Forbidden' });
+      const reason = !auth.userId ? 'missing userId' : `role is ${auth.role}`;
+      return res.status(403).json({ error: `Forbidden: requires user role (${reason})` });
     }
     // Legacy field already set by core: req.userId
     return next();

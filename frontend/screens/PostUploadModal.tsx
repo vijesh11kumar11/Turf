@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { View, TextInput, Button, StyleSheet, Image, Alert, ActivityIndicator, Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import axios from 'axios';
+import api from '../services/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
+import { appendFormFile } from '../utils/upload';
 
 const PostUploadModal = () => {
   const [image, setImage] = useState<any>(null);
@@ -31,37 +31,14 @@ const PostUploadModal = () => {
       // Get the filename
       const filename = image.uri.split('/').pop() || 'post.jpg';
 
-      // Platform-specific file handling
-      if (Platform.OS === 'web') {
-        // For web, fetch the blob and create a proper File object
-        const response = await fetch(image.uri);
-        const blob = await response.blob();
-        
-        // Create a proper File object for web
-        const file = new File([blob], filename, { 
-          type: blob.type || 'image/jpeg' 
-        });
-        
-        formData.append('image', file);
-      } else {
-        // For React Native (iOS/Android)
-        formData.append('image', {
-          uri: image.uri,
-          name: filename,
-          type: 'image/jpeg',
-        } as any);
-      }
+      // Platform-safe file handling
+      await appendFormFile(formData, 'image', image.uri, { name: filename, type: 'image/jpeg' });
 
       formData.append('caption', caption);
 
       console.log('Uploading from PostUploadModal...');
 
-      await axios.post(`${API_BASE_URL}/user/post/upload`, formData, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'multipart/form-data',
-        },
-      });
+      await api.post(`/user/post/upload`, formData);
 
       Alert.alert('Success', 'Post uploaded successfully');
       setImage(null);

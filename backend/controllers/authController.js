@@ -7,7 +7,7 @@ const bcrypt = require('bcryptjs');
 // Generate and send OTP
 exports.sendOtp = async (req, res) => {
   const { phone } = req.body;
-  if (!phone) return res.status(400).json({ error: 'Phone number required' });
+  if (!phone) return res.status(400).json({ error: 'Phone number is required for OTP generation.' });
 
   // Generate OTP
   const otpCode = Math.floor(1000 + Math.random() * 9000).toString();
@@ -29,7 +29,7 @@ exports.sendOtp = async (req, res) => {
 
 // Verify OTP and Register User or Owner
 exports.verifyOtpAndRegister = async (req, res) => {
-  const { phone, otp, username, email, password, confirmPassword, role, gst } = req.body;
+  const { phone, otp, username, email, password, confirmPassword, role, gst } = req.body; // gst ignored at registration phase
 
   console.log('🔐 OTP Verification Request:', { phone, role, username, email });
 
@@ -96,7 +96,7 @@ exports.verifyOtpAndRegister = async (req, res) => {
         if (username) existingOwner.username = username; // allow filling missing fields
         if (email) existingOwner.email = email;
         if (password) existingOwner.password = password; // TODO: hash later
-        if (gst) existingOwner.gst = gst;
+  // Defer GST capture to profile setup; ignore here
         // Assign an ownerId if missing
         if (!existingOwner.ownerId) {
           existingOwner.ownerId = `owner-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
@@ -112,7 +112,7 @@ exports.verifyOtpAndRegister = async (req, res) => {
       // Create new owner record (verified because OTP succeeded right now)
       const ownerId = `owner-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
       console.log('🏢 Creating new OWNER after OTP success with ownerId:', ownerId);
-      const newOwner = new Owner({ ownerId, phone, username, email, password, gst, role: 'owner', verified: true });
+  const newOwner = new Owner({ ownerId, phone, username, email, password, role: 'owner', verified: true });
       await newOwner.save();
       await OTP.deleteOne({ phone }).catch(()=>{});
   const token = jwt.sign({ ownerId: newOwner.ownerId, internalId: newOwner._id, phone: newOwner.phone, role: 'owner' }, process.env.JWT_SECRET, { expiresIn: '7d' });
@@ -134,67 +134,120 @@ exports.verifyOtpAndRegister = async (req, res) => {
   }
 };
 
-// Login User (via phone/username and password)
-exports.login = async (req, res) => {
-  const { phone, username, password } = req.body;
+// Simple in-memory metrics & backoff trackers (process lifetime only)
+const loginMetrics = { success: 0, failure: 0 };
+const failureTracker = new Map(); // key -> { fails, firstFailAt, lockedUntil }
+const BACKOFF_FAIL_THRESHOLD = 8;
+const BACKOFF_LOCK_MINUTES = 5;
 
-  console.log('Login request received:', { phone, username, password: '****' });
-  console.log('Phone:', phone, 'Username:', username, 'Password:', password);
+function normalizePhone(p){
+  return p.replace(/\s+/g,'').replace(/^\+/,'');
+}
+
+exports.login = async (req, res) => {
+  // Accept legacy { phone, username } OR new { identifier }
+  let identifier = '';
+  if(typeof req.body.identifier === 'string') identifier = req.body.identifier.trim();
+  const rawPhone = typeof req.body.phone === 'string' ? req.body.phone.trim() : '';
+  const rawUsername = typeof req.body.username === 'string' ? req.body.username.trim() : '';
+  if(!identifier) identifier = rawPhone || rawUsername;
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+
+  const idType = /^\d+$/.test(identifier) ? 'phone' : 'username';
+  const normalizedPhone = idType==='phone' ? normalizePhone(identifier) : '';
+
+  if(!identifier || !password){
+    return res.status(400).json({ error: 'Identifier and password are required' });
+  }
+
+  // Progressive backoff check
+  const now = Date.now();
+  const key = identifier.toLowerCase();
+  const track = failureTracker.get(key);
+  if(track && track.lockedUntil && now < track.lockedUntil){
+    const retrySec = Math.ceil((track.lockedUntil - now)/1000);
+    return res.status(429).json({ error: 'Too many failed attempts. Try later.', retryAfter: retrySec });
+  }
 
   try {
-    // Check if either phone or username is provided
-    let user;
-    if (phone) {
-      user = await User.findOne({ phone });
-      console.log('Searching by phone, found user:', user ? 'Yes' : 'No');
-    } else if (username) {
-      user = await User.findOne({ username });
-      console.log('Searching by username, found user:', user ? 'Yes' : 'No');
+    let user = null;
+    if(idType==='phone'){
+      user = await User.findOne({ phone: normalizedPhone });
+      if(!user){
+        // fallback: maybe stored raw phone was not normalized previously
+        user = await User.findOne({ phone: identifier });
+      }
+      if(process.env.NODE_ENV !== 'test') console.log('Login phone lookup found:', !!user);
     } else {
-      return res.status(400).json({ error: 'Please provide phone number or username' });
+      // Prefer usernameLower field when available
+      user = await User.findOne({ $or: [ { usernameLower: key }, { username: { $regex: `^${identifier}$`, $options: 'i' } } ] });
+      if(process.env.NODE_ENV !== 'test') console.log('Login username lookup found:', !!user);
     }
 
-    if (!user) {
-      return res.status(404).json({ error: 'User does not exist' });
+    let passwordOk = false;
+    if(user){
+      passwordOk = await bcrypt.compare(password, user.password);
+    }
+    if(!user || !passwordOk){
+      loginMetrics.failure++;
+      const existing = failureTracker.get(key) || { fails:0, firstFailAt: now, lockedUntil: 0 };
+      existing.fails += 1;
+      // Lock if threshold exceeded
+      if(existing.fails >= BACKOFF_FAIL_THRESHOLD){
+        existing.lockedUntil = now + BACKOFF_LOCK_MINUTES*60*1000;
+      }
+      failureTracker.set(key, existing);
+      const debugReason = !user ? 'user_not_found' : 'password_mismatch';
+      if(process.env.NODE_ENV !== 'test') console.log('Login failure', { key, fails: existing.fails, lockedUntil: existing.lockedUntil, debugReason });
+      const body = { error: 'Invalid credentials' };
+      if(process.env.NODE_ENV === 'development' || process.env.DEBUG_LOGIN === 'true') body.reason = debugReason;
+      return res.status(401).json(body);
     }
 
-    // Compare the entered password with the hashed password in the database
-    const isMatch = await bcrypt.compare(password, user.password);
-    console.log('Password match:', isMatch);
-    if (!isMatch) {
-      return res.status(400).json({ error: 'Invalid credentials' });
-    }
+    // On success reset failure tracker for identifier
+    failureTracker.delete(key);
+    loginMetrics.success++;
 
-    // Generate JWT token
-  const token = jwt.sign({ userId: user.userId, internalId: user._id, role: 'user' }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const expiresIn = '7d';
+    const token = jwt.sign({ userId: user.userId, internalId: user._id, role: 'user' }, process.env.JWT_SECRET, { expiresIn });
+    const decodedExp = Math.floor(Date.now()/1000) + 7*24*60*60; // mirror for client convenience
 
-    res.json({ 
-      token, 
-      user: { 
-        username: user.username, 
-        phone: user.phone, 
-        role: 'user' // ✅ Include role in response
-      } 
+    return res.json({
+      token,
+      expiresAt: decodedExp,
+      metrics: process.env.NODE_ENV==='test' ? undefined : loginMetrics,
+      user: {
+        userId: user.userId,
+        username: user.username,
+        phone: user.phone,
+        role: 'user'
+      }
     });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
+  } catch(err){
+    console.error('Login error:', err);
+    return res.status(500).json({ error: 'Server error' });
   }
 };
 
-// Username availability check (for registration)
+// Username availability check (for registration) with suggestion support
+const { generateUsernameSuggestions } = require('../utils/usernameSuggestions');
 exports.checkUsername = async (req, res) => {
   const { username } = req.params;
-
+  if(!username || typeof username !== 'string') {
+    return res.status(400).json({ error: 'Username required' });
+  }
   try {
-    const user = await User.findOne({ username });
+    const lowered = username.toLowerCase();
+    // Prefer usernameLower field for case-insensitive lookup; fallback regex if field missing
+    let user = await User.findOne({ $or: [ { usernameLower: lowered }, { username: username } ] });
     if (user) {
-      return res.status(400).json({ error: 'Username already taken' });
+      const suggestions = await generateUsernameSuggestions(username, 5);
+      return res.status(400).json({ error: 'Username already taken', available: false, suggestions });
     } else {
-      return res.status(200).json({ message: 'Username available' });
+      return res.status(200).json({ available: true, username });
     }
   } catch (err) {
-    console.error(err);
+    console.error('checkUsername error', err);
     return res.status(500).json({ error: 'Error checking username' });
   }
 };

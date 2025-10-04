@@ -12,16 +12,23 @@ import {
   Modal,
   ActivityIndicator,
 } from 'react-native';
-import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
+import resolveMediaUrl from '../utils/media';
+import api from '../services/api';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
 import PostDetailModal from './PostDetailModal';
+import ProfileImageModal from '../components/profile/ProfileImageModal';
+import ConnectionsModal from '../components/profile/ConnectionsModal';
 import ConnectButton from './ConnectButton';
 import MessageButton from './MessageButton';
 import { Alert } from 'react-native';
+import ProfilePostsGrid from '../components/profile/ProfilePostsGrid';
+import ProfileHeader from '../components/profile/ProfileHeader';
+import ProfileAvatarStats from '../components/profile/ProfileAvatarStats';
+import ProfileBioSection from '../components/profile/ProfileBioSection';
+import UserCommunityBlock from '../components/profile/UserCommunityBlock';
 
 const { width, height } = Dimensions.get('window');
 const isTablet = width > 768;
@@ -112,10 +119,7 @@ const UserProfileScreen = () => {
 
   const fetchCurrentUser = async () => {
     try {
-      const token = await AsyncStorage.getItem('authToken');
-      const response = await axios.get(`${API_BASE_URL}/user/profile`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get(`/user/profile`);
 
       if (response.data.success && response.data.user.userId) {
         // Get the current user's userId from the API response
@@ -135,10 +139,7 @@ const UserProfileScreen = () => {
 
   const fetchUserProfile = async () => {
     try {
-      const token = await AsyncStorage.getItem('authToken');
-      const response = await axios.get(`${API_BASE_URL}/user/profile/${userId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get(`/user/profile/${userId}`);
 
       if (response.data.success) {
         setUserData(response.data.user);
@@ -150,10 +151,7 @@ const UserProfileScreen = () => {
 
   const fetchUserPosts = async () => {
     try {
-      const token = await AsyncStorage.getItem('authToken');
-      const response = await axios.get(`${API_BASE_URL}/user/post/user/${userId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get(`/user/post/user/${userId}`);
 
       if (response.data.success) {
         const postsData = response.data.posts.map((post: any) => ({
@@ -178,9 +176,7 @@ const UserProfileScreen = () => {
       console.log('Fetching connections for viewed user:', userId)
 
       // Use the new endpoint to get connections for the specific user
-      const response = await axios.get(`${API_BASE_URL}/user/connections/${userId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
+      const response = await api.get(`/user/connections/${userId}`)
 
       if (response.data.success) {
         const { myConnections, connectors, turfmates } = response.data
@@ -203,7 +199,7 @@ const UserProfileScreen = () => {
     try {
       const token = await AsyncStorage.getItem('authToken');
       if (!token) return;
-      const res = await axios.get(`${API_BASE_URL}/community/mine`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await api.get(`/community/mine`);
       if (res.data.success) {
         setMyCommunity(res.data.community);
         // If viewing own profile and we don't yet have viewedUserCommunity, hydrate it
@@ -226,9 +222,7 @@ const UserProfileScreen = () => {
       if (!userData?.userId) return;
       const token = await AsyncStorage.getItem('authToken');
       if (!token || !myCommunity) return;
-      const res = await axios.get(`${API_BASE_URL}/community/${myCommunity.communityId}/invite-status/${userData.userId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.get(`/community/${myCommunity.communityId}/invite-status/${userData.userId}`);
       if (res.data.success) {
         setInvitePending(res.data.pendingInvite);
         setIsMemberSameCommunity(res.data.isMember);
@@ -245,9 +239,7 @@ const UserProfileScreen = () => {
   if (!token) return;
   const targetUserId = userData?.userId || userId; // use route param as fallback
   if (!targetUserId) return;
-  const res = await axios.get(`${API_BASE_URL}/community/user/${targetUserId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+  const res = await api.get(`/community/user/${targetUserId}`);
       if (res.data.success) {
         setViewedUserCommunity(res.data.community);
       }
@@ -262,7 +254,7 @@ const UserProfileScreen = () => {
     try {
       setLeavingCommunity(true);
       const token = await AsyncStorage.getItem('authToken');
-      await axios.post(`${API_BASE_URL}/community/leave`, {}, { headers: { Authorization: `Bearer ${token}` } });
+      await api.post(`/community/leave`, {});
       await fetchMyCommunity();
       await fetchViewedUserCommunity();
       setIsMemberSameCommunity(false);
@@ -282,7 +274,7 @@ const UserProfileScreen = () => {
         try {
           setDeletingCommunity(true);
           const token = await AsyncStorage.getItem('authToken');
-            await axios.delete(`${API_BASE_URL}/community/${myCommunity.communityId}`, { headers: { Authorization: `Bearer ${token}` } });
+            await api.delete(`/community/${myCommunity.communityId}`);
           await fetchMyCommunity();
           if (userData?.userId === currentUserId) setViewedUserCommunity(null);
         } catch (e:any) {
@@ -300,7 +292,7 @@ const UserProfileScreen = () => {
       setLoadingManage(true);
       const token = await AsyncStorage.getItem('authToken');
       if (!token) return;
-      const res = await axios.get(`${API_BASE_URL}/community/manage/mine`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await api.get(`/community/manage/mine`);
       if (res.data.success) setManageCommunityData(res.data.community);
     } catch (e) {
       // silent
@@ -314,7 +306,7 @@ const UserProfileScreen = () => {
       if (!myCommunity) return;
       setRoleActionUserId(targetUserId);
       const token = await AsyncStorage.getItem('authToken');
-      await axios.post(`${API_BASE_URL}/community/${myCommunity.communityId}/role`, { targetUserId, role }, { headers: { Authorization: `Bearer ${token}` } });
+  await api.post(`/community/${myCommunity.communityId}/role`, { targetUserId, role });
       await loadManageCommunity();
     } catch (e:any) {
       Alert.alert('Error', e.response?.data?.error || 'Failed to update role');
@@ -340,9 +332,7 @@ const UserProfileScreen = () => {
     try {
       setIsInviting(true);
       const token = await AsyncStorage.getItem('authToken');
-      const res = await axios.post(`${API_BASE_URL}/community/${myCommunity.communityId}/invite`, { targetUserId: userData?.userId }, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.post(`/community/${myCommunity.communityId}/invite`, { targetUserId: userData?.userId });
       setInvitePending(true);
       if (res.data.alreadyPending) {
         Alert.alert('Already Invited', 'An invite is already pending for this user.');
@@ -367,17 +357,7 @@ const UserProfileScreen = () => {
     setModalVisible(true);
   };
 
-  const renderPost = ({ item, index }: { item: Post; index: number }) => (
-    <TouchableOpacity
-      style={[styles.postItem, { width: ITEM_SIZE, height: ITEM_SIZE }]}
-      onPress={() => handlePostPress(index)}
-    >
-      <Image source={{ uri: `${API_BASE_URL}${item.imageUrl}` }} style={styles.postImage} />
-      <View style={styles.postOverlay}>
-        <Text style={styles.likesText}>♥ {item.likesCount || 0}</Text>
-      </View>
-    </TouchableOpacity>
-  );
+  // posts item renderer moved into ProfilePostsGrid
 
   const containerStyle = isDesktop
     ? styles.desktopContainer
@@ -399,168 +379,59 @@ const UserProfileScreen = () => {
         <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
 
         {/* Header */}
-        <View style={[styles.header, isDesktop && styles.desktopHeader]}>
-          <TouchableOpacity onPress={handleGoBack} style={styles.backButton}>
-            <Text style={styles.backButtonText}>← Back</Text>
-          </TouchableOpacity>
-          <Text style={[styles.headerTitle, isDesktop && styles.desktopHeaderTitle]}>
-            {userData?.username || routeUsername}
-          </Text>
-          <View style={{ width: 60 }} />
-        </View>
+        <ProfileHeader
+          styles={styles}
+          isDesktop={isDesktop}
+          title={userData?.username || routeUsername}
+          showBack={true}
+          onBack={handleGoBack}
+        />
 
         {/* Profile Section */}
-        <View style={[styles.profileSection, isDesktop && styles.desktopProfileSection]}>
-          <TouchableOpacity
-            onPress={() => setProfileImageModalVisible(true)}
-            style={styles.profileImageContainer}
-          >
-            {userData?.profilePhoto ? (
-              <Image
-                source={{ uri: `${API_BASE_URL}${userData.profilePhoto}` }}
-                style={styles.profileImage}
-              />
-            ) : (
-              <View style={styles.defaultProfileImage}>
-                <Text style={styles.defaultProfileText}>
-                  {userData?.username?.[0]?.toUpperCase() || routeUsername?.[0]?.toUpperCase() || 'U'}
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
-
-          <View style={styles.profileInfo}>
-            <View style={styles.statsContainer}>
-              <View style={styles.statItem}>
-                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>
-                  {posts.length}
-                </Text>
-                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Posts</Text>
-              </View>
-              <TouchableOpacity 
-                style={styles.statItem}
-                onPress={() => {
-                  setConnectionsModalType('connectors')
-                  setConnectionsModalVisible(true)
-                }}
-              >
-                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>
-                  {connectors.length}
-                </Text>
-                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Connectors</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={styles.statItem}
-                onPress={() => {
-                  setConnectionsModalType('myConnections')
-                  setConnectionsModalVisible(true)
-                }}
-              >
-                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>
-                  {myConnections.length}
-                </Text>
-                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Connections</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={styles.statItem}
-                onPress={() => {
-                  setConnectionsModalType('turfmates')
-                  setConnectionsModalVisible(true)
-                }}
-              >
-                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>
-                  {turfmates.length}
-                </Text>
-                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Turfmates</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+        <ProfileAvatarStats
+          styles={styles}
+          isDesktop={isDesktop}
+          profilePhoto={userData?.profilePhoto ? resolveMediaUrl(userData.profilePhoto) : undefined}
+          defaultLetter={userData?.username?.[0]?.toUpperCase() || routeUsername?.[0]?.toUpperCase() || 'U'}
+          isEditable={false}
+          onPressAvatar={() => setProfileImageModalVisible(true)}
+          stats={[
+            { label: 'Posts', count: posts.length },
+            { label: 'Connectors', count: connectors.length, onPress: () => { setConnectionsModalType('connectors'); setConnectionsModalVisible(true); } },
+            { label: 'Connections', count: myConnections.length, onPress: () => { setConnectionsModalType('myConnections'); setConnectionsModalVisible(true); } },
+            { label: 'Turfmates', count: turfmates.length, onPress: () => { setConnectionsModalType('turfmates'); setConnectionsModalVisible(true); } },
+          ]}
+        />
 
         {/* Bio Section */}
         <View style={[styles.bioSection, isDesktop && styles.desktopBioSection]}>
-          <Text style={[styles.displayName, isDesktop && styles.desktopDisplayName]}>
-            {userData?.username || routeUsername}
-          </Text>
-          <Text style={[styles.bioText, isDesktop && styles.desktopBioText]}>
-            {userData?.bio || 'No bio available'}
-          </Text>
-          {/* Community Info */}
-      {communityLoading ? (
-            <Text style={styles.communityInfoText}>Loading arena...</Text>
-      ) : (viewedUserCommunity || (userData?.userId === currentUserId && myCommunity)) ? (
-            <View style={styles.communityCard}>
-        <Text style={styles.communityName}>{(viewedUserCommunity || myCommunity)?.name}</Text>
-        <Text style={styles.communityRole}>Role: {viewedUserCommunity?.role || (myCommunity?.members?.find((m:any)=> m.user?.userId === currentUserId)?.role) || 'member'}</Text>
-
-              {/* Head own profile: manage + delete */}
-        {(viewedUserCommunity?.role === 'head' || (!viewedUserCommunity && userData?.userId === currentUserId && myCommunity?.members?.some((m:any)=> m.user?.userId === currentUserId && m.role==='head'))) && userData?.userId === currentUserId && (
-                <>
-                  <View style={styles.manageRow}>
-                    <TouchableOpacity style={[styles.manageButton, deletingCommunity && { opacity: 0.6 }]} onPress={deleteCommunity} disabled={deletingCommunity}>
-                      <Text style={styles.manageButtonText}>{deletingCommunity ? 'Deleting...' : 'Delete Arena'}</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={[styles.secondaryButton]} onPress={loadManageCommunity} disabled={loadingManage}>
-                      <Text style={styles.secondaryButtonText}>{loadingManage ? 'Loading...' : 'Manage Members'}</Text>
-                    </TouchableOpacity>
-                  </View>
-                  {manageCommunityData && (
-                    <View style={styles.membersManageList}>
-                      {manageCommunityData.members.filter((m:any) => m.user.userId !== currentUserId).map((m:any) => (
-                        <View key={m.user.userId} style={styles.memberManageRow}>
-                          <Text style={styles.memberManageName}>{m.user.username}</Text>
-                          <Text style={styles.memberManageRole}>{m.role}</Text>
-                          <TouchableOpacity
-                            style={[styles.promoteButton, roleActionUserId === m.user.userId && { opacity: 0.5 }]}
-                            disabled={roleActionUserId === m.user.userId}
-                            onPress={() => changeRole(m.user.userId, m.role === 'subadmin' ? 'member' : 'subadmin')}
-                          >
-                            <Text style={styles.promoteButtonText}>{m.role === 'subadmin' ? 'Demote' : 'Promote'}</Text>
-                          </TouchableOpacity>
-                        </View>
-                      ))}
-                    </View>
-                  )}
-                </>
-              )}
-
-              {/* Subadmin own profile: manage (placeholder - limited) + leave */}
-              {(viewedUserCommunity?.role === 'subadmin' || (!viewedUserCommunity && userData?.userId === currentUserId && myCommunity?.members?.some((m:any)=> m.user?.userId === currentUserId && m.role==='subadmin'))) && userData?.userId === currentUserId && (
-                <>
-                  <TouchableOpacity
-                    style={[styles.secondaryButton, { marginTop: 10 }]}
-                    onPress={() => setShowSubadminManage(prev => !prev)}
-                  >
-                    <Text style={styles.secondaryButtonText}>{showSubadminManage ? 'Hide Members' : 'Manage (View Members)'}</Text>
-                  </TouchableOpacity>
-                  {showSubadminManage && myCommunity?.members && (
-                    <View style={[styles.membersManageList, { marginTop: 10 }] }>
-                      {myCommunity.members.filter((m:any)=> m.user?.userId !== currentUserId).map((m:any)=> (
-                        <View key={m.user.userId} style={styles.memberManageRow}>
-                          <Text style={styles.memberManageName}>{m.user.username}</Text>
-                          <Text style={styles.memberManageRole}>{m.role}</Text>
-                        </View>
-                      ))}
-                      {myCommunity.members.length <= 1 && (
-                        <Text style={{ fontSize:12, color:'#666', textAlign:'center', paddingVertical:4 }}>No other members yet.</Text>
-                      )}
-                    </View>
-                  )}
-                </>
-              )}
-
-              {/* Leave button: subadmin/member viewing own profile */}
-              {userData?.userId === currentUserId && (['subadmin','member'].includes(viewedUserCommunity?.role) || (!viewedUserCommunity && myCommunity && myCommunity.members?.some((m:any)=> m.user?.userId===currentUserId && ['subadmin','member'].includes(m.role)))) && (
-                <TouchableOpacity style={[styles.leaveArenaButton, leavingCommunity && { opacity: 0.6 }]} onPress={leaveCommunity} disabled={leavingCommunity}>
-                  <Text style={styles.leaveArenaButtonText}>{leavingCommunity ? 'Leaving...' : 'Leave Arena'}</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          ) : (
-            userData?.userId === currentUserId && (
-              <Text style={styles.communityInfoText}>You are not in any arena yet.</Text>
-            )
-          )}
+          <ProfileBioSection
+            styles={styles}
+            isDesktop={isDesktop}
+            username={userData?.username || routeUsername}
+            bio={userData?.bio || 'No bio available'}
+            isEditing={false}
+            showCounter={false}
+          />
+          <UserCommunityBlock
+            styles={styles}
+            communityLoading={communityLoading}
+            viewedUserCommunity={viewedUserCommunity}
+            userData={userData}
+            currentUserId={currentUserId}
+            myCommunity={myCommunity}
+            deletingCommunity={deletingCommunity}
+            leavingCommunity={leavingCommunity}
+            loadingManage={loadingManage}
+            manageCommunityData={manageCommunityData}
+            roleActionUserId={roleActionUserId}
+            showSubadminManage={showSubadminManage}
+            setShowSubadminManage={setShowSubadminManage}
+            changeRole={changeRole}
+            deleteCommunity={deleteCommunity}
+            leaveCommunity={leaveCommunity}
+            onManagePress={loadManageCommunity}
+          />
         </View>
 
         {/* Connect and Message Buttons - Only show if viewing someone else's profile */}
@@ -591,24 +462,17 @@ const UserProfileScreen = () => {
 
         {/* Posts Grid */}
         <View style={styles.postsContainer}>
-          {posts.length > 0 ? (
-            <FlatList
-              data={posts}
-              renderItem={renderPost}
-              keyExtractor={(item) => item._id}
-              numColumns={isDesktop ? 4 : isTablet ? 3 : 3}
-              scrollEnabled={false}
-              contentContainerStyle={styles.postsGrid}
-            />
-          ) : (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyIcon}>📷</Text>
-              <Text style={[styles.emptyTitle, isDesktop && styles.desktopEmptyTitle]}>No Posts Yet</Text>
-              <Text style={[styles.emptySubtitle, isDesktop && styles.desktopEmptySubtitle]}>
-                This user hasn't shared any posts yet.
-              </Text>
-            </View>
-          )}
+          <ProfilePostsGrid
+            styles={styles}
+            posts={posts}
+            itemSize={ITEM_SIZE}
+            numColumns={isDesktop ? 4 : isTablet ? 3 : 3}
+            // api base no longer required; media resolution is internal
+            onPressPost={handlePostPress}
+            isDesktop={isDesktop}
+            emptyTitle="No Posts Yet"
+            emptySubtitle="This user hasn't shared any posts yet."
+          />
         </View>
       </ScrollView>
 
@@ -623,89 +487,41 @@ const UserProfileScreen = () => {
       />
 
       {/* Profile Image Modal */}
-      <Modal
+      <ProfileImageModal
         visible={profileImageModalVisible}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={() => setProfileImageModalVisible(false)}
-      >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setProfileImageModalVisible(false)}
-        >
-          <View style={styles.profileImageModalContainer}>
-            {userData?.profilePhoto ? (
-              <Image
-                source={{ uri: `${API_BASE_URL}${userData.profilePhoto}` }}
-                style={styles.modalProfileImage}
-              />
-            ) : (
-              <View style={styles.modalDefaultProfileImage}>
-                <Text style={styles.modalDefaultProfileText}>
-                  {userData?.username?.[0]?.toUpperCase() || routeUsername?.[0]?.toUpperCase() || 'U'}
-                </Text>
-              </View>
-            )}
-            <Text style={styles.modalUsername}>{userData?.username || routeUsername}</Text>
-          </View>
-        </TouchableOpacity>
-      </Modal>
+        onClose={() => setProfileImageModalVisible(false)}
+        styles={styles}
+        profilePhoto={userData?.profilePhoto ? resolveMediaUrl(userData.profilePhoto) : undefined}
+        username={userData?.username || routeUsername}
+      />
 
       {/* Connections Modal */}
-      <Modal
+      <ConnectionsModal
         visible={connectionsModalVisible}
-        transparent={true}
-        animationType="slide"
-        onRequestClose={() => setConnectionsModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.connectionsModalContainer}>
-            <View style={styles.connectionsModalHeader}>
-              <TouchableOpacity onPress={() => setConnectionsModalVisible(false)}>
-                <Text style={styles.connectionsModalClose}>✕</Text>
-              </TouchableOpacity>
-              <Text style={styles.connectionsModalTitle}>
-                {connectionsModalType === 'myConnections' && `${userData?.username || routeUsername}'s Connections`}
-                {connectionsModalType === 'connectors' && `${userData?.username || routeUsername}'s Connectors`}
-                {connectionsModalType === 'turfmates' && `${userData?.username || routeUsername}'s Turfmates`}
-              </Text>
-              <View style={{ width: 24 }} />
-            </View>
-            
-            <FlatList
-              data={
-                connectionsModalType === 'myConnections' ? myConnections :
-                connectionsModalType === 'connectors' ? connectors : turfmates
-              }
-              keyExtractor={(item) => item.userId}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={styles.connectionItem}
-                  onPress={() => {
-                    setConnectionsModalVisible(false)
-                    navigation.navigate('UserProfile', { 
-                      userId: item.userId, 
-                      username: item.username 
-                    })
-                  }}
-                >
-                  <Image
-                    source={
-                      item.profilePhoto 
-                        ? { uri: `${API_BASE_URL}${item.profilePhoto}` }
-                        : require('../assets/default-logo.png')
-                    }
-                    style={styles.connectionProfilePhoto}
-                  />
-                  <Text style={styles.connectionUsername}>{item.username}</Text>
-                </TouchableOpacity>
-              )}
-              showsVerticalScrollIndicator={false}
-            />
-          </View>
-        </View>
-      </Modal>
+        onClose={() => setConnectionsModalVisible(false)}
+        styles={{
+          // Reuse our styles and apply modal overlay via wrapper at the call site
+          ...styles,
+          connectionsModalContainer: styles.connectionsModalContainer,
+          connectionsModalHeader: styles.connectionsModalHeader,
+          modalCloseButton: styles.connectionsModalClose,
+          connectionsModalTitle: styles.connectionsModalTitle,
+          connectionsModalContent: undefined,
+          connectionItem: styles.connectionItem,
+          connectionAvatar: styles.connectionProfilePhoto,
+          connectionInfo: undefined,
+          connectionUsername: styles.connectionUsername,
+          connectionUserId: undefined,
+        }}
+        type={connectionsModalType}
+        myConnections={myConnections}
+        connectors={connectors}
+        turfmates={turfmates}
+        onSelectUser={({ userId, username }) => {
+          setConnectionsModalVisible(false);
+          navigation.navigate('UserProfile', { userId, username });
+        }}
+      />
     </>
   );
 };

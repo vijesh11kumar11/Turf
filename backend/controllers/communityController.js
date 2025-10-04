@@ -450,3 +450,15 @@ exports.getInviteStatus = async (req, res) => {
     res.status(500).json({ error: 'Internal server error' });
   }
 };
+
+exports.getCommunityMembers = async (req, res) => {
+  const { limit = 10, skip = 0 } = req.query; // Added pagination defaults
+  try {
+    const members = await Community.find({})
+      .limit(parseInt(limit))
+      .skip(parseInt(skip));
+    res.status(200).json(members);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch community members' });
+  }
+};

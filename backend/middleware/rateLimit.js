@@ -15,6 +15,10 @@ function rateLimit({ key, windowMs, max, blockDurationMs = 0 }) {
 
     if (bucket.blockedUntil && now < bucket.blockedUntil) {
       const retryAfterSec = Math.ceil((bucket.blockedUntil - now) / 1000);
+      res.setHeader('Retry-After', retryAfterSec);
+      res.setHeader('X-RateLimit-Limit', max);
+      res.setHeader('X-RateLimit-Remaining', 0);
+      res.setHeader('X-RateLimit-Reset', bucket.start + windowMs);
       return res.status(429).json({ error: 'Too many requests. Try later.', retryAfter: retryAfterSec });
     }
 
@@ -26,7 +30,12 @@ function rateLimit({ key, windowMs, max, blockDurationMs = 0 }) {
     bucket.count += 1;
     if (bucket.count > max) {
       if (blockDurationMs) bucket.blockedUntil = now + blockDurationMs;
-      return res.status(429).json({ error: 'Rate limit exceeded' });
+      const retryAfterSec = blockDurationMs ? Math.ceil(blockDurationMs/1000) : Math.ceil((bucket.start + windowMs - now)/1000);
+      res.setHeader('Retry-After', retryAfterSec);
+      res.setHeader('X-RateLimit-Limit', max);
+      res.setHeader('X-RateLimit-Remaining', 0);
+      res.setHeader('X-RateLimit-Reset', bucket.start + windowMs);
+      return res.status(429).json({ error: 'Rate limit exceeded', retryAfter: retryAfterSec });
     }
 
     res.setHeader('X-RateLimit-Limit', max);

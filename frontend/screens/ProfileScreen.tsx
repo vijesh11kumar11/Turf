@@ -15,15 +15,25 @@ import {
   FlatList,
   Modal,
   RefreshControl,
+  Platform,
 } from "react-native"
 import * as ImagePicker from "expo-image-picker"
 import axios from "axios"
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { API_BASE_URL } from "../config/env"
+// API_BASE_URL no longer needed directly; use resolveMediaUrl for media
+import resolveMediaUrl from "../utils/media"
+import api from "../services/api"
+import { appendFormFile } from "../utils/upload"
 import { useNavigation } from "@react-navigation/native"
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack"
 import type { RootStackParamList } from "../types/navigation"
 import PostDetailModal from "./PostDetailModal"
+import ConnectionsModal from "../components/profile/ConnectionsModal"
+import ProfileImageModal from "../components/profile/ProfileImageModal"
+import ProfilePostsGrid from "../components/profile/ProfilePostsGrid"
+import ProfileHeader from "../components/profile/ProfileHeader"
+import ProfileAvatarStats from "../components/profile/ProfileAvatarStats"
+import ProfileBioSection from "../components/profile/ProfileBioSection"
 
 const { width, height } = Dimensions.get("window")
 const isTablet = width > 768
@@ -98,7 +108,7 @@ const EnhancedProfileScreen = () => {
       const storedBio = await AsyncStorage.getItem("bio")
       const storedProfilePhoto = await AsyncStorage.getItem("profilePhoto")
 
-      console.log("ProfileScreen - Loading stored data:", {
+  if(__DEV__) console.log("ProfileScreen - Loading stored data:", {
         username: storedUsername,
         bio: storedBio,
         profilePhoto: storedProfilePhoto,
@@ -117,22 +127,17 @@ const EnhancedProfileScreen = () => {
       const token = await AsyncStorage.getItem("authToken")
       const storedUsername = await AsyncStorage.getItem("username")
 
-      console.log("Fetching posts with token:", token ? "present" : "missing")
+  if(__DEV__) console.log("Fetching posts with token:", token ? "present" : "missing")
 
       if (!token) {
-        console.log("No token found, cannot fetch posts")
+  if(__DEV__) console.log("No token found, cannot fetch posts")
         setPosts([])
         return
       }
 
-      const response = await axios.get(`${API_BASE_URL}/user/post/my-posts`, {
-        headers: { 
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-      })
+      const response = await api.get(`/user/post/my-posts`)
 
-      console.log("Posts fetch response:", response.data)
+  if(__DEV__) console.log("Posts fetch response:", response.data)
 
       const postsData = response.data.posts ? response.data.posts.map((post: any) => ({
         ...post,
@@ -148,7 +153,7 @@ const EnhancedProfileScreen = () => {
       // If we get a 401 or 404 error, it means the user token is invalid
       // Clear the stored auth data and redirect to login
       if (error.response?.status === 401 || error.response?.status === 404) {
-        console.log("Invalid token detected, clearing auth data")
+  if(__DEV__) console.log("Invalid token detected, clearing auth data")
         await AsyncStorage.multiRemove(['authToken', 'username', 'bio', 'profilePhoto'])
         Alert.alert(
           "Session Expired", 
@@ -168,27 +173,25 @@ const EnhancedProfileScreen = () => {
       if (!token) return
 
       // Get current user profile first
-      const currentUserResponse = await axios.get(`${API_BASE_URL}/user/profile`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
+      const currentUserResponse = await api.get(`/user/profile`)
 
       if (!currentUserResponse.data.success) return
       const currentUserId = currentUserResponse.data.user.userId
 
-      console.log('Fetching connections for current user:', currentUserId)
+  if(__DEV__) console.log('Fetching connections for current user:', currentUserId)
 
       // Use the new getUserConnections endpoint for current user
-      const connectionsResponse = await axios.get(`${API_BASE_URL}/user/connections/${currentUserId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
+      const connectionsResponse = await api.get(`/user/connections/${currentUserId}`)
 
       if (connectionsResponse.data.success) {
         const { myConnections, connectors, turfmates } = connectionsResponse.data
 
-        console.log('ProfileScreen - Connection counts from backend:')
-        console.log('- My Connections:', myConnections.length)
-        console.log('- Connectors:', connectors.length)
-        console.log('- Turfmates:', turfmates.length)
+        if(__DEV__){
+          console.log('ProfileScreen - Connection counts from backend:')
+          console.log('- My Connections:', myConnections.length)
+          console.log('- Connectors:', connectors.length)
+          console.log('- Turfmates:', turfmates.length)
+        }
 
         setMyConnections(myConnections)
         setConnectors(connectors)
@@ -240,31 +243,20 @@ const EnhancedProfileScreen = () => {
 
       if (newProfilePhoto) {
         try {
-          const response = await fetch(newProfilePhoto.uri)
-          const blob = await response.blob()
           const fileName = newProfilePhoto.fileName || newProfilePhoto.uri.split("/").pop() || "profile.jpg"
-          const fileType = blob.type || "image/jpeg"
-          const file = new File([blob], fileName, { type: fileType })
-
-          formData.append("profilePhoto", file)
-          console.log("Adding profile photo to FormData:", {
-            fileName: fileName,
-            fileType: fileType,
-            size: blob.size,
+          const fallbackType = "image/jpeg"
+          await appendFormFile(formData, "profilePhoto", newProfilePhoto.uri, {
+            name: fileName,
+            type: fallbackType,
           })
         } catch (fileError) {
-          console.error("Error creating file for upload:", fileError)
+          console.error("Error preparing image for upload:", fileError)
           Alert.alert("Error", "Failed to prepare image for upload")
           return
         }
       }
 
-      const res = await axios.patch(`${API_BASE_URL}/user/update-profile`, formData, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-          Authorization: `Bearer ${token}`,
-        },
-      })
+      const res = await api.patch(`/user/update-profile`, formData)
 
       console.log("Profile update response:", res.data)
 
@@ -274,11 +266,9 @@ const EnhancedProfileScreen = () => {
       await AsyncStorage.setItem("bio", updatedBio || "")
 
       if (updatedProfilePhoto) {
-        const fullPhotoUrl = updatedProfilePhoto.startsWith("http")
-          ? updatedProfilePhoto
-          : `${API_BASE_URL}${updatedProfilePhoto}`
+        const fullPhotoUrl = resolveMediaUrl(updatedProfilePhoto) || updatedProfilePhoto
 
-        console.log("Saving profile photo URL:", fullPhotoUrl)
+  if(__DEV__) console.log("Saving profile photo URL:", fullPhotoUrl)
         await AsyncStorage.setItem("profilePhoto", fullPhotoUrl)
         setProfilePhoto(fullPhotoUrl)
         setNewProfilePhoto(null)
@@ -320,17 +310,7 @@ const EnhancedProfileScreen = () => {
     }
   }
 
-  const renderPost = ({ item, index }: { item: Post; index: number }) => (
-    <TouchableOpacity
-      style={[styles.postItem, { width: ITEM_SIZE, height: ITEM_SIZE }]}
-      onPress={() => handlePostPress(index)}
-    >
-      <Image source={{ uri: `${API_BASE_URL}${item.imageUrl}` }} style={styles.postImage} />
-      <View style={styles.postOverlay}>
-        <Text style={styles.likesText}>♥ {item.likesCount || 0}</Text>
-      </View>
-    </TouchableOpacity>
-  )
+  // moved into ProfilePostsGrid
 
   const containerStyle = isDesktop
     ? styles.desktopContainer
@@ -357,92 +337,41 @@ const EnhancedProfileScreen = () => {
         <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
 
         {/* Header */}
-        <View style={[styles.header, isDesktop && styles.desktopHeader, !isDesktop && styles.mobileHeader]}>
-          {isDesktop && (
-            <TouchableOpacity onPress={handleGoBack} style={styles.backButton}>
-              <Text style={styles.backButtonText}>← Back</Text>
-            </TouchableOpacity>
-          )}
-          <Text style={[styles.headerTitle, isDesktop && styles.desktopHeaderTitle, !isDesktop && styles.mobileHeaderTitle]}>{username || "Profile"}</Text>
-          {isDesktop && <View style={{ width: 60 }} />}
-        </View>
+        <ProfileHeader
+          styles={styles}
+          isDesktop={isDesktop}
+          title={username || "Profile"}
+          showBack={!!isDesktop}
+          onBack={handleGoBack}
+        />
 
         {/* Profile Section */}
-        <View style={[styles.profileSection, isDesktop && styles.desktopProfileSection]}>
-          <TouchableOpacity onPress={handleProfileImagePress} style={styles.profileImageContainer}>
-            {newProfilePhoto ? (
-              <Image source={{ uri: newProfilePhoto.uri }} style={styles.profileImage} />
-            ) : profilePhoto ? (
-              <Image source={{ uri: profilePhoto }} style={styles.profileImage} />
-            ) : (
-              <View style={styles.defaultProfileImage}>
-                <Text style={styles.defaultProfileText}>{username?.[0]?.toUpperCase() || "U"}</Text>
-              </View>
-            )}
-            {isEditingProfile && (
-              <View style={styles.editPhotoOverlay}>
-                <Text style={styles.editPhotoText}>📷</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-
-          <View style={styles.profileInfo}>
-            <View style={styles.statsContainer}>
-              <View style={styles.statItem}>
-                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>{posts.length}</Text>
-                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Posts</Text>
-              </View>
-              <TouchableOpacity 
-                style={styles.statItem}
-                onPress={() => {
-                  setConnectionsModalType('myConnections')
-                  setConnectionsModalVisible(true)
-                }}
-              >
-                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>{myConnections.length}</Text>
-                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>My Connections</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={styles.statItem}
-                onPress={() => {
-                  setConnectionsModalType('connectors')
-                  setConnectionsModalVisible(true)
-                }}
-              >
-                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>{connectors.length}</Text>
-                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Connectors</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={styles.statItem}
-                onPress={() => {
-                  setConnectionsModalType('turfmates')
-                  setConnectionsModalVisible(true)
-                }}
-              >
-                <Text style={[styles.statNumber, isDesktop && styles.desktopStatNumber]}>{turfmates.length}</Text>
-                <Text style={[styles.statLabel, isDesktop && styles.desktopStatLabel]}>Turfmates</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+        <ProfileAvatarStats
+          styles={styles}
+          isDesktop={isDesktop}
+          profilePhoto={newProfilePhoto ? newProfilePhoto.uri : (profilePhoto ? resolveMediaUrl(profilePhoto) : undefined)}
+          defaultLetter={username?.[0]?.toUpperCase() || 'U'}
+          isEditable={isEditingProfile}
+          onPressAvatar={handleProfileImagePress}
+          stats={[
+            { label: 'Posts', count: posts.length },
+            { label: 'My Connections', count: myConnections.length, onPress: () => { setConnectionsModalType('myConnections'); setConnectionsModalVisible(true); } },
+            { label: 'Connectors', count: connectors.length, onPress: () => { setConnectionsModalType('connectors'); setConnectionsModalVisible(true); } },
+            { label: 'Turfmates', count: turfmates.length, onPress: () => { setConnectionsModalType('turfmates'); setConnectionsModalVisible(true); } },
+          ]}
+        />
 
         {/* Bio Section */}
-        <View style={[styles.bioSection, isDesktop && styles.desktopBioSection]}>
-          <Text style={[styles.displayName, isDesktop && styles.desktopDisplayName]}>{username}</Text>
-          {isEditingProfile ? (
-            <TextInput
-              style={[styles.bioInput, isDesktop && styles.desktopBioInput]}
-              value={bio}
-              onChangeText={setBio}
-              placeholder="Write something about yourself..."
-              multiline
-              maxLength={200}
-            />
-          ) : (
-            <Text style={[styles.bioText, isDesktop && styles.desktopBioText]}>{bio || "No bio yet"}</Text>
-          )}
-          <Text style={styles.bioCounter}>{bio.length}/200</Text>
-        </View>
+        <ProfileBioSection
+          styles={styles}
+          isDesktop={isDesktop}
+          username={username}
+          bio={bio}
+          isEditing={isEditingProfile}
+          setBio={setBio}
+          maxLength={200}
+          showCounter
+        />
 
         {/* Action Buttons */}
         <View style={[styles.actionButtons, isDesktop && styles.desktopActionButtons]}>
@@ -498,27 +427,15 @@ const EnhancedProfileScreen = () => {
 
         {/* Posts Grid */}
         <View style={styles.postsContainer}>
-          {posts.length > 0 ? (
-            <FlatList
-              data={posts}
-              renderItem={renderPost}
-              keyExtractor={(item) => item._id}
-              numColumns={isDesktop ? 4 : isTablet ? 3 : 3}
-              scrollEnabled={false}
-              contentContainerStyle={styles.postsGrid}
-            />
-          ) : (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyIcon}>📷</Text>
-              <Text style={[styles.emptyTitle, isDesktop && styles.desktopEmptyTitle]}>No Posts Yet</Text>
-              <Text style={[styles.emptySubtitle, isDesktop && styles.desktopEmptySubtitle]}>
-                Share your first sports moment!
-              </Text>
-              <TouchableOpacity style={styles.emptyButton} onPress={() => navigation.navigate("PostUpload", { ownerId: currentOwnerId })}>
-                <Text style={styles.emptyButtonText}>Create Post</Text>
-              </TouchableOpacity>
-            </View>
-          )}
+          <ProfilePostsGrid
+            styles={styles}
+            posts={posts}
+            itemSize={ITEM_SIZE}
+            numColumns={isDesktop ? 4 : isTablet ? 3 : 3}
+            onPressPost={handlePostPress}
+            onCreatePost={() => navigation.navigate("PostUpload", { ownerId: currentOwnerId })}
+            isDesktop={isDesktop}
+          />
         </View>
       </ScrollView>
 
@@ -540,83 +457,28 @@ const EnhancedProfileScreen = () => {
       />
 
       {/* Connections Modal */}
-      <Modal
+      <ConnectionsModal
         visible={connectionsModalVisible}
-        animationType="slide"
-        onRequestClose={() => setConnectionsModalVisible(false)}
-      >
-        <View style={styles.connectionsModalContainer}>
-          <View style={styles.connectionsModalHeader}>
-            <TouchableOpacity onPress={() => setConnectionsModalVisible(false)}>
-              <Text style={styles.modalCloseButton}>✕</Text>
-            </TouchableOpacity>
-            <Text style={styles.connectionsModalTitle}>
-              {connectionsModalType === 'myConnections' ? 'My Connections' :
-               connectionsModalType === 'connectors' ? 'Connectors' : 'Turfmates'}
-            </Text>
-            <View style={{ width: 30 }} />
-          </View>
-          <FlatList
-            data={
-              connectionsModalType === 'myConnections' ? myConnections :
-              connectionsModalType === 'connectors' ? connectors : turfmates
-            }
-            keyExtractor={(item) => item.userId}
-            renderItem={({ item }) => (
-              <TouchableOpacity
-                style={styles.connectionItem}
-                onPress={() => {
-                  setConnectionsModalVisible(false)
-                  navigation.navigate('UserProfile', { 
-                    userId: item.userId, 
-                    username: item.username 
-                  })
-                }}
-              >
-                <Image
-                  source={{ 
-                    uri: item.profilePhoto ? 
-                      `${API_BASE_URL}${item.profilePhoto}` : 
-                      'https://via.placeholder.com/50'
-                  }}
-                  style={styles.connectionAvatar}
-                />
-                <View style={styles.connectionInfo}>
-                  <Text style={styles.connectionUsername}>{item.username}</Text>
-                  <Text style={styles.connectionUserId}>@{item.userId}</Text>
-                </View>
-              </TouchableOpacity>
-            )}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.connectionsModalContent}
-          />
-        </View>
-      </Modal>
+        onClose={() => setConnectionsModalVisible(false)}
+        styles={styles}
+        type={connectionsModalType}
+        myConnections={myConnections}
+        connectors={connectors}
+        turfmates={turfmates}
+        onSelectUser={({ userId, username }) => {
+          setConnectionsModalVisible(false)
+          navigation.navigate('UserProfile', { userId, username })
+        }}
+      />
 
       {/* Profile Image Modal */}
-      <Modal
+      <ProfileImageModal
         visible={profileImageModalVisible}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={() => setProfileImageModalVisible(false)}
-      >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setProfileImageModalVisible(false)}
-        >
-          <View style={styles.profileImageModalContainer}>
-            {profilePhoto ? (
-              <Image source={{ uri: profilePhoto }} style={styles.modalProfileImage} />
-            ) : (
-              <View style={styles.modalDefaultProfileImage}>
-                <Text style={styles.modalDefaultProfileText}>{username?.[0]?.toUpperCase() || "U"}</Text>
-              </View>
-            )}
-            <Text style={styles.modalUsername}>{username}</Text>
-          </View>
-        </TouchableOpacity>
-      </Modal>
+        onClose={() => setProfileImageModalVisible(false)}
+        styles={styles}
+        profilePhoto={profilePhoto}
+        username={username}
+      />
     </>
   )
 }

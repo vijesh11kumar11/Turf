@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput, Button, FlatList } from 'react-native';
-import axios from 'axios';
+import api from '../services/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config/env';
 
@@ -23,18 +23,12 @@ export default function PostComments({ postId }: PostCommentsProps) {
   const [text, setText] = useState('');
 
   const fetchComments = async () => {
-    const token = await AsyncStorage.getItem('authToken');
-    const res = await axios.get(`${API_BASE_URL}/user/post/comments/${postId}`, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
+    const res = await api.get(`/user/post/comments/${postId}`);
     setComments(res.data.comments);
   };
 
   const addComment = async () => {
-    const token = await AsyncStorage.getItem('authToken');
-    await axios.post(`${API_BASE_URL}/user/post/comment/${postId}`, { text }, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
+    await api.post(`/user/post/comment/${postId}`, { text });
     setText('');
     fetchComments();
   };

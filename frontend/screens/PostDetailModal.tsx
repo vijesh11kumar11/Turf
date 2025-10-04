@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, Image, StyleSheet, Modal, TouchableOpacity, FlatList, Dimensions, TextInput, Alert, StatusBar } from 'react-native';
-import axios from 'axios';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
+import resolveMediaUrl from '../utils/media';
 import PostLikeButton from './PostLikeButton';
 import PostComments from './PostComments';
 import SharePostModal from './SharePostModal';
@@ -68,11 +67,7 @@ const PostDetailModal: React.FC<PostDetailModalProps> = ({ visible, posts, initi
 
   const handleSaveCaption = async (postId: string) => {
     try {
-      const token = await AsyncStorage.getItem('authToken');
-      await axios.patch(`${API_BASE_URL}/user/post/edit-caption/${postId}`, 
-        { caption: tempCaption },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      await api.patch(`/user/post/edit-caption/${postId}`, { caption: tempCaption });
       
       onCaptionUpdated(postId, tempCaption);
       setEditingCaption(null);
@@ -87,30 +82,29 @@ const PostDetailModal: React.FC<PostDetailModalProps> = ({ visible, posts, initi
   const handleDeletePost = (postId: string) => {
     console.log('Delete button clicked for postId:', postId);
     
-    // Simple confirm instead of Alert.alert
-    if (confirm('Are you sure you want to delete this post? This action cannot be undone.')) {
-      console.log('User confirmed delete for postId:', postId);
-      deletePostConfirmed(postId);
-    }
+    Alert.alert(
+      'Delete post',
+      'Are you sure you want to delete this post? This action cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => deletePostConfirmed(postId) },
+      ]
+    );
     setShowOptionsMenu(null);
   };
 
   const deletePostConfirmed = async (postId: string) => {
     try {
-      const token = await AsyncStorage.getItem('authToken');
-      console.log('Making delete request to:', `${API_BASE_URL}/user/post/delete/${postId}`);
-      
-      const response = await axios.delete(`${API_BASE_URL}/user/post/delete/${postId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      console.log('Making delete request to:', `/user/post/delete/${postId}`);
+      const response = await api.delete(`/user/post/delete/${postId}`);
       
       console.log('Delete response:', response.data);
       onPostDeleted(postId);
-      alert('Post deleted successfully');
+      Alert.alert('Success', 'Post deleted successfully');
     } catch (error: any) {
       console.error('Error deleting post:', error);
       console.error('Error response:', error.response?.data);
-      alert(error.response?.data?.error || 'Failed to delete post');
+      Alert.alert('Error', error.response?.data?.error || 'Failed to delete post');
     }
   };
 
@@ -179,7 +173,7 @@ const PostDetailModal: React.FC<PostDetailModalProps> = ({ visible, posts, initi
       {/* Image */}
       <View style={styles.imageContainer}>
         <Image 
-          source={{ uri: `${API_BASE_URL}${item.imageUrl}` }} 
+          source={{ uri: resolveMediaUrl(item.imageUrl) }} 
           style={styles.postImage}
         />
       </View>

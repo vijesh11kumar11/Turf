@@ -41,3 +41,30 @@ cp .env.staging .env
    ```bash
    npm start
    ```
+
+## iOS App Transport Security (ATS) and media URLs
+
+- Prefer HTTPS for all API and media endpoints in production. If your backend serves media over HTTP, images/videos may fail to load on iOS due to ATS.
+- This app uses a helper (`utils/media.resolveMediaUrl`) that upgrades http→https for iOS in production when possible and prefixes relative paths with `EXPO_PUBLIC_API_BASE_URL`.
+- For local/dev over HTTP, you can allow insecure loads in app.json. Consider guarding this per environment and restrict to dev only:
+
+```jsonc
+// app.json (dev-only suggestion)
+{
+   "expo": {
+      "ios": {
+         "infoPlist": {
+            "NSAppTransportSecurity": {
+               "NSAllowsArbitraryLoads": true,
+               // Or target specific domains instead of arbitrary
+               // "NSExceptionDomains": {
+               //   "192.168.1.100": { "NSIncludesSubdomains": true, "NSTemporaryExceptionAllowsInsecureHTTPLoads": true }
+               // }
+            }
+         }
+      }
+   }
+}
+```
+
+Best practice is to use HTTPS everywhere for production builds and keep any ATS relaxations limited to development.

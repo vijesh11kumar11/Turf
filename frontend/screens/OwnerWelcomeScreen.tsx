@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react"
+import React, { useEffect, useState, useRef } from "react"
 import {
   View,
   Text,
@@ -10,13 +10,14 @@ import {
   Image,
   FlatList,
   RefreshControl,
+  Modal,
 } from "react-native"
 import { useNavigation, useFocusEffect } from "@react-navigation/native"
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack"
 import type { RootStackParamList } from "../types/navigation"
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import axios from "axios"
-import { API_BASE_URL } from "../config/env"
+import api from "../services/api"
+import { resolveMediaUrl } from "../utils/media"
 import { logout } from "../utils/auth"
 import OwnerChatListScreen from "./OwnerChatListScreen"
 import NotificationFeed from "./NotificationFeed"
@@ -49,12 +50,19 @@ const OwnerWelcomeScreen = () => {
   const [messageUnreadCount, setMessageUnreadCount] = useState(0)
   const [currentOwnerId, setCurrentOwnerId] = useState<string>("")
   const [refreshing, setRefreshing] = useState(false)
+  const [showProfileReminder, setShowProfileReminder] = useState(false)
+  const [profileCompleted, setProfileCompleted] = useState(true)
+  const snoozeUntilRef = useRef<number>(0)
+  const intervalRef = useRef<any>(null)
+  const [bannerSnoozedUntil, setBannerSnoozedUntil] = useState<number>(0)
 
   useEffect(() => {
     fetchOwnerData()
     fetchTurfFeed()
     fetchUnreadCount()
     getCurrentOwnerId()
+    setupReminderLoop()
+    return () => { if(intervalRef.current) clearInterval(intervalRef.current) }
   }, [])
 
   useFocusEffect(
@@ -71,6 +79,8 @@ const OwnerWelcomeScreen = () => {
       if (ownerId) {
         setCurrentOwnerId(ownerId);
       }
+      const storedCompleted = await AsyncStorage.getItem('ownerProfileCompleted')
+      if(storedCompleted === 'true') setProfileCompleted(true)
     } catch (error) {
       console.error('Error getting ownerId:', error);
     }
@@ -81,12 +91,20 @@ const OwnerWelcomeScreen = () => {
       const ownerId = await AsyncStorage.getItem('ownerId')
       const turfName = await AsyncStorage.getItem('turfName')
       const email = await AsyncStorage.getItem('userEmail')
+      const storedCompleted = await AsyncStorage.getItem('ownerProfileCompleted')
+      if(storedCompleted === 'true') setProfileCompleted(true)
 
       if (ownerId) {
         // Try to fetch fresh owner data from server
         try {
-          const response = await axios.get(`${API_BASE_URL}/turf/${ownerId}/profile`)
+          const response = await api.get(`/turf/${ownerId}/profile`)
           setOwnerData(response.data)
+          if(response.data?.owner?.profileCompleted){
+            setProfileCompleted(true)
+            await AsyncStorage.setItem('ownerProfileCompleted','true')
+          } else if(storedCompleted !== 'true') {
+            setProfileCompleted(false)
+          }
         } catch (error) {
           // Fallback to stored data
           setOwnerData({
@@ -95,6 +113,7 @@ const OwnerWelcomeScreen = () => {
             email: email || '',
             logo: null
           })
+          if(storedCompleted !== 'true') setProfileCompleted(false)
         }
       }
     } catch (error) {
@@ -102,14 +121,44 @@ const OwnerWelcomeScreen = () => {
     }
   }
 
+  const setupReminderLoop = () => {
+    if(intervalRef.current) clearInterval(intervalRef.current)
+    intervalRef.current = setInterval(() => {
+      if(profileCompleted) return;
+      const now = Date.now()
+      if(now < snoozeUntilRef.current) return;
+      setShowProfileReminder(true)
+    }, 60000) // every 60 seconds
+  }
+
+  // Re-show banner automatically after snooze expires
+  useEffect(() => {
+    if(!profileCompleted && bannerSnoozedUntil > Date.now()) {
+      const timeout = setTimeout(() => {
+        // trigger re-render when snooze ends
+        setBannerSnoozedUntil(0)
+      }, bannerSnoozedUntil - Date.now())
+      return () => clearTimeout(timeout)
+    }
+  }, [bannerSnoozedUntil, profileCompleted])
+
+  const handleReminderCompleteNow = () => {
+    setShowProfileReminder(false)
+    // Type cast due to navigation param list union; OwnerDetails exists in stack
+    navigation.navigate('OwnerDetails' as any)
+  }
+
+  const handleReminderClose = () => {
+    setShowProfileReminder(false)
+    snoozeUntilRef.current = Date.now() + 60000; // snooze 1 minute
+  }
+
   const fetchTurfFeed = async () => {
     try {
       setFeedLoading(true)
       
       // Get all turf posts for the feed
-      const response = await axios.get(`${API_BASE_URL}/turf/feed`, {
-        headers: { Authorization: `Bearer ${await AsyncStorage.getItem('authToken')}` }
-      })
+      const response = await api.get(`/turf/feed`)
       
       if (response.data.success) {
         setFeed(response.data.posts || [])
@@ -189,7 +238,7 @@ const OwnerWelcomeScreen = () => {
         <Image
           source={
             item.ownerId.logo
-              ? { uri: item.ownerId.logo }
+              ? { uri: resolveMediaUrl(item.ownerId.logo) }
               : require('../assets/default-logo.png')
           }
           style={styles.postOwnerLogo}
@@ -202,7 +251,7 @@ const OwnerWelcomeScreen = () => {
         </View>
       </View>
       
-      <Image source={{ uri: item.mediaUrl }} style={styles.postImage} />
+      <Image source={{ uri: resolveMediaUrl(item.mediaUrl) }} style={styles.postImage} />
       
       <View style={styles.postFooter}>
         <Text style={styles.postCaption}>{item.caption}</Text>
@@ -214,6 +263,36 @@ const OwnerWelcomeScreen = () => {
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+      {/* Incomplete Profile Banner */}
+      {!profileCompleted && !showProfileReminder && Date.now() >= bannerSnoozedUntil && (
+        <View style={styles.incompleteBanner}>
+          <Text style={styles.incompleteBannerText}>Your owner profile isn't completed yet. Finish it now to unlock verification & full features.</Text>
+          <View style={styles.incompleteBannerActions}>
+            <TouchableOpacity onPress={() => navigation.navigate('OwnerDetails' as any)} style={styles.incompletePrimaryBtn}>
+              <Text style={styles.incompletePrimaryText}>Complete Profile</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => { const until = Date.now() + 60000; snoozeUntilRef.current = until; setBannerSnoozedUntil(until); }} style={styles.incompleteSnoozeBtn}>
+              <Text style={styles.incompleteSnoozeText}>Remind Later</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+      <Modal visible={showProfileReminder && !profileCompleted} transparent animationType="fade">
+        <View style={styles.reminderOverlay}>
+          <View style={styles.reminderCard}>
+            <Text style={styles.reminderTitle}>Complete Your Profile</Text>
+            <Text style={styles.reminderBody}>Your owner profile setup is still incomplete. Complete it now to unlock all features.</Text>
+            <View style={styles.reminderActions}>
+              <TouchableOpacity onPress={handleReminderClose} style={[styles.reminderBtn, styles.reminderSecondary]}>
+                <Text style={styles.reminderSecondaryText}>Close</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={handleReminderCompleteNow} style={[styles.reminderBtn, styles.reminderPrimary]}>
+                <Text style={styles.reminderPrimaryText}>Complete Now</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
       
       {/* Header */}
       <View style={[styles.header, isDesktop && styles.desktopHeader]}>
@@ -300,7 +379,7 @@ const OwnerWelcomeScreen = () => {
         <View style={[styles.profileSection, isDesktop && styles.desktopProfileSection]}>
           <TouchableOpacity onPress={handleOwnerProfileClick} style={styles.profileContainer}>
             {ownerData && ownerData.logo ? (
-              <Image source={{ uri: ownerData.logo }} style={styles.profileImage} />
+              <Image source={{ uri: resolveMediaUrl(ownerData.logo) }} style={styles.profileImage} />
             ) : (
               <View style={styles.defaultProfileImage}>
                 <Text style={styles.defaultProfileText}>🏟️</Text>
@@ -723,6 +802,72 @@ const styles = StyleSheet.create({
     color: "#fff",
     fontSize: 16,
     fontWeight: "600",
+  },
+  reminderOverlay:{
+    flex:1,
+    backgroundColor:'rgba(0,0,0,0.45)',
+    justifyContent:'center',
+    alignItems:'center'
+  },
+  reminderCard:{
+    width:'85%',
+    backgroundColor:'#fff',
+    borderRadius:14,
+    padding:20,
+    shadowColor:'#000',
+    shadowOpacity:0.2,
+    shadowRadius:10,
+    elevation:6
+  },
+  reminderTitle:{ fontSize:18, fontWeight:'700', marginBottom:8, color:'#1f2d3d' },
+  reminderBody:{ fontSize:14, color:'#475569', marginBottom:16, lineHeight:19 },
+  reminderActions:{ flexDirection:'row', justifyContent:'flex-end' },
+  reminderBtn:{ paddingVertical:10, paddingHorizontal:16, borderRadius:8, marginLeft:12 },
+  reminderSecondary:{ backgroundColor:'#e2e8f0' },
+  reminderPrimary:{ backgroundColor:'#007AFF' },
+  reminderSecondaryText:{ color:'#334155', fontWeight:'600' },
+  reminderPrimaryText:{ color:'#fff', fontWeight:'700' },
+  // Incomplete profile banner styles
+  incompleteBanner:{
+    backgroundColor:'#fff4e5',
+    borderBottomWidth:1,
+    borderBottomColor:'#f1d3a8',
+    paddingVertical:12,
+    paddingHorizontal:16
+  },
+  incompleteBannerText:{
+    color:'#8a5a15',
+    fontSize:14,
+    lineHeight:18,
+    marginBottom:8,
+    fontWeight:'600'
+  },
+  incompleteBannerActions:{
+    flexDirection:'row',
+    alignItems:'center'
+  },
+  incompletePrimaryBtn:{
+    backgroundColor:'#f39c12',
+    paddingVertical:8,
+    paddingHorizontal:14,
+    borderRadius:20,
+    marginRight:10
+  },
+  incompletePrimaryText:{
+    color:'#fff',
+    fontWeight:'700',
+    fontSize:13
+  },
+  incompleteSnoozeBtn:{
+    backgroundColor:'#ffe2bd',
+    paddingVertical:8,
+    paddingHorizontal:14,
+    borderRadius:20
+  },
+  incompleteSnoozeText:{
+    color:'#a06213',
+    fontWeight:'600',
+    fontSize:13
   },
 })
 

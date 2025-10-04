@@ -11,20 +11,18 @@ import {
 import * as Location from 'expo-location';
 import * as DocumentPicker from 'expo-document-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
+import api from '../services/api';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types/navigation';
-import { API_BASE_URL } from '../config/env';
+import { appendFormFile } from '../utils/upload';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'OwnerDetails'>;
 const OwnerDetailsScreen = () => {
   const navigation = useNavigation<NavigationProp>();
 
-  const [username, setUsername] = useState('');
-  const [turfName, setTurfName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [gstNumber, setGstNumber] = useState('');
+  const [turfName, setTurfName] = useState(''); // optional edit
   const [address, setAddress] = useState('');
   const [gstDoc, setGstDoc] = useState<any>(null);
   const [landDoc, setLandDoc] = useState<any>(null);
@@ -81,94 +79,44 @@ const OwnerDetailsScreen = () => {
   };
 
   const handleSubmit = async () => {
-    if (!username || !turfName || !email || !password || !address || !gstDoc || !landDoc) {
-      Alert.alert('Missing Info', 'Please fill all fields and upload documents');
+    if (!gstNumber || !address || !gstDoc || !landDoc) {
+      Alert.alert('Missing Info', 'GST number, address and both documents are required');
       return;
     }
 
-    const token = await AsyncStorage.getItem('authToken');
-    
-    // 🐛 Debug: Log the token being used
-    console.log('🔑 OwnerDetails - Token being used:', token);
-    if (token) {
-      try {
-        const payload = JSON.parse(atob(token.split('.')[1]));
-        console.log('🔑 OwnerDetails - Token payload:', payload);
-      } catch (e) {
-        console.log('🔑 OwnerDetails - Could not decode token');
-      }
-    }
-
     const formData = new FormData();
-    formData.append('username', username);
-    formData.append('turfName', turfName);
-    formData.append('email', email);
-    formData.append('password', password);
+    formData.append('gstNumber', gstNumber);
+    if (turfName) formData.append('turfName', turfName);
     formData.append('address', address);
 
-    if (gstDoc.uri && gstDoc.name) {
-      if (gstDoc.uri.startsWith('data:')) {
-        const response = await fetch(gstDoc.uri);
-        const blob = await response.blob();
-        formData.append('gstDoc', blob, gstDoc.name);
-      } else {
-        formData.append('gstDoc', {
-          uri: gstDoc.uri,
-          name: gstDoc.name,
-          type: 'application/pdf',
-        } as any);
-      }
+    if (gstDoc?.uri && gstDoc?.name) {
+      await appendFormFile(formData, 'gstDoc', gstDoc.uri, { name: gstDoc.name, type: 'application/pdf' });
     }
 
-    if (landDoc.uri && landDoc.name) {
-      if (landDoc.uri.startsWith('data:')) {
-        const response = await fetch(landDoc.uri);
-        const blob = await response.blob();
-        formData.append('landDoc', blob, landDoc.name);
-      } else {
-        formData.append('landDoc', {
-          uri: landDoc.uri,
-          name: landDoc.name,
-          type: 'application/pdf',
-        } as any);
-      }
+    if (landDoc?.uri && landDoc?.name) {
+      await appendFormFile(formData, 'landDoc', landDoc.uri, { name: landDoc.name, type: 'application/pdf' });
     }
 
-    console.log('--- Form Data Preview ---');
-    console.log('Username:', username);
-    console.log('Turf Name:', turfName);
-    console.log('Email:', email);
-    console.log('Address:', address);
-    console.log('GST Doc:', gstDoc?.name);
-    console.log('Land Doc:', landDoc?.name);
-    console.log('-------------------------');
+    if (__DEV__) {
+      console.log('Submitting owner profile setup');
+    }
 
     try {
-      const res = await axios.post(`${API_BASE_URL}/owner/profile-setup`, formData, {
-  headers: {
-    'Content-Type': 'multipart/form-data',
-    Authorization: `Bearer ${token}`,
-  },
-});
-
-const ownerId = res.data.ownerId; // ✅ must be returned from backend
-
-if (!ownerId) {
-  Alert.alert('Error', 'Owner ID missing from server response');
-  return;
-}
-
-Alert.alert('Success', 'Profile submitted for verification');
-
-// ✅ Pass ownerId in route params
-navigation.reset({
-  index: 0,
-  routes: [{ name: 'TurfProfileView', params: { ownerId: res.data.ownerId } }],
-});
+      const res = await api.post(`/owner/profile-setup`, formData);
+      const ownerId = res.data.ownerId;
+      if (!ownerId) {
+        Alert.alert('Error', 'Owner ID missing from server response');
+        return;
+      }
+      if(res.data?.owner?.profileCompleted){
+        await AsyncStorage.setItem('ownerProfileCompleted','true');
+      }
+      Alert.alert('Success', 'Profile submitted for verification');
+      navigation.reset({ index: 0, routes: [{ name: 'TurfProfileView', params: { ownerId } }] });
 
 
     } catch (err: any) {
-      console.error('Upload error:', err.response?.data || err.message);
+      if (__DEV__) console.error('Upload error:', err.response?.data || err.message);
       Alert.alert('Error', err.response?.data?.error || 'Submission failed');
     }
   };
@@ -187,12 +135,16 @@ navigation.reset({
         <View style={styles.headerSpacer} />
       </View>
       
-      <Text style={styles.title}>Complete Turf Owner Profile</Text>
+  <Text style={styles.title}>Complete Turf Owner Profile</Text>
 
-      <TextInput style={styles.input} placeholder="Username" value={username} onChangeText={setUsername} />
-      <TextInput style={styles.input} placeholder="Turf Name" value={turfName} onChangeText={setTurfName} />
-      <TextInput style={styles.input} placeholder="Email" value={email} onChangeText={setEmail} keyboardType="email-address" />
-      <TextInput style={styles.input} placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry />
+  <TextInput
+    style={styles.input}
+    placeholder="GST Number (required for verification)"
+    value={gstNumber}
+    onChangeText={setGstNumber}
+  />
+  <Text style={styles.helperText}>Provide the registered GST number for your facility. This can be added/updated later if needed.</Text>
+  <TextInput style={styles.input} placeholder="Turf Name (optional)" value={turfName} onChangeText={setTurfName} />
       <TextInput style={styles.input} placeholder="Manual Address or Use Location Button" value={address} onChangeText={setAddress} />
 
       <Button title={loadingLocation ? 'Locating...' : '📍 Use Current Location'} onPress={fetchLocation} disabled={loadingLocation} />
@@ -207,6 +159,10 @@ navigation.reset({
       </View>
 
       <Button title="Submit for Verification" onPress={handleSubmit} />
+      <View style={{ height: 12 }} />
+  <TouchableOpacity onPress={async () => { await AsyncStorage.setItem('ownerProfileCompleted','false'); navigation.reset({ index:0, routes:[{ name:'OwnerWelcome'}] })}} style={styles.skipButton}>
+        <Text style={styles.skipButtonText}>Skip for Now →</Text>
+      </TouchableOpacity>
     </View>
   );
 };
@@ -246,4 +202,7 @@ const styles = StyleSheet.create({
   input: { borderWidth: 1, borderColor: '#ccc', marginBottom: 12, padding: 10, borderRadius: 5 },
   uploadRow: { flexDirection: 'row', justifyContent: 'space-between', marginVertical: 20 },
   uploadButton: { padding: 10, backgroundColor: '#eee', borderRadius: 6 },
+  skipButton: { alignSelf:'center', paddingVertical:10, paddingHorizontal:20 },
+  skipButtonText: { color:'#007AFF', fontSize:16, fontWeight:'600' }
+  ,helperText:{ fontSize:12, color:'#555', marginTop:-6, marginBottom:12 }
 });

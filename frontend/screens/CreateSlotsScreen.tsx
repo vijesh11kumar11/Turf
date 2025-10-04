@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { View, Text, ScrollView, StyleSheet, TextInput, Alert, Platform, ActivityIndicator, Switch } from 'react-native';
 import TouchableOpacity from '../components/common/TouchableOpacity';
 import { useToast } from '../components/common/ToastProvider';
@@ -8,49 +8,44 @@ import StadiumDashboard from '../components/layout/StadiumDashboard';
 import LegendBar from '../components/layout/LegendBar';
 import TodaySlotsPanel from '../components/slots/TodaySlotsPanel';
 import WeekSlotsPanel from '../components/slots/WeekSlotsPanel';
+import ModeSelector from '../components/slots/ModeSelector';
+import DateInputs from '../components/slots/DateInputs';
+import SubmitBar from '../components/slots/SubmitBar';
+import WeekRangesManager from '../components/slots/WeekRangesManager';
+import SportsManager from '../components/slots/SportsManager';
+import StadiumToggles from '../components/slots/StadiumToggles';
+import MultiDayTimeline from '../components/slots/MultiDayTimeline';
+import UnitsFilterChips from '../components/slots/UnitsFilterChips';
+import UnitsGrid from '../components/slots/UnitsGrid';
 import CustomRulesPanel from '../components/slots/CustomRulesPanel';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
+import SlotsService from '../services/slots';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
+import { hourLabel12, isValidISODate, formatRulePreview, buildTodayRanges, buildRangesFromHours, contiguousGroups, idxToLabel, maskFromDays, timeOverlap } from '../utils/slots';
+import { scrollIntoViewWeb, scrollToTopWeb } from '../utils/scroll';
+import useSlotGenerationForm from '../hooks/useSlotGenerationForm';
 
 const DURATIONS = [30,60,120];
 const HOURS = Array.from({length:24},(_,i)=>i);
 
-const hourLabel12 = (h:number) => {
-  const period = h < 12 ? 'AM' : 'PM';
-  const hr12 = h % 12 === 0 ? 12 : h % 12;
-  return `${hr12} ${period}`;
-};
-
-// Validate fully-typed ISO date (YYYY-MM-DD) to avoid RangeError during typing
-const isValidISODate = (s?: string) => {
-  if(!s) return false;
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
-  const d = new Date(s);
-  return !isNaN(d.getTime());
-};
-
-// Format staged rule preview
-const formatRulePreview = (r:{ action:'CLOSE'|'PRICE'; price?:number; date_start:string; date_end:string; days:number[]; timeRanges:{start:string; end:string;}[] }) => {
-  const dayNames = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-  const dayLabel = (()=> {
-    if(r.days.length===7) return 'All Days';
-    const wk = r.days.filter(d=> d<=5).length===5;
-    const we = r.days.includes(6)&& r.days.includes(7) && r.days.length===2;
-    if(wk && we) return 'All Days';
-    if(wk && !we && r.days.length===5) return 'Weekdays';
-    if(we && !wk) return 'Weekend';
-    return r.days.map(d=> dayNames[d-1]).join(',');
-  })();
-  const ranges = r.timeRanges.map(tr=> tr.start.replace(':00','')+'-'+tr.end.replace(':00','')).join(' • ');
-  return `${r.date_start===r.date_end? r.date_start : `${r.date_start}→${r.date_end}`} • ${dayLabel} • ${ranges} • ${r.action}${r.action==='PRICE' && r.price? ' ₹'+r.price:''}`;
-};
+// moved: hourLabel12, isValidISODate, formatRulePreview to utils/slots
 
 const CreateSlotsScreen: React.FC = () => {
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const mountedRef = useRef(true);
+  const timeoutsRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      // Clear any pending timeouts created in this screen
+      timeoutsRef.current.forEach((t) => clearTimeout(t));
+      timeoutsRef.current = [];
+    };
+  }, []);
   const [mode,setMode] = useState<'today'|'week'|'custom'>('today');
   const [startDate,setStartDate] = useState('');
   const [endDate,setEndDate] = useState('');
@@ -63,7 +58,7 @@ const CreateSlotsScreen: React.FC = () => {
     weekday:{ day:{...emptyTier}, evening:{...emptyTier}},
     weekend:{ day:{...emptyTier}, evening:{...emptyTier}}
   });
-  const [submitting,setSubmitting] = useState(false);
+  // submitting managed by useSlotGenerationForm
   const [showManage,setShowManage] = useState(false);
   type HourState = { close?: boolean; prices?: { [k:string]: string } };
   type WeekRange = { id:string; startDate:string; endDate:string; hourStates: { [hour:number]: HourState }; draftPrice60?: string; draftPrice120?: string; locked?: boolean };
@@ -132,7 +127,7 @@ const CreateSlotsScreen: React.FC = () => {
   useEffect(()=> {
     (async()=> {
       if(mode!=='week') return;
-      try { const token = await AsyncStorage.getItem('authToken'); if(!token) return; const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }}); if(res.data?.rules) setExistingRules(res.data.rules); } catch{} }
+  try { const res = await SlotsService.listRules(); if(res.data?.rules) setExistingRules(res.data.rules); } catch{} }
     )();
   },[mode]);
   
@@ -221,9 +216,7 @@ const CreateSlotsScreen: React.FC = () => {
       try {
         setLayoutLoading(true);
         setLayoutError(undefined);
-        const token = await AsyncStorage.getItem('authToken');
-        if(!token) return;
-        const res = await axios.get(`${API_BASE_URL}/owner/layout/units`, { headers:{ Authorization:`Bearer ${token}` }});
+  const res = await SlotsService.listUnits();
         if(Array.isArray(res.data?.units)){
           setLayoutUnits(res.data.units);
           const enabled = !!res.data.layoutEnabled || res.data.units.length>0; // fall back: legacy existing units
@@ -262,8 +255,8 @@ const CreateSlotsScreen: React.FC = () => {
       (async()=> {
         try {
           const token = await AsyncStorage.getItem('authToken'); if(!token) return;
-          await axios.post(`${API_BASE_URL}/owner/layout/football/merge`, {}, { headers:{ Authorization:`Bearer ${token}` }});
-          const unitsRes = await axios.get(`${API_BASE_URL}/owner/layout/units`, { headers:{ Authorization:`Bearer ${token}` }});
+          await SlotsService.layoutFootball('merge');
+          const unitsRes = await SlotsService.listUnits();
           if(Array.isArray(unitsRes.data?.units)){
             setLayoutUnits(unitsRes.data.units);
             const atomic = unitsRes.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
@@ -281,8 +274,7 @@ const CreateSlotsScreen: React.FC = () => {
       if(!layoutEnabled || selectedUnitIds.length===0) return;
       try {
         setSlotLoading(true);
-        const token = await AsyncStorage.getItem('authToken');
-        if(!token) return;
+  // Shared api client attaches auth token
         // Determine from/to
         let from: string|undefined; let to: string|undefined;
         if(mode==='today'){
@@ -294,7 +286,7 @@ const CreateSlotsScreen: React.FC = () => {
         const qParams: any = {};
         if(from) qParams.from = from; if(to) qParams.to = to;
         const qp = Object.entries(qParams).map(([k,v])=> `${k}=${v}`).join('&');
-        const res = await axios.get(`${API_BASE_URL}/owner/slots${qp? ('?'+qp):''}`, { headers:{ Authorization:`Bearer ${token}` }});
+  const res = await SlotsService.listSlots(qParams);
         if(Array.isArray(res.data?.slots)){
           const byUnit: Record<string, any[]> = {};
             res.data.slots.forEach((s:any)=> { const u = s.unit || 'legacy'; if(!byUnit[u]) byUnit[u]=[]; byUnit[u].push(s); });
@@ -596,8 +588,8 @@ const CreateSlotsScreen: React.FC = () => {
     try {
       const token = await AsyncStorage.getItem('authToken'); if(!token) return;
       const endpoint = footballSplitActive? 'merge' : 'split';
-      await axios.post(`${API_BASE_URL}/owner/layout/football/${endpoint}`, {}, { headers:{ Authorization:`Bearer ${token}` }});
-      const unitsRes = await axios.get(`${API_BASE_URL}/owner/layout/units`, { headers:{ Authorization:`Bearer ${token}` }});
+  await SlotsService.layoutFootball(endpoint as 'split'|'merge');
+  const unitsRes = await SlotsService.listUnits();
       if(Array.isArray(unitsRes.data?.units)){
         setLayoutUnits(unitsRes.data.units);
         // When splitting, auto-select halves; when merging, remove inactive ones
@@ -812,10 +804,10 @@ const CreateSlotsScreen: React.FC = () => {
         });
       }
       // Perform deletes then creates
-  await Promise.all(Array.from(deleteIds).map(id=> axios.delete(`${API_BASE_URL}/owner/slot-rules/${id}`, { headers:{ Authorization:`Bearer ${token}` }}).catch(()=> null)));
+  await Promise.all(Array.from(deleteIds).map(id=> SlotsService.deleteRule(id).catch(()=> null)));
   if(finalRules.length===0 && deleteIds.size===0){ toast.show('No effective changes', { kind:'info' }); return; }
-  if(finalRules.length){ await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules: finalRules }, { headers:{ Authorization:`Bearer ${token}` }}); }
-      const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }});
+  if(finalRules.length){ await SlotsService.createRules(finalRules); }
+    const res = await SlotsService.listRules();
       if(res.data?.rules) setExistingRules(res.data.rules);
       // Reflect saved state in Week editor baseline just like Today
       setWeekSlots(()=> {
@@ -834,8 +826,7 @@ const CreateSlotsScreen: React.FC = () => {
   const toggleTodayHour=(i:number)=> { setTodaySelected(prev=> prev.includes(i)? prev.filter(x=> x!==i): [...prev,i].sort((a,b)=>a-b)); setShowTodayEditor(true); };
   const selectBlock=(from:number,to:number)=> { const range= from<=to? Array.from({length:(to-from+1)},(_,i)=> from+i): Array.from({length:(from-to+1)},(_,i)=> to+i); setTodaySelected(range); setShowTodayEditor(true); };
   const clearTodaySelection=()=> { setTodaySelected([]); setEditingTodayId(undefined); if(stagedToday.length===0) setShowTodayEditor(false); };
-  const idxToLabel=(i:number)=> { const h=Math.floor(i/2); const m=i%2?30:0; const period=h<12?'AM':'PM'; const hr12=(h%12)||12; return `${hr12}${m?':'+m.toString().padStart(2,'0'):''} ${period}`; };
-  const contiguousGroups=(indices:number[])=> { const sorted=[...indices].sort((a,b)=>a-b); const groups:number[][]=[]; let cur:number[]=[]; sorted.forEach(n=> { if(!cur.length || n===cur[cur.length-1]+1) cur.push(n); else { groups.push(cur); cur=[n]; } }); if(cur.length) groups.push(cur); return groups; };
+  // moved: idxToLabel, contiguousGroups to utils/slots
   // Warn if staged PRICE overlaps staged CLOSE before save (non-blocking)
   const lastTodayConflictSig = React.useRef<string>('');
   useEffect(()=> {
@@ -983,9 +974,9 @@ const CreateSlotsScreen: React.FC = () => {
         const token = await AsyncStorage.getItem('authToken'); if(!token) return finalizeStage();
         const ranges = buildTodayRanges(hours);
         const payload = { action:'CLOSE', date_start: todayISO, date_end: todayISO, days_of_week: (1 << (todayDowIndex-1)), time_ranges: ranges, exclusions: [] };
-        await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules:[payload] }, { headers:{ Authorization:`Bearer ${token}` }});
-        // Refresh rules
-        const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }});
+  await SlotsService.createRules([{ ...(payload as any), action: 'CLOSE' }]);
+  // Refresh rules
+  const res = await SlotsService.listRules();
         if(res.data?.rules) setExistingRules(res.data.rules);
         rebuildAppliedToday();
         rebuildTodaySlots();
@@ -1150,13 +1141,13 @@ const CreateSlotsScreen: React.FC = () => {
     if(!target){ setAppliedToday(p=> p.filter(x=> x.id!==id)); return; }
     if(target.originalRuleId){
       (async()=> {
-        try { const token = await AsyncStorage.getItem('authToken'); if(!token) return; await axios.delete(`${API_BASE_URL}/owner/slot-rules/${target.originalRuleId}`, { headers:{ Authorization:`Bearer ${token}` }}); const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }}); if(res.data?.rules) setExistingRules(res.data.rules); rebuildAppliedToday(); } catch(e) { /* ignore */ } finally { setAppliedToday(p=> p.filter(x=> x.id!==id)); }
+  try { if(target.originalRuleId) { await SlotsService.deleteRule(target.originalRuleId as string); } const res = await SlotsService.listRules(); if(res.data?.rules) setExistingRules(res.data.rules); rebuildAppliedToday(); } catch(e) { /* ignore */ } finally { setAppliedToday(p=> p.filter(x=> x.id!==id)); }
       })();
     } else {
       setAppliedToday(p=> p.filter(x=> x.id!==id));
     }
   };
-  const buildTodayRanges=(indices:number[])=> { if(!indices.length) return []; const sorted=[...indices].sort((a,b)=>a-b); const ranges:any[]=[]; let rs=sorted[0]; let prev=sorted[0]; for(let i=1;i<sorted.length;i++){ if(sorted[i]===prev+1){ prev=sorted[i]; continue;} const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); rs=sorted[i]; prev=sorted[i]; } const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); return ranges; };
+  // moved: buildTodayRanges to utils/slots
   const saveTodayChanges= async ()=> {
     if(stagedToday.length===0 && todayDeletingIds.length===0) return;
     try {
@@ -1222,7 +1213,7 @@ const CreateSlotsScreen: React.FC = () => {
           }
         });
       }
-      await Promise.all(Array.from(deleteIds).map(id=> axios.delete(`${API_BASE_URL}/owner/slot-rules/${id}`, { headers:{ Authorization:`Bearer ${token}` }}).catch(()=> null)));
+  await Promise.all(Array.from(deleteIds).map(id=> SlotsService.deleteRule(id).catch(()=> null)));
       const baseRules:any[]=[];
       // 1) Add PRICE rules as staged
       stagedToday.forEach(st=> {
@@ -1256,9 +1247,9 @@ const CreateSlotsScreen: React.FC = () => {
         });
       }
       if(finalRules.length){
-        await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules: finalRules }, { headers:{ Authorization:`Bearer ${token}` }});
+  await SlotsService.createRules(finalRules as any);
       }
-      const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }});
+  const res = await SlotsService.listRules();
       if(res.data?.rules) setExistingRules(res.data.rules);
       // Build applied list (include pseudo OPEN entries)
       rebuildAppliedToday();
@@ -1298,18 +1289,13 @@ const CreateSlotsScreen: React.FC = () => {
     const days:number[] = []; for(let i=0;i<7;i++){ if(er.days_of_week & (1<<i)) days.push(i+1); }
     setStartDate(er.date_start.slice(0,10)); setEndDate(er.date_end.slice(0,10)); setCustomDays(days); setCustomAction(er.action); setCustomPrice(er.price? String(er.price):''); setCustomExclusions(er.exclusions?.map((d:string)=> d.slice(0,10)).join(',')||'');
     let hours:number[]=[]; if(er.time_ranges && er.time_ranges.length){ er.time_ranges.forEach((tr:any)=> { const [sh]=tr.start.split(':').map(Number); const [eh]=tr.end.split(':').map(Number); for(let x=sh; x<eh; x++) hours.push(x); }); } else { hours=[...HOURS]; }
-    setCustomHours(hours); setEditingRuleId(er._id); setLockOverride(false); (window as any)?.scrollTo?.(0,0);
+    setCustomHours(hours); setEditingRuleId(er._id); setLockOverride(false); scrollToTopWeb();
   };
 
   useEffect(()=> { // fetch existing rules when entering custom mode
     (async()=> {
       if(mode!=='custom') return;
-      try {
-        const token = await AsyncStorage.getItem('authToken');
-        if(!token) return;
-        const res = await axios.get(`${API_BASE_URL}/owner/slot-rules`, { headers:{ Authorization:`Bearer ${token}` }});
-        if(res.data?.rules) setExistingRules(res.data.rules);
-      } catch(e){ /* silent */ }
+      try { const res = await SlotsService.listRules(); if(res.data?.rules) setExistingRules(res.data.rules); } catch(e){ /* silent */ }
     })();
   },[mode]);
 
@@ -1358,19 +1344,7 @@ const CreateSlotsScreen: React.FC = () => {
       setCustomHours(hours);
     }
   };
-  const buildRangesFromHours=(hours:number[])=> {
-    if(!hours.length) return [] as {start:string; end:string;}[];
-    const sorted=[...hours].sort((a,b)=>a-b);
-    const ranges: {start:string; end:string;}[]=[];
-    let rs=sorted[0]; let prev=sorted[0];
-    for(let i=1;i<sorted.length;i++){
-      if(sorted[i]===prev+1){ prev=sorted[i]; continue; }
-      ranges.push({ start: (rs<10?`0${rs}`:rs)+':00', end: ((prev+1)<10?`0${prev+1}`:prev+1)+':00' });
-      rs=sorted[i]; prev=sorted[i];
-    }
-    ranges.push({ start: (rs<10?`0${rs}`:rs)+':00', end: ((prev+1)<10?`0${prev+1}`:prev+1)+':00' });
-    return ranges;
-  };
+  // moved: buildRangesFromHours to utils/slots
   const stageCustomRule = async () => {
     if(!startDate||!endDate){ Alert.alert('Dates','Provide start & end date'); return; }
     if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||!/^\d{4}-\d{2}-\d{2}$/.test(endDate)){ Alert.alert('Dates','Invalid date format'); return; }
@@ -1405,7 +1379,7 @@ const CreateSlotsScreen: React.FC = () => {
           'Conflict',
           `Overlaps existing rule #${i+1}. What do you want to do?`,
           [
-            { text:'View', onPress:()=> { setExpandedRules(prev=> prev.includes(er._id)? prev: [...prev,er._id]); setFocusRuleId(er._id); setTimeout(()=> (document?.getElementById?.('rule-'+er._id)?.scrollIntoView?.({behavior:'smooth'})), 50); } },
+            { text:'View', onPress:()=> { setExpandedRules(prev=> prev.includes(er._id)? prev: [...prev,er._id]); setFocusRuleId(er._id); const t = setTimeout(()=> { if (mountedRef.current) scrollIntoViewWeb('rule-'+er._id, { behavior:'smooth', block:'center' }); }, 50); timeoutsRef.current.push(t); } },
             { text:'Edit Rule', onPress:()=> { setExpandedRules(prev=> prev.includes(er._id)? prev: [...prev,er._id]); setFocusRuleId(er._id); loadExistingRule(er); } },
             { text:'Cancel', style:'cancel' }
           ]
@@ -1444,7 +1418,7 @@ const CreateSlotsScreen: React.FC = () => {
     try {
       const token = await AsyncStorage.getItem('authToken');
       if(token){
-        const resp = await axios.get(`${API_BASE_URL}/owner/slots`, { headers:{ Authorization:`Bearer ${token}` }});
+        const resp = await SlotsService.listSlots();
         if(Array.isArray(resp.data?.slots)){
           const slots = resp.data.slots;
           const conflictSlot = slots.find((s:any)=> {
@@ -1506,7 +1480,7 @@ const CreateSlotsScreen: React.FC = () => {
       try {
         const token = await AsyncStorage.getItem('authToken');
         if(token){
-          await axios.delete(`${API_BASE_URL}/owner/slot-rules/${editingRuleId}`, { headers:{ Authorization:`Bearer ${token}` }});
+          await SlotsService.deleteRule(editingRuleId);
           setExistingRules(prev=> prev.filter(r=> r._id!==editingRuleId));
         }
       } catch(e){ /* ignore delete error */ }
@@ -1541,7 +1515,7 @@ const CreateSlotsScreen: React.FC = () => {
                 const token = await AsyncStorage.getItem('authToken');
                 if(token){
                   // delete all existing rules in parallel
-                  await Promise.all(existingRules.map(er=> axios.delete(`${API_BASE_URL}/owner/slot-rules/${er._id}`, { headers:{ Authorization:`Bearer ${token}` }}).catch(()=> null)));
+                  await Promise.all(existingRules.map(er=> SlotsService.deleteRule(er._id).catch(()=> null)));
                 }
               } catch(e){} finally {
                 setExistingRules([]);
@@ -1605,7 +1579,7 @@ const CreateSlotsScreen: React.FC = () => {
         setBulkDeleting(true);
         const token = await AsyncStorage.getItem('authToken');
         if(token){
-          await Promise.all(selectedExisting.map(id=> axios.delete(`${API_BASE_URL}/owner/slot-rules/${id}`, { headers:{ Authorization:`Bearer ${token}` }}).catch(err=> { console.warn('bulk delete fail', id, err?.response?.status); return null; })));
+          await Promise.all(selectedExisting.map(id=> SlotsService.deleteRule(id).catch(err=> { console.warn('bulk delete fail', id, err?.response?.status); return null; })));
         }
       } catch(e){ console.warn('bulk delete error', e);} finally {
         setExistingRules(prev=> prev.filter(r=> !selectedExisting.includes(r._id)));
@@ -1626,7 +1600,7 @@ const CreateSlotsScreen: React.FC = () => {
         setBulkDeleting(true);
         const token = await AsyncStorage.getItem('authToken');
         if(token){
-          try { await axios.delete(`${API_BASE_URL}/owner/slot-rules/${id}`, { headers:{ Authorization:`Bearer ${token}` }}); } catch(e){ console.warn('single delete fail', id); }
+          try { await SlotsService.deleteRule(id); } catch(e){ console.warn('single delete fail', id); }
         }
       } finally {
         setExistingRules(prev=> prev.filter(r=> r._id!==id));
@@ -1640,11 +1614,7 @@ const CreateSlotsScreen: React.FC = () => {
       { text:'Delete', style:'destructive', onPress: perform }
     ]);
   };
-  const maskFromDays=(days:number[])=> days.reduce((m,d)=> m | (1 << (d-1)),0);
-  const timeOverlap=(a:{start:string; end:string;}, b:{start:string; end:string;})=> {
-    const toMin=(t:string)=> { const [H,M]=t.split(':').map(Number); return H*60+M; };
-    return toMin(a.start) < toMin(b.end) && toMin(b.start) < toMin(a.end);
-  };
+  // moved: maskFromDays, timeOverlap to utils/slots
   const computeConflicts=(staged:CustomStagedRule[])=> {
     // naive compare staged rules with existing rules fetched from backend
     const conflicts:any[]=[];
@@ -1879,7 +1849,10 @@ const CreateSlotsScreen: React.FC = () => {
     setPendingHours([]);
     if(hourEditMode==='closed') setCommitMessage('Selected hours are now CLOSED for all days in this range');
     if(hourEditMode==='price') setCommitMessage('Prices applied to selected hours');
-    setTimeout(()=> setCommitMessage(''), 3500);
+    {
+      const t = setTimeout(()=> { if (mountedRef.current) setCommitMessage(''); }, 3500);
+      timeoutsRef.current.push(t);
+    }
   };
 
   const cancelPending = () => setPendingHours([]);
@@ -1893,98 +1866,17 @@ const CreateSlotsScreen: React.FC = () => {
   setWeekRanges(prev => prev.map(r=> r.id===activeRange.id? { ...r, hourStates:{} }: r));
   };
 
-  const submit = async () => {
-    try {
-      setSubmitting(true);
-      const token = await AsyncStorage.getItem('authToken');
-      if(!token){ Alert.alert('Auth','Missing token'); return; }
-      // Custom mode uses rule engine now
-      if(mode==='custom'){
-        if(!startDate||!endDate){ Alert.alert('Validation','Provide start and end date'); return; }
-  if(new Date(startDate) > new Date(endDate)){ Alert.alert('Validation','Start cannot be after End'); return; }
-        if(customStaged.length===0){ Alert.alert('Rules','Stage at least one rule'); return; }
-        const newRulesPayload:any[] = [];
-        for(const r of customStaged){
-          const payload = {
-            action: r.action,
-            price: r.action==='PRICE'? r.price: undefined,
-            date_start: r.date_start,
-            date_end: r.date_end,
-            days_of_week: maskFromDays(r.days),
-            time_ranges: r.timeRanges,
-            exclusions: r.exclusions,
-            priority: 20
-          };
-          if(r.unit) (payload as any).unit = r.unit; // include unit scoping if defined
-          if(r.id.startsWith('csr')){ // new temporary id
-            newRulesPayload.push(payload);
-          } else {
-            // existing rule update
-            await axios.patch(`${API_BASE_URL}/owner/slot-rules/${r.id}`, payload, { headers:{ Authorization:`Bearer ${token}` }});
-          }
-        }
-        if(newRulesPayload.length){
-          await axios.post(`${API_BASE_URL}/owner/slot-rules`, { rules: newRulesPayload }, { headers:{ Authorization:`Bearer ${token}` }});
-        }
-        const savedCount = customStaged.length;
-  toast.show(`Saved ${savedCount} custom rule(s)`, { kind:'success' });
-  setCustomSuccess(`Saved ${savedCount} rule(s)`);
-  setTimeout(()=> setCustomSuccess(''),3000);
-        setCustomStaged([]); setCustomConflicts([]);
-        return;
-      }
-      const body:any = { mode };
-      // Attach unit generation context if layout enabled and user selected some units
-      if(layoutEnabled && selectedUnitIds.length){
-        body.unitIds = selectedUnitIds;
-        body.includeBundles = includeBundles;
-        body.bundlePricingStrategy = bundlePricingStrategy;
-        if(bundlePricingStrategy==='SUM_MULTIPLIER') body.sumMultiplier = parseFloat(sumMultiplier)||1;
-      }
-      if(mode==='week'){
-        body.durations = [60,120];
-        body.eveningCutoff = '18:00';
-        body.closeHours = [];
-      } else {
-        body.durations = durations;
-        body.eveningCutoff = eveningCutoff;
-        body.closeHours = closeHours;
-      }
-      if(mode==='week'){
-        if(!startDate){ Alert.alert('Validation','Provide start date (YYYY-MM-DD) for week generation'); return; }
-        const cleaned = startDate.trim().replace(/-+/g,'-');
-        if(!/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) { Alert.alert('Validation','Invalid start date format'); return; }
-        body.startDate = cleaned;
-      }
-      if(mode==='today') body.singleDayPricing = singleDayPricing; else body.patternPricing = patternPricing;
-      if(mode==='week' && weekRanges.length){
-        const mr:any[] = [];
-        weekRanges.forEach(r=> {
-          const dayFrom = new Date(r.startDate).getDay();
-          const dayTo = new Date(r.endDate).getDay();
-          const hours = Object.keys(r.hourStates).map(h=> parseInt(h,10)).sort((a,b)=> a-b);
-          if(hours.length===0){
-            mr.push({ fromDayIndex:dayFrom, toDayIndex:dayTo, fromHour:0, toHour:24, prices:{}, close:false });
-          } else {
-            hours.forEach(h=> {
-              const st = r.hourStates[h];
-              mr.push({ fromDayIndex:dayFrom, toDayIndex:dayTo, fromHour:h, toHour:h+1, prices: st.prices||{}, close: !!st.close });
-            });
-          }
-        });
-        body.manageRanges = mr;
-      }
-      await axios.post(`${API_BASE_URL}/owner/slots/generate`, body, { headers:{ Authorization:`Bearer ${token}` }});
-      if(mode==='week'){
-        // lock all existing ranges
-        setWeekRanges(prev=> prev.map(r=> ({...r, locked:true})));
-  toast.show('Week management saved', { kind:'success' });
-      } else {
-  toast.show('Slots generated', { kind:'success' });
-        nav.goBack();
-      }
-    } catch(e:any){ Alert.alert('Error', e.response?.data?.error|| e.message); } finally { setSubmitting(false); }
-  };
+  const { submitting, submit } = useSlotGenerationForm({
+    mode,
+    dates: { startDate, endDate },
+    pricing: { singleDayPricing, patternPricing },
+    options: { durations, eveningCutoff, closeHours },
+    layout: { layoutEnabled, selectedUnitIds, includeBundles, bundlePricingStrategy, sumMultiplier },
+    weekRanges,
+    custom: { customStaged },
+    setters: { setWeekRanges, setCustomStaged, setCustomConflicts, setCustomSuccess },
+    ui: { toast, nav },
+  });
 
   const discountInfo = () => {
     const p30 = parseFloat(singleDayPricing['30']||'0');
@@ -2041,60 +1933,23 @@ const CreateSlotsScreen: React.FC = () => {
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Create Slots</Text>
       {/* Add Other Sports (common for all modes) – moved above Mode */}
-      {layoutEnabled && !layoutLoading && (
-        <View style={{marginTop:10}}>
-          {!showAddSport && (
-            <TouchableOpacity
-              onPress={()=> setShowAddSport(true)}
-              style={[styles.modeBtnSmall,{alignSelf:'flex-start', backgroundColor:'#1565c0', borderColor:'#0d47a1'}]}
-            >
-              <Text style={styles.modeBtnSmallText}>{optionalSportsAdded.length? 'Manage Sports':'Add Other Sports'}</Text>
-            </TouchableOpacity>
-          )}
-          {showAddSport && (
-            <View style={{marginTop:8, padding:12, backgroundColor:'#f5f8fa', borderRadius:12, borderWidth:1, borderColor:'#d0d7de', gap:14}}>
-              {['cricket_nets','badminton','swimming'].map(sp=> {
-                const label = sp==='cricket_nets'? 'Cricket Nets' : sp==='badminton'? 'Badminton Courts' : 'Swimming Pool';
-                const added = !!sportDisplayCounts[sp];
-                return (
-                  <View key={sp} style={{gap:6}}>
-                    <Text style={{fontSize:12, fontWeight:'600'}}>{label}</Text>
-                    {sp==='swimming'? (
-                      <TouchableOpacity disabled={added} onPress={()=> setSportDisplayCounts(c=> ({...c, [sp]:1}))} style={[styles.modeBtnSmall, added && {opacity:0.5}]}>
-                        <Text style={styles.modeBtnSmallText}>{added? 'Added':'Add'}</Text>
-                      </TouchableOpacity>
-                    ) : (
-                      <View style={{flexDirection:'row', flexWrap:'wrap', gap:6}}>
-                        {[1,2,3,4].map(n=> (
-                          <TouchableOpacity key={n} onPress={()=> setSportDisplayCounts(c=> ({...c, [sp]: n}))} style={([styles.unitChip, sportDisplayCounts[sp]===n && styles.unitChipActive]).filter(Boolean)}>
-                            <Text style={[styles.unitChipText, sportDisplayCounts[sp]===n && {color:'#fff'}]}>{n}</Text>
-                          </TouchableOpacity>
-                        ))}
-                        {!added && (
-                          <TouchableOpacity onPress={()=> !sportDisplayCounts[sp] && setSportDisplayCounts(c=> ({...c, [sp]:1}))} style={[styles.modeBtnSmall,{backgroundColor:'#2e7d32', borderColor:'#1b5e20'}]}>
-                            <Text style={styles.modeBtnSmallText}>Add</Text>
-                          </TouchableOpacity>
-                        )}
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
-              <View style={{flexDirection:'row', justifyContent:'flex-end'}}>
-                <TouchableOpacity onPress={()=> setShowAddSport(false)} style={styles.modeBtnSmall}><Text style={styles.modeBtnSmallText}>Close</Text></TouchableOpacity>
-              </View>
-            </View>
-          )}
-        </View>
-      )}
-      <Text style={styles.label}>Mode</Text>
-      <View style={styles.rowWrap}>
-        {['today','week','custom'].map(m=> (
-          <TouchableOpacity key={m} style={([styles.modeBtn, mode===m && styles.modeBtnActive]).filter(Boolean)} onPress={()=> setMode(m as any)}>
-            <Text style={styles.modeText}>{m}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <SportsManager
+        styles={styles}
+        layoutEnabled={layoutEnabled}
+        layoutLoading={layoutLoading}
+        sportDisplayCounts={sportDisplayCounts}
+        setSportDisplayCounts={setSportDisplayCounts}
+        showAddSport={showAddSport}
+        setShowAddSport={(b)=> setShowAddSport(b)}
+        optionalSportsAdded={optionalSportsAdded}
+        includeBundles={includeBundles}
+        setIncludeBundles={(b)=> setIncludeBundles(b)}
+        bundlePricingStrategy={bundlePricingStrategy}
+        setBundlePricingStrategy={(v)=> setBundlePricingStrategy(v)}
+        sumMultiplier={sumMultiplier}
+        setSumMultiplier={(v)=> setSumMultiplier(v)}
+      />
+      <ModeSelector mode={mode} setMode={setMode as any} styles={styles} />
 
       {!layoutEnabled && !layoutLoading && (
         <View style={[styles.section,{marginTop:16, borderColor:'#c62828', backgroundColor:'#fff5f5'}]}>
@@ -2105,13 +1960,12 @@ const CreateSlotsScreen: React.FC = () => {
             style={([styles.modeBtnSmall,{marginTop:10, alignSelf:'flex-start', backgroundColor:'#c62828', borderColor:'#8e0000'}])}
             onPress={async ()=> {
               try {
-                const token = await AsyncStorage.getItem('authToken'); if(!token) return;
-                const res = await axios.post(`${API_BASE_URL}/owner/layout/enable`, {}, { headers:{ Authorization:`Bearer ${token}` }});
+                const res = await SlotsService.layoutEnable();
                 if(res.data?.layoutEnabled){
                   setLayoutEnabled(true);
                   // refetch units
                   try {
-                    const ures = await axios.get(`${API_BASE_URL}/owner/layout/units`, { headers:{ Authorization:`Bearer ${token}` }});
+                    const ures = await SlotsService.listUnits();
                     if(Array.isArray(ures.data?.units)){
                       setLayoutUnits(ures.data.units);
                       const atomic = ures.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
@@ -2172,8 +2026,7 @@ const CreateSlotsScreen: React.FC = () => {
                         }
                         try {
                           setApplyingTemplate(true);
-                          const token = await AsyncStorage.getItem('authToken'); if(!token) return;
-                          const res = await axios.post(`${API_BASE_URL}/owner/layout/apply-template`, { sport: sp }, { headers:{ Authorization:`Bearer ${token}` }});
+                          const res = await SlotsService.layoutApplyTemplate(sp);
                           if(res.data?.pricingPreset){
                             setPatternPricing((p:any)=> ({
                               weekday:{
@@ -2193,7 +2046,7 @@ const CreateSlotsScreen: React.FC = () => {
                           setLastTemplate(sp);
                           toast.show(res.data?.alreadyApplied? 'Template already applied earlier – pricing refreshed':'Template applied', { kind: res.data?.alreadyApplied? 'info':'success' });
                           try {
-                            const unitsRes = await axios.get(`${API_BASE_URL}/owner/layout/units`, { headers:{ Authorization:`Bearer ${token}` }});
+                            const unitsRes = await SlotsService.listUnits();
                             if(Array.isArray(unitsRes.data?.units)){
                               setLayoutUnits(unitsRes.data.units);
                               const atomic = unitsRes.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
@@ -2234,68 +2087,22 @@ const CreateSlotsScreen: React.FC = () => {
             <TouchableOpacity style={styles.modeBtnSmall} onPress={()=> setSelectedUnitIds([])}><Text style={styles.modeBtnSmallText}>Clear</Text></TouchableOpacity>
           </View>
           {/* Sport filter chips (restricted to added sports) */}
-          {(() => {
-            const labelFor = (sk:string) => sk==='football'? 'turf' : (sk==='cricket_nets'? 'cricket':'badminton');
-            const sportVals = distinctSports; // already filtered
-            if(sportVals.length<=1) return null; // no need filter bar when only football
-            return (
-              <View style={[styles.rowWrap,{marginTop:10}]}> 
-                <TouchableOpacity onPress={()=> setSelectedSports([])} style={([styles.modeBtnSmall, selectedSports.length===0 && styles.modeBtnSmallActive]).filter(Boolean)}>
-                  <Text style={styles.modeBtnSmallText}>All Sports</Text>
-                </TouchableOpacity>
-                {sportVals.map(sk=> {
-                  const active = selectedSports.includes(sk);
-                  return (
-                    <TouchableOpacity key={sk} onPress={()=> setSelectedSports(prev=> active? prev.filter(s=> s!==sk) : [...prev, sk])} style={([styles.modeBtnSmall, active && styles.modeBtnSmallActive]).filter(Boolean)}>
-                      <Text style={styles.modeBtnSmallText}>{labelFor(sk)}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            );
-          })()}
-          <View style={styles.rowWrap}>
-            {(() => {
-              // Build filtered list that hides un-added sports and enforces per-sport count limits
-              // IMPORTANT: use normalized sportKey for filtering; raw metadata.sport may be 'cricket'
-              // while selectedSports contains normalized key 'cricket_nets', causing empty results.
-              const source = selectedSports.length
-                ? layoutUnits.filter(u=> selectedSports.includes(sportKey(u.metadata?.sport)||''))
-                : layoutUnits;
-              const filtered = source.filter(u=> {
-                // Football split visibility rules
-                if(['HALF_A','HALF_B','FULL'].includes(u.code) && !footballSplitActive) return false;
-                if(u.code==='TURF_MAIN' && footballSplitActive) return false;
-                const sp = sportKey(u.metadata?.sport);
-                // Hide any non-football sport not explicitly added
-                if(sp && sp !== 'football' && !sportDisplayCounts[sp]) return false;
-                if(u.kind==='BUNDLE') {
-                  // For bundles ensure sport added (except football which is always present)
-                  return !(sp && sp !== 'football' && !sportDisplayCounts[sp]);
-                }
-                // Enforce count limit per sport (except football which we always show all active relevant units subject to split rules above)
-                if(sp && sp !== 'football') {
-                  const limit = sportDisplayCounts[sp];
-                  if(!limit) return false; // not added (safety)
-                  const m = /(\d+)/.exec(u.name||'');
-                  if(m) {
-                    const idx = parseInt(m[1],10);
-                    if(idx > limit) return false;
-                  }
-                }
-                return true;
-              });
-              return filtered.map(u=> {
-                const sel = selectedUnitIds.includes(u._id);
-                const isBundle = u.kind==='BUNDLE';
-                return (
-                  <TouchableOpacity key={u._id} onPress={()=> toggleSelectUnit(u._id)} style={([styles.unitChip, sel && styles.unitChipActive, isBundle && {borderStyle:'dashed'}]).filter(Boolean)}> 
-                    <Text style={[styles.unitChipText, sel && {color:'#fff'}]}>{u.name || (u.label||u._id.slice(-4))}{isBundle? ' (B)': ''}</Text>
-                  </TouchableOpacity>
-                );
-              });
-            })()}
-          </View>
+          <UnitsFilterChips
+            styles={styles}
+            distinctSports={distinctSports}
+            selectedSports={selectedSports}
+            setSelectedSports={setSelectedSports}
+          />
+          <UnitsGrid
+            styles={styles}
+            layoutUnits={layoutUnits}
+            selectedUnitIds={selectedUnitIds}
+            sportDisplayCounts={sportDisplayCounts}
+            footballSplitActive={footballSplitActive}
+            sportKey={sportKey}
+            selectedSports={selectedSports}
+            toggleSelectUnit={toggleSelectUnit}
+          />
           <View style={{marginTop:14}}>
             {false && (
               <>
@@ -2336,7 +2143,7 @@ const CreateSlotsScreen: React.FC = () => {
           <Text style={[styles.subTitle,{color:'#fff'}]}>Stadium View</Text>
           {mode==='week' && (
             <View style={{marginTop:8}}>
-              <WeekSlotsPanel
+              <WeekRangesManager
                 styles={styles}
                 parsedStart={parsedStart}
                 startDate={startDate}
@@ -2383,7 +2190,7 @@ const CreateSlotsScreen: React.FC = () => {
                   editingTodayId={weekEditingId}
                   appliedToday={[]}
                   showTodayEditor={weekSelected.length>0}
-                  setShowTodayEditor={(b)=> { /* reuse implicit behaviour: no-op */ }}
+                  setShowTodayEditor={(_b: boolean)=> { /* reuse implicit behaviour: no-op */ }}
                   setTodayEditorMode={setWeekEditorMode as any}
                   setTodayPriceInput={setWeekPriceInput}
                   setTodayBasePrice={setWeekBasePrice}
@@ -2446,7 +2253,7 @@ const CreateSlotsScreen: React.FC = () => {
                 setTodayEditorMode={setTodayEditorMode}
                 setTodayPriceInput={setTodayPriceInput}
                 setTodayBasePrice={setTodayBasePrice}
-                quickSetBasePriceValue={(v)=> { setTodayBasePrice(v); setTimeout(()=> quickSetBasePrice(), 0); }}
+                quickSetBasePriceValue={(v: string)=> { setTodayBasePrice(v); const t = setTimeout(()=> { if (mountedRef.current) quickSetBasePrice(); }, 0); timeoutsRef.current.push(t); }}
                 setHalfBasePrice={setHalfBasePrice}
                 setFullBasePrice={setFullBasePrice}
                 setTodayPriceHalfInput={setTodayPriceHalfInput}
@@ -2555,31 +2362,22 @@ const CreateSlotsScreen: React.FC = () => {
             />
           )}
           {slotLoading && <ActivityIndicator size="small" color="#fff" style={{marginTop:8}} />}
-          <View style={{flexDirection:'row', flexWrap:'wrap', gap:12, marginTop:14}}>
-            {/* Time Blocks toggle removed */}
-            {mode==='custom' && (
-              <View style={styles.toggleRow}><Text style={styles.toggleLabel}>Heatmap</Text><Switch value={showHeatmap} onValueChange={setShowHeatmap} /></View>
-            )}
-            {/* Apply All Units toggle removed */}
-            {(mode==='custom' && startDate && endDate) && (
-              <View style={styles.toggleRow}><Text style={styles.toggleLabel}>Multi-Day</Text><Switch value={showMultiTimeline} onValueChange={setShowMultiTimeline} /></View>
-            )}
-            {mode==='custom' && (
-              <View style={styles.toggleRow}><Text style={styles.toggleLabel}>Calendar</Text><Switch value={showCalendar} onValueChange={setShowCalendar} /></View>
-            )}
-            {mode==='custom' && (
-              <View style={styles.toggleRow}>
-                <TouchableOpacity onPress={()=> setQuickActionMode(m=> m==='CLOSE'?'PRICE':'CLOSE')}><Text style={[styles.toggleLabel,{textDecorationLine:'underline'}]}>{quickActionMode==='CLOSE'? 'Quick: Close':'Quick: Price'}</Text></TouchableOpacity>
-              </View>
-            )}
-          </View>
-          {mode==='custom' && quickActionMode==='PRICE' && (
-            <View style={{marginTop:10, flexDirection:'row', alignItems:'center', gap:8}}>
-              <Text style={{color:'#90caf9', fontSize:11, fontWeight:'600'}}>Quick Price</Text>
-              <TextInput value={quickPrice} onChangeText={setQuickPrice} keyboardType='numeric' placeholder='₹' style={[styles.input,{flex:0,width:100, backgroundColor:'#17364d', color:'#fff', borderColor:'#275372', height:36, marginTop:0}]} />
-              <Text style={{color:'#4fc3f7', fontSize:10}}>(Double-tap hour block)</Text>
-            </View>
-          )}
+          <StadiumToggles
+            styles={styles}
+            mode={mode}
+            showHeatmap={showHeatmap}
+            setShowHeatmap={setShowHeatmap}
+            showMultiTimeline={showMultiTimeline}
+            setShowMultiTimeline={setShowMultiTimeline}
+            startDate={startDate}
+            endDate={endDate}
+            showCalendar={showCalendar}
+            setShowCalendar={setShowCalendar}
+            quickActionMode={quickActionMode}
+            setQuickActionMode={(v)=> setQuickActionMode(v)}
+            quickPrice={quickPrice}
+            setQuickPrice={(v)=> setQuickPrice(v)}
+          />
           {/* Quick action buttons removed */}
           {mode==='custom' && (
             <StadiumDashboard weekUtilizationPct={utilizationPct} revenueGoal={revenueGoal} revenueActual={revenueActual} />
@@ -2592,86 +2390,33 @@ const CreateSlotsScreen: React.FC = () => {
             </View>
           )}
           {mode==='custom' && <LegendBar compact />}
-          {showMultiTimeline && dateList.length>0 && (
-            <View style={{marginTop:18}}>
-              <Text style={{color:'#fff', fontSize:13, fontWeight:'700'}}>Multi-Day Timeline</Text>
-              <ScrollView horizontal style={{marginTop:10}} showsHorizontalScrollIndicator={false}>
-                <View>
-                  {/* Header Row */}
-                  <View style={{flexDirection:'row', marginLeft:90}}>
-                    {dateList.map(d=> {
-                      const dt = new Date(d);
-                      const lbl = dt.toLocaleDateString(undefined,{ weekday:'short', month:'short', day:'numeric'});
-                      return (
-                        <View key={d} style={{width:90, paddingVertical:4, paddingHorizontal:4}}>
-                          <Text style={{color:'#fff', fontSize:10, fontWeight:'600', textAlign:'center'}}>{lbl}</Text>
-                        </View>
-                      );
-                    })}
-                  </View>
-                  {/* Unit Rows */}
-                  {canvasUnits.map(u=> {
-                    const unitDates = perUnitPerDate[u.id] || {};
-                    return (
-                      <View key={u.id} style={{flexDirection:'row', alignItems:'center'}}>
-                        <View style={{width:90, paddingVertical:6, paddingRight:6}}>
-                          <Text style={{color:'#fff', fontSize:11, fontWeight:'600'}} numberOfLines={1}>{u.name}</Text>
-                        </View>
-                        {dateList.map(d=> {
-                          const stats = unitDates[d];
-                          const occ = stats? (stats.booked + stats.reserved)/Math.max(1,stats.total) : 0;
-                          const col = stats? occupancyColor(occ) : 'rgba(255,255,255,0.08)';
-                          return (
-                            <TouchableOpacity
-                              key={u.id+':'+d}
-                              onPress={()=> {
-                                // open first hour (0) for that date for now
-                                setSlotDetail({ unitId:u.id, hour:0, date:d });
-                              }}
-                              style={{width:90, height:42, padding:4, borderWidth:1, borderColor:'#1d4262', backgroundColor:'#0e2234'}}>
-                              <View style={{flex:1, backgroundColor:col, borderRadius:6, alignItems:'center', justifyContent:'center'}}>
-                                {stats ? (
-                                  <Text style={{color:'#fff', fontSize:10, fontWeight:'600'}}>{Math.round(occ*100)}%</Text>
-                                ) : (
-                                  <Text style={{color:'#78909c', fontSize:9}}>—</Text>
-                                )}
-                              </View>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    );
-                  })}
-                </View>
-              </ScrollView>
-              <Text style={{color:'#90caf9', fontSize:10, marginTop:6}}>Percent = (booked+reserved)/total slots for date. Tap cell to open details (hour 0).</Text>
-            </View>
-          )}
+          <MultiDayTimeline
+            styles={styles}
+            show={showMultiTimeline}
+            dateList={dateList}
+            canvasUnits={canvasUnits as any}
+            perUnitPerDate={perUnitPerDate}
+            occupancyColor={occupancyColor}
+            setSlotDetail={(v)=> setSlotDetail(v)}
+          />
           {/* Removed per request: unit status green badges */}
         </View>
       )}
     {(mode==='custom') && (
-        <View style={styles.row}>
-      <TextInput style={styles.input} placeholder='Start YYYY-MM-DD' value={startDate} onChangeText={setStartDate}/>
-      <TextInput style={styles.input} placeholder='End YYYY-MM-DD' value={endDate} onChangeText={setEndDate}/>
+        <DateInputs styles={styles} startDate={startDate} endDate={endDate} setStartDate={setStartDate} setEndDate={setEndDate}>
           {/* Interactive canvas unit selection sync */}
-      {(
-            <View style={{marginTop:18}}>
-              <FieldCanvas
-                units={(multiSportGridMode? []: canvasUnits).map(u=> ({...u, selected: selectedUnitIds.includes(u.id)}))}
-                onSelect={(id:string)=> {
-                  // Reuse toggleSelectUnit so bundle+child logic stays consistent
-                  toggleSelectUnit(id);
-                }}
-                width={560}
-                height={260}
-                heatmapEnabled={showHeatmap}
-                heatmapCounts={{}}
-                showTimeBlocks={false}
-              />
-            </View>
-          )}
-        </View>
+          <View style={{marginTop:18}}>
+            <FieldCanvas
+              units={(multiSportGridMode? []: canvasUnits).map(u=> ({...u, selected: selectedUnitIds.includes(u.id)}))}
+              onSelect={(id:string)=> toggleSelectUnit(id)}
+              width={560}
+              height={260}
+              heatmapEnabled={showHeatmap}
+              heatmapCounts={{}}
+              showTimeBlocks={false}
+            />
+          </View>
+        </DateInputs>
       )}
   {mode==='today' && !layoutEnabled && (
         <TodaySlotsPanel
@@ -2765,9 +2510,7 @@ const CreateSlotsScreen: React.FC = () => {
 
 
       {!(mode==='today' && layoutEnabled) && (
-        <TouchableOpacity disabled={submitting || (mode==='week' && weekRanges.length>0 && weekRanges.every(r=> r.locked)) || (mode==='custom' && customStaged.length===0)} style={([styles.submitBtn, (submitting || (mode==='week' && weekRanges.length>0 && weekRanges.every(r=> r.locked)) || (mode==='custom' && customStaged.length===0)) && {opacity:0.5}]).filter(Boolean)} onPress={submit}>
-          <Text style={styles.submitText}>{submitting? 'Submitting...' : (mode==='week'? (weekRanges.length>0 && weekRanges.every(r=> r.locked)? 'Saved':'Save') : (mode==='custom'? (customStaged.length? 'Save Rules':'Add a Rule First'):'Generate Slots'))}</Text>
-        </TouchableOpacity>
+        <SubmitBar styles={styles} mode={mode} submitting={submitting} weekRanges={weekRanges as any} customStagedLen={customStaged.length} onPress={submit} />
       )}
       {mode==='week' && weekRanges.length>0 && weekRanges.every(r=> r.locked) && (
         <Text style={{marginTop:8, fontSize:12, color:'#d32f2f', fontWeight:'600'}}>All ranges locked. Add a new range to extend or edit in My Slots.</Text>

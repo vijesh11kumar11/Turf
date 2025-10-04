@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert } from 'react-native';
-import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../config/env';
+import api from '../services/api';
 
 const NotificationFeed = () => {
   const [notifications, setNotifications] = useState<any[]>([]);
@@ -12,9 +11,7 @@ const NotificationFeed = () => {
   const fetchNotifications = async () => {
     try {
       const token = await AsyncStorage.getItem('authToken');
-      const res = await axios.get(`${API_BASE_URL}/user/notifications`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.get(`/user/notifications`);
       setNotifications(res.data.notifications);
     } catch (err) {
       console.error('Error loading notifications:', err);
@@ -27,9 +24,7 @@ const NotificationFeed = () => {
   const markAsRead = async (notificationId: string) => {
     try {
       const token = await AsyncStorage.getItem('authToken');
-      await axios.patch(`${API_BASE_URL}/user/notifications/${notificationId}/read`, null, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await api.patch(`/user/notifications/${notificationId}/read`, null);
 
       // Update state to mark the notification as read
       setNotifications((prevNotifications) =>
@@ -51,9 +46,7 @@ const NotificationFeed = () => {
       const token = await AsyncStorage.getItem('authToken');
       const inviteId = typeof inviteRef === 'string' ? inviteRef : inviteRef?._id;
       if (!inviteId) throw new Error('Invalid invite id');
-      await axios.post(`${API_BASE_URL}/community/invites/${inviteId}/respond`, { action }, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await api.post(`/community/invites/${inviteId}/respond`, { action });
       // Mark notification as read and optionally update message
       setNotifications(prev => prev.map(n => n._id === notificationId ? { 
         ...n, 

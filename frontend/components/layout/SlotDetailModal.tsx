@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
-import axios from 'axios';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL } from '../../config/env';
+import api from '../../services/api';
 
 interface Props {
   visible: boolean;
@@ -32,7 +30,7 @@ const SlotDetailModal: React.FC<Props> = ({ visible, onClose, unitName, unitId, 
       for(const dur of DURATIONS_PREVIEW){
         const time = hh+':00'; // hour start
         try {
-          const res = await axios.get(`${API_BASE_URL}/owner/slot-rules/evaluate`, { params:{ date: dateStr, time, unitId } });
+          const res = await api.get(`/owner/slot-rules/evaluate`, { params:{ date: dateStr, time, unitId } });
           results.push({ duration: dur, action: res.data?.action, price: res.data?.price });
         } catch(e:any){ results.push({ duration: dur, error: e.response?.data?.error || e.message }); }
       }

@@ -22,7 +22,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
+import api from '../services/api';
 import { API_BASE_URL } from '../config/env';
 
 
@@ -112,16 +112,7 @@ const PostViewScreen: React.FC<PostViewScreenProps> = ({ navigation, route }) =>
   const loadPost = async () => {
     try {
       setLoading(true);
-      const token = await AsyncStorage.getItem('authToken');
-     
-      const response = await axios.get(
-        `${API_BASE_URL}/turf/posts/${postId}`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      const response = await api.get(`/turf/posts/${postId}`);
 
 
       if (response.data.success) {
@@ -148,20 +139,15 @@ const PostViewScreen: React.FC<PostViewScreenProps> = ({ navigation, route }) =>
 
   const handleLike = async () => {
     try {
-      const token = await AsyncStorage.getItem('authToken');
+  const token = await AsyncStorage.getItem('authToken');
       const ownerId = await AsyncStorage.getItem('ownerId');
       const userId = await AsyncStorage.getItem('userId');
       const currentId = ownerId || userId;
 
 
-      const response = await axios.post(
-        `${API_BASE_URL}/turf/posts/${postId}/like`,
+      const response = await api.post(
+        `/turf/posts/${postId}/like`,
         { userId: currentId },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
       );
 
 
@@ -188,16 +174,11 @@ const PostViewScreen: React.FC<PostViewScreenProps> = ({ navigation, route }) =>
       const currentId = ownerId || userId;
 
 
-      const response = await axios.post(
-        `${API_BASE_URL}/turf/posts/${postId}/comment`,
+      const response = await api.post(
+        `/turf/posts/${postId}/comment`,
         {
           userId: currentId,
           text: comment.trim()
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
         }
       );
 
@@ -225,13 +206,8 @@ const PostViewScreen: React.FC<PostViewScreenProps> = ({ navigation, route }) =>
       const currentId = ownerId || userId;
 
 
-      const response = await axios.get(
-        `${API_BASE_URL}/follow/${currentId}/followers`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
+      const response = await api.get(
+        `/follow/${currentId}/followers`
       );
 
 
@@ -273,16 +249,11 @@ const PostViewScreen: React.FC<PostViewScreenProps> = ({ navigation, route }) =>
       const currentId = ownerId || userId;
 
 
-      const response = await axios.post(
-        `${API_BASE_URL}/turf/posts/${postId}/share`,
+      const response = await api.post(
+        `/turf/posts/${postId}/share`,
         {
           fromUserId: currentId,
           toUserIds: selectedFollowers
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
         }
       );
 
