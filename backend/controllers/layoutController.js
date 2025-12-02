@@ -14,8 +14,13 @@ async function getOwnerModel(ownerJwt){
 exports.enableLayout = async (req,res)=> {
   try {
     const ownerModel = await getOwnerModel(req.user);
-    const turf = await Turf.findById(ownerModel.turf);
-    if(!turf) return res.status(404).json({ error:'Turf not found' });
+    let turf = await Turf.findById(ownerModel.turf);
+    if(!turf) {
+      turf = new Turf({ turfName: ownerModel.turfName || 'My Turf', layoutEnabled: true });
+      await turf.save();
+      ownerModel.turf = turf._id;
+      await ownerModel.save();
+    }
     if(!turf.layoutEnabled){
       turf.layoutEnabled = true;
       turf.layoutVersion = (turf.layoutVersion||0)+1;
@@ -62,10 +67,25 @@ exports.createUnit = async (req,res)=> {
 exports.listUnits = async (req,res)=> {
   try {
     const ownerModel = await getOwnerModel(req.user);
-    const turf = await Turf.findById(ownerModel.turf);
-    if(!turf) return res.status(404).json({ error:'Turf not found' });
+    let turf = await Turf.findById(ownerModel.turf);
+    
+    // Auto-create turf if it doesn't exist
+    if(!turf) {
+      turf = new Turf({ 
+        turfName: ownerModel.turfName || 'My Turf',
+        layoutEnabled: true // Enable layout by default for new turfs
+      });
+      await turf.save();
+      ownerModel.turf = turf._id;
+      await ownerModel.save();
+    }
+    
   const units = await TurfUnit.find({ turf: turf._id }).sort({ kind:1, order:1, name:1 });
-  res.json({ success:true, layoutEnabled: turf.layoutEnabled, revenueGoal: turf.revenueGoal||0, appliedTemplate: turf.appliedTemplate||null, units });
+  
+  // Convert sportDisplayCounts Map to plain object
+  const sportDisplayCounts = turf.sportDisplayCounts ? Object.fromEntries(turf.sportDisplayCounts) : { football: 1 };
+  
+  res.json({ success:true, layoutEnabled: turf.layoutEnabled !== false, revenueGoal: turf.revenueGoal||0, appliedTemplate: turf.appliedTemplate||null, sportDisplayCounts, units });
   } catch(e){ res.status(400).json({ error: e.message }); }
 };
 
@@ -121,8 +141,13 @@ exports.deleteUnit = async (req,res)=> {
 exports.applySportTemplate = async (req,res)=> {
   try {
     const ownerModel = await getOwnerModel(req.user);
-    const turf = await Turf.findById(ownerModel.turf);
-    if(!turf) return res.status(404).json({ error:'Turf not found' });
+    let turf = await Turf.findById(ownerModel.turf);
+    if(!turf) {
+      turf = new Turf({ turfName: ownerModel.turfName || 'My Turf', layoutEnabled: true });
+      await turf.save();
+      ownerModel.turf = turf._id;
+      await ownerModel.save();
+    }
     if(!turf.layoutEnabled) return res.status(400).json({ error:'Enable layout first' });
     const { sport } = req.body || {};
     const allowed = ['football','cricket_nets','badminton'];
@@ -184,8 +209,13 @@ exports.applySportTemplate = async (req,res)=> {
 exports.splitFootball = async (req,res)=> {
   try {
     const ownerModel = await getOwnerModel(req.user);
-    const turf = await Turf.findById(ownerModel.turf);
-    if(!turf) return res.status(404).json({ error:'Turf not found' });
+    let turf = await Turf.findById(ownerModel.turf);
+    if(!turf) {
+      turf = new Turf({ turfName: ownerModel.turfName || 'My Turf', layoutEnabled: true });
+      await turf.save();
+      ownerModel.turf = turf._id;
+      await ownerModel.save();
+    }
     if(!turf.layoutEnabled) return res.status(400).json({ error:'Enable layout first' });
 
     // Fetch existing relevant units
@@ -229,8 +259,13 @@ exports.splitFootball = async (req,res)=> {
 exports.mergeFootball = async (req,res)=> {
   try {
     const ownerModel = await getOwnerModel(req.user);
-    const turf = await Turf.findById(ownerModel.turf);
-    if(!turf) return res.status(404).json({ error:'Turf not found' });
+    let turf = await Turf.findById(ownerModel.turf);
+    if(!turf) {
+      turf = new Turf({ turfName: ownerModel.turfName || 'My Turf', layoutEnabled: true });
+      await turf.save();
+      ownerModel.turf = turf._id;
+      await ownerModel.save();
+    }
     if(!turf.layoutEnabled) return res.status(400).json({ error:'Enable layout first' });
     const units = await TurfUnit.find({ turf: turf._id, code: { $in:['HALF_A','HALF_B','FULL','TURF_MAIN'] } });
     const halves = units.filter(u=> ['HALF_A','HALF_B','FULL'].includes(u.code));
@@ -253,5 +288,36 @@ exports.mergeFootball = async (req,res)=> {
     halves.forEach(u=> { u.active = false; });
     await Promise.all([...halves.map(u=> u.save()), singleUnit.save()]);
     res.json({ success:true, mode:'single', deactivated: halves.map(u=> ({ id:u._id, code:u.code })), activated: { id: singleUnit._id, code: singleUnit.code } });
+  } catch(e){ res.status(400).json({ error: e.message }); }
+};
+
+// Save sport display counts (which sports are added and their quantities)
+// POST /owner/layout/sport-counts
+exports.saveSportDisplayCounts = async (req,res)=> {
+  try {
+    const ownerModel = await getOwnerModel(req.user);
+    let turf = await Turf.findById(ownerModel.turf);
+    
+    // Auto-create turf if it doesn't exist
+    if(!turf) {
+      turf = new Turf({ 
+        turfName: ownerModel.turfName || 'My Turf',
+        layoutEnabled: true
+      });
+      await turf.save();
+      ownerModel.turf = turf._id;
+      await ownerModel.save();
+    }
+    
+    const { sportDisplayCounts } = req.body;
+    if(!sportDisplayCounts || typeof sportDisplayCounts !== 'object') {
+      return res.status(400).json({ error: 'sportDisplayCounts object required' });
+    }
+    
+    // Convert plain object to Map for storage
+    turf.sportDisplayCounts = new Map(Object.entries(sportDisplayCounts));
+    await turf.save();
+    
+    res.json({ success: true, sportDisplayCounts: Object.fromEntries(turf.sportDisplayCounts) });
   } catch(e){ res.status(400).json({ error: e.message }); }
 };

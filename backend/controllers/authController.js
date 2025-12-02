@@ -252,24 +252,28 @@ exports.checkUsername = async (req, res) => {
   }
 };
 
-// Owner email/password login
+// Owner email/password login (supports email OR phone)
 exports.ownerLogin = async (req, res) => {
   try {
     const { email, password } = req.body;
-    console.log('🔑 Owner login attempt:', { email, password: '****' });
+    const identifier = email; // Keep variable name for backward compatibility
+    console.log('🔑 Owner login attempt:', { identifier, password: '****' });
 
-    if (!email || !password) {
-      console.log('❌ Missing email or password');
-      return res.status(400).json({ error: 'Email and password are required' });
+    if (!identifier || !password) {
+      console.log('❌ Missing identifier or password');
+      return res.status(400).json({ error: 'Email/Phone and password are required' });
     }
 
-    // Find owner by email
-    const owner = await Owner.findOne({ email });
+    // Determine if identifier is email or phone
+    const isPhone = /^\d+$/.test(identifier);
+    
+    // Find owner by email OR phone
+    const owner = await Owner.findOne(isPhone ? { phone: identifier } : { email: identifier });
     console.log('👤 Found owner:', owner ? `${owner.email} (verified: ${owner.verified})` : 'Not found');
     
     if (!owner) {
       console.log('❌ Owner not found');
-      return res.status(401).json({ error: 'Invalid email or password' });
+      return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     // Check if owner is verified
@@ -290,7 +294,7 @@ exports.ownerLogin = async (req, res) => {
     }
     if(!valid){
       console.log('❌ Password mismatch');
-      return res.status(401).json({ error: 'Invalid email or password' });
+      return res.status(401).json({ error: 'Invalid credentials' });
     }
     // If legacy plaintext, upgrade to hash silently
     if(!/^\$2[aby]\$\d+\$/.test(stored)){

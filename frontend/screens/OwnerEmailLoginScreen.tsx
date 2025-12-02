@@ -18,7 +18,7 @@ const OwnerEmailLoginScreen = () => {
 
 
   const handleLogin = async () => {
-    if (!email) return Alert.alert('Error', 'Email is required');
+    if (!email) return Alert.alert('Error', 'Email or Phone is required');
     if (!password) return Alert.alert('Error', 'Password is required');
 
 
@@ -68,13 +68,13 @@ const OwnerEmailLoginScreen = () => {
       
       <View style={styles.content}>
         <Text style={styles.title}>Owner Login</Text>
-        <Text style={styles.subtitle}>Enter your email and password to login</Text>
+        <Text style={styles.subtitle}>Enter your email or phone and password to login</Text>
 
 
       <TextInput
         style={styles.input}
-        placeholder="Email Address"
-        keyboardType="email-address"
+        placeholder="Email or Phone Number"
+        keyboardType="default"
         autoCapitalize="none"
         value={email}
         onChangeText={setEmail}

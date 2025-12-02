@@ -18,6 +18,8 @@ export const isValidISODate = (s?: string) => {
 export const formatRulePreview = (r: {
   action: 'CLOSE' | 'PRICE';
   price?: number;
+  priceHalf?: number;
+  priceFull?: number;
   date_start: string;
   date_end: string;
   days: number[]; // 1..7 Mon..Sun
@@ -36,9 +38,21 @@ export const formatRulePreview = (r: {
   const ranges = r.timeRanges
     .map((tr) => tr.start.replace(':00', '') + '-' + tr.end.replace(':00', ''))
     .join(' • ');
-  return `${r.date_start === r.date_end ? r.date_start : `${r.date_start}→${r.date_end}`} • ${dayLabel} • ${ranges} • ${r.action}${
-    r.action === 'PRICE' && r.price ? ' ₹' + r.price : ''
-  }`;
+  
+  let priceLabel = '';
+  if (r.action === 'PRICE') {
+    if (r.priceHalf !== undefined || r.priceFull !== undefined) {
+      // Split pricing
+      const halfLabel = r.priceHalf !== undefined ? `H:₹${r.priceHalf}` : '';
+      const fullLabel = r.priceFull !== undefined ? `F:₹${r.priceFull}` : '';
+      priceLabel = ` ${[halfLabel, fullLabel].filter(Boolean).join(' ')}`;
+    } else if (r.price !== undefined) {
+      // Regular pricing
+      priceLabel = ` ₹${r.price}`;
+    }
+  }
+  
+  return `${r.date_start === r.date_end ? r.date_start : `${r.date_start}→${r.date_end}`} • ${dayLabel} • ${ranges} • ${r.action}${priceLabel}`;
 };
 
 // 30-minute segment index (0..47) to label like "12, 12:30 AM/PM"

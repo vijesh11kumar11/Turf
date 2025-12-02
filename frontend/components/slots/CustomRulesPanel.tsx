@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, TextInput, Platform } from 'react-native';
 import TouchableOpacity from '../../components/common/TouchableOpacity';
+import MiniPitch from './MiniPitch';
 
 export interface CustomRulesPanelProps {
   styles:any;
@@ -12,7 +13,7 @@ export interface CustomRulesPanelProps {
   customExclusions:string; setCustomExclusions:(v:string)=>void;
   customHours:number[]; toggleCustomHour:(h:number)=>void; applyHourPreset:(p:'all'|'peak'|'morning'|'offpeak')=>void; setCustomHours:(h:number[])=>void; isHourLocked:(h:number)=>boolean;
   retainLastPrice:boolean; setRetainLastPrice:(b:boolean|((p:boolean)=>boolean))=>void;
-  customAction:'CLOSE'|'PRICE'|undefined; setCustomAction:(a:('CLOSE'|'PRICE'|undefined)|((p:'CLOSE'|'PRICE'|undefined)=>'CLOSE'|'PRICE'|undefined))=>void;
+  customAction:'CLOSE'|'PRICE'|'OPEN'|undefined; setCustomAction:(a:('CLOSE'|'PRICE'|'OPEN'|undefined)|((p:'CLOSE'|'PRICE'|'OPEN'|undefined)=>'CLOSE'|'PRICE'|'OPEN'|undefined))=>void;
   customPrice:string; setCustomPrice:(v:string)=>void;
   editingRuleId?:string; cancelEdit:()=>void; deleteEditingRule:()=>void;
   stageCustomRule:()=>void;
@@ -22,12 +23,201 @@ export interface CustomRulesPanelProps {
   existingRules:any[]; expandedRules:string[]; toggleExpandRule:(id:string)=>void; loadExistingRule:(er:any)=>void;
   selectMode:boolean; setSelectMode:(b:boolean)=>void; selectedExisting:string[]; setSelectedExisting:(v:string[])=>void; toggleSelectExisting:(id:string)=>void; deleteSelectedExisting:()=>void; bulkDeleting:boolean; deleteSingleRule:(id:string)=>void;
   focusRuleId?:string; customSuccess:string;
+  // New props for split pricing and base price
+  splitActive?:boolean;
+  customPriceHalf?:string; setCustomPriceHalf?:(v:string)=>void;
+  customPriceFull?:string; setCustomPriceFull?:(v:string)=>void;
+  customBasePrice?:string; setCustomBasePrice?:(v:string)=>void;
+  customBasePriceHalf?:string; setCustomBasePriceHalf?:(v:string)=>void;
+  customSlots?:any[]; // Slot array with status, price, pending states
+  customBasePriceFull?:string; setCustomBasePriceFull?:(v:string)=>void;
+  quickSetCustomBasePrice?:()=>void;
 }
 
 const CustomRulesPanel: React.FC<CustomRulesPanelProps> = (p) => {
   const dayNamesShort=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  const [infoIdx, setInfoIdx] = React.useState<number|undefined>(undefined);
+  
+  // Calculate slot counts based on staged and existing rules for this range
+  const { openSlots, closedSlots, pricedSlots } = React.useMemo(() => {
+    const slotStates: Record<number, 'open'|'closed'|'priced'> = {};
+    // Initialize all 48 slots as open
+    for(let i=0; i<48; i++) slotStates[i] = 'open';
+    
+    // Apply existing rules first
+    p.existingRules.forEach((rule:any) => {
+      if(!p.startDate || !p.endDate) return;
+      const ruleStart = new Date(rule.date_start);
+      const ruleEnd = new Date(rule.date_end);
+      const rangeStart = new Date(p.startDate);
+      const rangeEnd = new Date(p.endDate);
+      
+      // Check if rule overlaps with current range
+      if(ruleEnd < rangeStart || ruleStart > rangeEnd) return;
+      
+      // Check if rule applies to selected days
+      const ruleDays = rule.days_of_week;
+      const hasMatchingDay = p.customDays.some(d => (ruleDays & (1 << (d-1))) !== 0);
+      if(!hasMatchingDay) return;
+      
+      // Apply rule to matching hours
+      const hours = rule.time_ranges ? rule.time_ranges.flatMap((tr:any) => {
+        const [sh, sm] = tr.start.split(':').map(Number);
+        const [eh, em] = tr.end.split(':').map(Number);
+        const startIdx = sh*2 + (sm >= 30 ? 1 : 0);
+        const endIdx = eh*2 + (em > 0 && em < 30 ? 0 : em >= 30 ? 1 : 0);
+        const result = [];
+        for(let i = startIdx; i < endIdx && i < 48; i++) result.push(i);
+        return result;
+      }) : [];
+      
+      hours.forEach((h:number) => {
+        if(rule.action === 'CLOSE') slotStates[h] = 'closed';
+        else if(rule.action === 'PRICE') slotStates[h] = 'priced';
+      });
+    });
+    
+    // Apply staged rules (override existing)
+    p.customStaged.forEach((rule:any) => {
+      if(!p.startDate || !p.endDate) return;
+      const ruleStart = new Date(rule.date_start);
+      const ruleEnd = new Date(rule.date_end);
+      const rangeStart = new Date(p.startDate);
+      const rangeEnd = new Date(p.endDate);
+      
+      if(ruleEnd < rangeStart || ruleStart > rangeEnd) return;
+      
+      const hasMatchingDay = rule.days.some((d:number) => p.customDays.includes(d));
+      if(!hasMatchingDay) return;
+      
+      (rule.hours || []).forEach((h:number) => {
+        if(rule.action === 'CLOSE') slotStates[h] = 'closed';
+        else if(rule.action === 'PRICE') slotStates[h] = 'priced';
+      });
+    });
+    
+    const open = Object.values(slotStates).filter(s => s === 'open').length;
+    const closed = Object.values(slotStates).filter(s => s === 'closed').length;
+    const priced = Object.values(slotStates).filter(s => s === 'priced').length;
+    
+    return { openSlots: open, closedSlots: closed, pricedSlots: priced };
+  }, [p.customStaged, p.existingRules, p.startDate, p.endDate, p.customDays]);
+  
   return (
     <View style={{marginTop:20}}>
+      {/* Slot Status Counters */}
+      <View style={{flexDirection:'row', flexWrap:'wrap', gap:8, marginBottom:16}}>
+        <View style={{backgroundColor:'#17364d', borderColor:'#275372', borderWidth:1, borderRadius:6, paddingHorizontal:12, paddingVertical:6}}>
+          <Text style={{fontSize:11, fontWeight:'600', color:'#dce9f3'}}>Open Slots: {openSlots}</Text>
+        </View>
+        <View style={{backgroundColor:'#17364d', borderColor:'#275372', borderWidth:1, borderRadius:6, paddingHorizontal:12, paddingVertical:6}}>
+          <Text style={{fontSize:11, fontWeight:'600', color:'#dce9f3'}}>Closed Slots: {closedSlots}</Text>
+        </View>
+        <View style={{backgroundColor:'#17364d', borderColor:'#275372', borderWidth:1, borderRadius:6, paddingHorizontal:12, paddingVertical:6}}>
+          <Text style={{fontSize:11, fontWeight:'600', color:'#dce9f3'}}>Priced Slots: {pricedSlots}</Text>
+        </View>
+      </View>
+      
+      {/* Base Price Setting */}
+      {p.splitActive ? (
+        <View style={{flexDirection:'row', alignItems:'center', gap:8, marginBottom:16, backgroundColor:'#10293d', borderColor:'#275372', borderWidth:1, borderRadius:8, padding:10}}>
+          <View style={{flex:1, flexDirection:'row', gap:6}}>
+            <TextInput
+              placeholder="₹ Half Base"
+              placeholderTextColor='#5d7b91'
+              value={p.customBasePriceHalf}
+              onChangeText={p.setCustomBasePriceHalf}
+              keyboardType='numeric'
+              style={{flex:1, backgroundColor:'#17364d', color:'#e1f5fe', borderColor:'#275372', borderWidth:1, borderRadius:6, paddingHorizontal:10, paddingVertical:6}}
+            />
+            <TextInput
+              placeholder="₹ Full Base"
+              placeholderTextColor='#5d7b91'
+              value={p.customBasePriceFull}
+              onChangeText={p.setCustomBasePriceFull}
+              keyboardType='numeric'
+              style={{flex:1, backgroundColor:'#17364d', color:'#e1f5fe', borderColor:'#275372', borderWidth:1, borderRadius:6, paddingHorizontal:10, paddingVertical:6}}
+            />
+          </View>
+          <TouchableOpacity
+            onPress={() => {
+              if(p.quickSetCustomBasePrice) {
+                p.quickSetCustomBasePrice();
+              } else {
+                console.error('quickSetCustomBasePrice is not defined');
+              }
+            }}
+            style={{paddingHorizontal:14, paddingVertical:8, backgroundColor:'#17364d', borderColor:'#275372', borderWidth:1, borderRadius:6}}
+          >
+            <Text style={{fontSize:11, fontWeight:'600', color:'#e1f5fe'}}>Set Base</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={{flexDirection:'row', alignItems:'center', gap:8, marginBottom:16, backgroundColor:'#10293d', borderColor:'#275372', borderWidth:1, borderRadius:8, padding:10}}>
+          <TextInput
+            placeholder='Base Price'
+            placeholderTextColor='#5d7b91'
+            value={p.customBasePrice}
+            onChangeText={p.setCustomBasePrice}
+            keyboardType='numeric'
+            style={{flex:1, backgroundColor:'#17364d', color:'#e1f5fe', borderColor:'#275372', borderWidth:1, borderRadius:6, paddingHorizontal:10, paddingVertical:6}}
+          />
+          <TouchableOpacity
+            onPress={() => {
+              if(p.quickSetCustomBasePrice) {
+                p.quickSetCustomBasePrice();
+              } else {
+                console.error('quickSetCustomBasePrice is not defined');
+              }
+            }}
+            style={{paddingHorizontal:14, paddingVertical:8, backgroundColor:'#17364d', borderColor:'#275372', borderWidth:1, borderRadius:6}}
+          >
+            <Text style={{fontSize:11, fontWeight:'600', color:'#e1f5fe'}}>Set Base</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      
+      {/* Week Summary */}
+      {p.startDate && p.endDate && p.customStaged.length > 0 && (
+        <View style={{backgroundColor:'#10293d', borderColor:'#275372', borderWidth:1, borderRadius:8, padding:12, marginBottom:16}}>
+          <Text style={{fontSize:12, fontWeight:'700', color:'#e1f5fe', marginBottom:8}}>Week Summary</Text>
+          <Text style={{fontSize:11, color:'#bcd3e6', marginBottom:6}}>
+            Date Range: {p.startDate} to {p.endDate}
+          </Text>
+          <View style={{flexDirection:'row', gap:16, marginTop:8}}>
+            {(() => {
+              const weekdayRules = p.customStaged.filter(r => r.days.some((d:number) => d >= 1 && d <= 5));
+              const weekendRules = p.customStaged.filter(r => r.days.some((d:number) => d === 6 || d === 7));
+              
+              return (
+                <>
+                  {weekdayRules.length > 0 && (
+                    <View style={{flex:1}}>
+                      <Text style={{fontSize:11, fontWeight:'600', color:'#90caf9', marginBottom:4}}>Weekdays (Mon-Fri)</Text>
+                      {weekdayRules.map(rule => (
+                        <Text key={rule.id} style={{fontSize:10, color:'#bcd3e6', marginBottom:2}}>
+                          {rule.action === 'CLOSE' ? 'Closed' : p.splitActive ? `H:₹${rule.priceHalf||'-'} F:₹${rule.priceFull||'-'}` : `₹${rule.price}`} • {rule.hours.length} slots
+                        </Text>
+                      ))}
+                    </View>
+                  )}
+                  {weekendRules.length > 0 && (
+                    <View style={{flex:1}}>
+                      <Text style={{fontSize:11, fontWeight:'600', color:'#ffb74d', marginBottom:4}}>Weekend (Sat-Sun)</Text>
+                      {weekendRules.map(rule => (
+                        <Text key={rule.id} style={{fontSize:10, color:'#bcd3e6', marginBottom:2}}>
+                          {rule.action === 'CLOSE' ? 'Closed' : p.splitActive ? `H:₹${rule.priceHalf||'-'} F:₹${rule.priceFull||'-'}` : `₹${rule.price}`} • {rule.hours.length} slots
+                        </Text>
+                      ))}
+                    </View>
+                  )}
+                </>
+              );
+            })()}
+          </View>
+        </View>
+      )}
+      
       <Text style={p.styles.label}>Days</Text>
       <View style={p.styles.rowWrap}>
         <TouchableOpacity style={([p.styles.chip, p.customDays.filter(d=> d<=5).length===5 && p.styles.chipActive]).filter(Boolean)} onPress={()=> p.toggleCustomDayGroup('weekdays')}><Text style={p.styles.chipText}>Weekdays</Text></TouchableOpacity>
@@ -39,29 +229,183 @@ const CustomRulesPanel: React.FC<CustomRulesPanelProps> = (p) => {
       <Text style={p.styles.label}>Exclusions (comma dates)</Text>
       <TextInput style={p.styles.input} placeholder='YYYY-MM-DD,YYYY-MM-DD' value={p.customExclusions} onChangeText={p.setCustomExclusions} />
       <Text style={p.styles.label}>Hours</Text>
-      <View style={p.styles.rowWrap}>
-        {p.HOURS.map(h=> (
-          <TouchableOpacity key={h} disabled={p.isHourLocked(h)} style={([p.styles.hourBox, p.customHours.includes(h) && p.styles.hourPendingBox, p.isHourLocked(h) && {opacity:0.35, backgroundColor:'#bbb'}]).filter(Boolean)} onPress={()=> p.toggleCustomHour(h)}>
-            <Text style={[p.styles.hourText, p.isHourLocked(h)&& {textDecorationLine:'line-through'}]}>{p.hourLabel12(h)}</Text>
-          </TouchableOpacity>
-        ))}
+      <View style={{marginTop:16, marginHorizontal:-4}}>
+        <View style={{flexDirection:'row', flexWrap:'wrap'}}>
+          {Array.from({length:48},(_,i)=>i).map(halfIdx=> {
+            const isSelected = p.customHours.includes(halfIdx);
+            const isLocked = p.isHourLocked(halfIdx);
+            const slot = p.customSlots?.[halfIdx];
+            const hour = Math.floor(halfIdx/2);
+            const minute = (halfIdx % 2) * 30;
+            const period = hour < 12 ? 'AM' : 'PM';
+            const displayHour = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour;
+            const timeLabel = `${displayHour}:${minute.toString().padStart(2,'0')} ${period}`;
+            
+            // Determine overlay and badge from slot state
+            let overlay: string | undefined;
+            let badgeType: 'open'|'closed'|'price'|undefined;
+            let badgeValue: number|undefined;
+            
+            if(slot?.status==='closed'){ overlay='rgba(198,40,40,0.55)'; badgeType='closed'; }
+            else if(slot?.status==='priced'){ overlay='rgba(25,118,210,0.28)'; badgeType='price'; badgeValue=slot.price; }
+            
+            const badgeStyle = badgeType==='closed'? {backgroundColor:'#c62828'} : badgeType==='price'? {backgroundColor:'#0d47a1'} : {};
+            const badgeLabel = badgeType==='closed'? 'Closed' : badgeType==='price' && !p.splitActive? `₹${badgeValue}` : '';
+            
+            return (
+              <TouchableOpacity
+                key={halfIdx}
+                disabled={isLocked}
+                onPress={()=> p.toggleCustomHour(halfIdx)}
+                style={{
+                  backgroundColor:'transparent',
+                  padding:4,
+                  justifyContent:'flex-start',
+                  alignItems:'center',
+                  borderWidth: isSelected ? 2 : 1,
+                  borderColor: isSelected ? '#64b5f6' : '#1d3c56',
+                  opacity: isLocked ? 0.35 : 1,
+                  position:'relative'
+                }}
+              >
+                <MiniPitch width={72} height={48} dim={!isSelected && slot?.status!=='priced'} overlayColor={overlay} />
+                <View style={{marginTop:4, backgroundColor:'#0d2233', paddingHorizontal:6, paddingVertical:2, borderRadius:6}}>
+                  <Text style={{fontSize:10, fontWeight:'600', color:'#fff', textDecorationLine: isLocked ? 'line-through' : 'none'}}>{timeLabel}</Text>
+                </View>
+                {badgeType==='closed' && (
+                  <View style={{position:'absolute', top:4, right:4, paddingHorizontal:6, paddingVertical:2, borderRadius:6, ...badgeStyle}}>
+                    <Text style={{fontSize:9, fontWeight:'700', color:'#fff'}}>Closed</Text>
+                  </View>
+                )}
+                {badgeType==='price' && p.splitActive && (
+                  <>
+                    <TouchableOpacity
+                      onPress={(e)=> { e.stopPropagation(); setInfoIdx(prev=> prev===halfIdx? undefined : halfIdx); }}
+                      style={{position:'absolute', top:4, right:4, width:20, height:20, borderRadius:10, backgroundColor:'#1976d2', alignItems:'center', justifyContent:'center'}}
+                    >
+                      <Text style={{color:'#fff', fontWeight:'800', fontSize:12}}>i</Text>
+                    </TouchableOpacity>
+                    {infoIdx===halfIdx && (
+                      <View style={{position:'absolute', top:26, right:4, backgroundColor:'#10293d', borderRadius:8, paddingVertical:6, paddingHorizontal:8, borderWidth:1, borderColor:'#275372', minWidth:120, zIndex:1000}}>
+                        <Text style={{color:'#e1f5fe', fontSize:11, fontWeight:'700'}}>
+                          Half: <Text style={{fontWeight:'800'}}>₹{(slot as any)?.priceHalf || '-'}</Text>
+                        </Text>
+                        <Text style={{color:'#e1f5fe', fontSize:11, fontWeight:'700', marginTop:2}}>
+                          Full: <Text style={{fontWeight:'800'}}>₹{(slot as any)?.priceFull || '-'}</Text>
+                        </Text>
+                      </View>
+                    )}
+                  </>
+                )}
+                {badgeType==='price' && !p.splitActive && (
+                  <View style={{position:'absolute', top:4, right:4, paddingHorizontal:6, paddingVertical:2, borderRadius:6, ...badgeStyle}}>
+                    <Text style={{fontSize:9, fontWeight:'700', color:'#fff'}}>₹{badgeValue}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
-      <View style={p.styles.rowWrap}>
-        <TouchableOpacity style={p.styles.modeBtnSmall} onPress={()=> p.applyHourPreset('all')}><Text style={p.styles.modeBtnSmallText}>Select All</Text></TouchableOpacity>
-        <TouchableOpacity style={p.styles.modeBtnSmall} onPress={()=> p.applyHourPreset('peak')}><Text style={p.styles.modeBtnSmallText}>Peak 6-10 PM</Text></TouchableOpacity>
-        <TouchableOpacity style={p.styles.modeBtnSmall} onPress={()=> p.applyHourPreset('morning')}><Text style={p.styles.modeBtnSmallText}>Morning 6-10 AM</Text></TouchableOpacity>
-        <TouchableOpacity style={p.styles.modeBtnSmall} onPress={()=> p.applyHourPreset('offpeak')}><Text style={p.styles.modeBtnSmallText}>Off-peak</Text></TouchableOpacity>
-        <TouchableOpacity style={p.styles.modeBtnSmall} onPress={()=> p.setCustomHours([])}><Text style={p.styles.modeBtnSmallText}>Clear</Text></TouchableOpacity>
-        <TouchableOpacity style={([p.styles.modeBtnSmall, p.retainLastPrice && p.styles.modeBtnSmallActive]).filter(Boolean)} onPress={()=> p.setRetainLastPrice(r=> !r)}><Text style={p.styles.modeBtnSmallText}>Keep Price</Text></TouchableOpacity>
+      <View style={{flexDirection:'row', flexWrap:'wrap', gap:8, marginTop:12}}>
+        <TouchableOpacity style={{paddingHorizontal:14,paddingVertical:8,backgroundColor:'#f5f5f5',borderRadius:6,borderWidth:1,borderColor:'#e0e0e0'}} onPress={()=> p.applyHourPreset('all')}><Text style={{fontSize:11,fontWeight:'600',color:'#424242'}}>Select All</Text></TouchableOpacity>
+        <TouchableOpacity style={{paddingHorizontal:14,paddingVertical:8,backgroundColor:'#f5f5f5',borderRadius:6,borderWidth:1,borderColor:'#e0e0e0'}} onPress={()=> p.applyHourPreset('peak')}><Text style={{fontSize:11,fontWeight:'600',color:'#424242'}}>Peak 6-10 PM</Text></TouchableOpacity>
+        <TouchableOpacity style={{paddingHorizontal:14,paddingVertical:8,backgroundColor:'#f5f5f5',borderRadius:6,borderWidth:1,borderColor:'#e0e0e0'}} onPress={()=> p.applyHourPreset('morning')}><Text style={{fontSize:11,fontWeight:'600',color:'#424242'}}>Morning 6-10 AM</Text></TouchableOpacity>
+        <TouchableOpacity style={{paddingHorizontal:14,paddingVertical:8,backgroundColor:'#f5f5f5',borderRadius:6,borderWidth:1,borderColor:'#e0e0e0'}} onPress={()=> p.applyHourPreset('offpeak')}><Text style={{fontSize:11,fontWeight:'600',color:'#424242'}}>Off-peak</Text></TouchableOpacity>
       </View>
-      <Text style={p.styles.label}>Action</Text>
-      <View style={p.styles.rowWrap}>
-        <TouchableOpacity style={([p.styles.chip, p.customAction==='CLOSE' && p.styles.chipActive]).filter(Boolean)} onPress={()=> p.setCustomAction(a=> a==='CLOSE'? undefined:'CLOSE')}><Text style={p.styles.chipText}>Close</Text></TouchableOpacity>
-        <TouchableOpacity style={([p.styles.chip, p.customAction==='PRICE' && p.styles.chipActive]).filter(Boolean)} onPress={()=> p.setCustomAction(a=> a==='PRICE'? undefined:'PRICE')}><Text style={p.styles.chipText}>Price</Text></TouchableOpacity>
-      </View>
-      {p.customAction==='PRICE' && (
-        <TextInput style={p.styles.input} placeholder='₹ Price' value={p.customPrice} onChangeText={p.setCustomPrice} keyboardType='numeric' />
+      
+      {/* Editor panel - shown when hours are selected (like week mode) */}
+      {p.customHours.length > 0 && (
+        <View style={{backgroundColor:'#17364d', borderColor:'#275372', borderWidth:1, borderRadius:8, padding:12, marginTop:16}}>
+          <View style={{flexDirection:'row', gap:8, marginBottom:10}}>
+            <TouchableOpacity 
+              onPress={()=> p.setCustomAction('PRICE')} 
+              style={[
+                {paddingHorizontal:14, paddingVertical:8, borderRadius:6, borderWidth:1},
+                p.customAction==='PRICE' ? {backgroundColor:'#1976d2', borderColor:'#1976d2'} : {backgroundColor:'#17364d', borderColor:'#275372'}
+              ]}
+            >
+              <Text style={{fontSize:11, fontWeight:'600', color:'#e1f5fe'}}>Price</Text>
+            </TouchableOpacity>
+            <TouchableOpacity 
+              onPress={()=> p.setCustomAction('CLOSE')} 
+              style={[
+                {paddingHorizontal:14, paddingVertical:8, borderRadius:6, borderWidth:1},
+                p.customAction==='CLOSE' ? {backgroundColor:'#1976d2', borderColor:'#1976d2'} : {backgroundColor:'#17364d', borderColor:'#275372'}
+              ]}
+            >
+              <Text style={{fontSize:11, fontWeight:'600', color:'#e1f5fe'}}>Close</Text>
+            </TouchableOpacity>
+            <TouchableOpacity 
+              onPress={()=> p.setCustomAction('OPEN')} 
+              style={[
+                {paddingHorizontal:14, paddingVertical:8, borderRadius:6, borderWidth:1},
+                p.customAction==='OPEN' ? {backgroundColor:'#1976d2', borderColor:'#1976d2'} : {backgroundColor:'#17364d', borderColor:'#275372'}
+              ]}
+            >
+              <Text style={{fontSize:11, fontWeight:'600', color:'#e1f5fe'}}>Open</Text>
+            </TouchableOpacity>
+          </View>
+          
+          {p.customAction==='PRICE' && (
+            p.splitActive ? (
+              <View style={{flexDirection:'row', gap:8, width:'100%', marginTop:8}}>
+                <TextInput
+                  placeholder="₹ Half Price"
+                  placeholderTextColor='#5d7b91'
+                  value={p.customPriceHalf}
+                  onChangeText={p.setCustomPriceHalf}
+                  keyboardType='numeric'
+                  style={{flex:1, backgroundColor:'#10293d', color:'#e1f5fe', borderColor:'#275372', borderWidth:1, borderRadius:6, paddingHorizontal:10, paddingVertical:8}}
+                />
+                <TextInput
+                  placeholder="₹ Full Price"
+                  placeholderTextColor='#5d7b91'
+                  value={p.customPriceFull}
+                  onChangeText={p.setCustomPriceFull}
+                  keyboardType='numeric'
+                  style={{flex:1, backgroundColor:'#10293d', color:'#e1f5fe', borderColor:'#275372', borderWidth:1, borderRadius:6, paddingHorizontal:10, paddingVertical:8}}
+                />
+              </View>
+            ) : (
+              <TextInput 
+                placeholder='₹ Price'
+                placeholderTextColor='#5d7b91'
+                value={p.customPrice} 
+                onChangeText={p.setCustomPrice} 
+                keyboardType='numeric'
+                style={{marginTop:8, backgroundColor:'#10293d', color:'#e1f5fe', borderColor:'#275372', borderWidth:1, borderRadius:6, paddingHorizontal:10, paddingVertical:8}}
+              />
+            )
+          )}
+          
+          <View style={{flexDirection:'row', gap:10, marginTop:10}}>
+            <TouchableOpacity 
+              onPress={p.stageCustomRule}
+              style={{flex:1, paddingHorizontal:14, paddingVertical:10, backgroundColor:'#1976d2', borderRadius:6, alignItems:'center'}}
+            >
+              <Text style={{fontSize:12, fontWeight:'600', color:'#fff'}}>{p.editingRuleId? 'Update':'Stage'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity 
+              onPress={()=> {
+                p.setCustomHours([]);
+                p.setCustomAction(undefined);
+                p.setCustomPrice('');
+                p.setCustomPriceHalf('');
+                p.setCustomPriceFull('');
+              }}
+              style={{flex:1, paddingHorizontal:14, paddingVertical:10, backgroundColor:'#455a64', borderRadius:6, alignItems:'center'}}
+            >
+              <Text style={{fontSize:12, fontWeight:'600', color:'#fff'}}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+          
+          <Text style={{fontSize:11, color:'#bcd3e6', marginTop:8}}>
+            Selected: {p.customHours.length} slot{p.customHours.length !== 1 ? 's' : ''}
+          </Text>
+        </View>
       )}
+      
       {!!p.editingRuleId && (
         <View style={{marginTop:10, padding:10, backgroundColor:'#fff3e0', borderRadius:10, borderWidth:1, borderColor:'#ffe0b2'}}>
           <Text style={{fontSize:12, fontWeight:'700', color:'#e65100'}}>Editing {p.editingRuleId.startsWith('csr')? 'staged' : 'saved'} rule</Text>
@@ -72,14 +416,22 @@ const CustomRulesPanel: React.FC<CustomRulesPanelProps> = (p) => {
           </View>
         </View>
       )}
-      <View style={{flexDirection:'row', marginTop:12, gap:10}}>
-        <TouchableOpacity style={[p.styles.modeBtnSmall,{backgroundColor:'#455a64', borderColor:'#455a64', flex:1}]} onPress={p.stageCustomRule}>
-          <Text style={[p.styles.modeBtnSmallText,{color:'#fff', textAlign:'center'}]}>{p.editingRuleId? 'Update Rule':'Stage Rule'}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={([p.styles.modeBtnSmall, p.showCustomRules && p.styles.modeBtnSmallActive, {flex:1}]).filter(Boolean)} onPress={()=> p.setShowCustomRules(s=> !s)}>
-          <Text style={[p.styles.modeBtnSmallText,{textAlign:'center'}]}>{p.showCustomRules? 'Hide Rules':'Show Rules'}</Text>
+      
+      {/* Show/Hide Rules Toggle */}
+      <View style={{flexDirection:'row', marginTop:16, gap:10}}>
+        <TouchableOpacity 
+          style={[
+            {flex:1, paddingHorizontal:14, paddingVertical:10, borderRadius:6, borderWidth:1, alignItems:'center'},
+            p.showCustomRules ? {backgroundColor:'#1976d2', borderColor:'#1976d2'} : {backgroundColor:'#17364d', borderColor:'#275372'}
+          ]} 
+          onPress={()=> p.setShowCustomRules(s=> !s)}
+        >
+          <Text style={{fontSize:12, fontWeight:'600', color:'#e1f5fe'}}>
+            {p.showCustomRules? 'Hide Rules':'Show Rules'} ({p.customStaged.length + p.existingRules.length})
+          </Text>
         </TouchableOpacity>
       </View>
+      
       {p.showCustomRules && (
         <>
           {p.customStaged.length>0 && (

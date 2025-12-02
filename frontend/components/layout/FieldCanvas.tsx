@@ -35,11 +35,49 @@ const palette = ['#2d8bff','#ff8b2d','#3cc769','#b65cff','#ffcc33'];
 
 const HANDLE_SIZE = 14;
 const FieldCanvas: React.FC<FieldCanvasProps> = ({ units, onSelect, onMove, onResize, width=340, height=180, heatmapEnabled=false, heatmapCounts, slotsByUnit, showTimeBlocks=false, conflictUnits, onHourPress, onHourQuickAction }) => {
-  // All hooks must be called unconditionally at the top level
+  // ALL HOOKS MUST BE CALLED UNCONDITIONALLY AT THE TOP LEVEL - BEFORE ANY EARLY RETURNS
   const lastTapRef = React.useRef<{ key:string; time:number }|null>(null);
   const footballTapRef = React.useRef<number>(0);
   const badmintonTapRef = React.useRef<number>(0);
   const cricketTapRef = React.useRef<number>(0);
+  const webDragState = React.useRef<{
+    type:'move'|'resize';
+    unitId:string;
+    startClientX:number;
+    startClientY:number;
+    origX:number; origY:number; origW:number; origH:number;
+  }|null>(null);
+  const containerRef = React.useRef<View|null>(null);
+
+  // Web drag/resize event handlers (useEffect must be called before any early returns)
+  React.useEffect(()=> {
+    if(Platform.OS!=='web') return;
+    const el = (containerRef.current as any)?._node || (containerRef.current as any);
+    if(!el) return;
+    const handlePointerMove = (e:PointerEvent) => {
+      if(!webDragState.current) return;
+      const ds = webDragState.current;
+      e.preventDefault();
+      const dx = e.clientX - ds.startClientX;
+      const dy = e.clientY - ds.startClientY;
+      if(ds.type==='move' && onMove){
+        const newX = Math.min(Math.max(0, (ds.origX + dx)/width), 1 - ds.origW);
+        const newY = Math.min(Math.max(0, (ds.origY + dy)/height), 1 - ds.origH);
+        onMove(ds.unitId, { x:newX, y:newY });
+      } else if(ds.type==='resize' && onResize){
+        const newW = Math.min(1 - ds.origX, Math.max(0.08, (ds.origW + dx)/width));
+        const newH = Math.min(1 - ds.origY, Math.max(0.08, (ds.origH + dy)/height));
+        onResize(ds.unitId, { w:newW, h:newH });
+      }
+    };
+    const handlePointerUp = () => { webDragState.current = null; };
+    window.addEventListener('pointermove', handlePointerMove, { passive:false });
+    window.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, [onMove, onResize, width, height]);
   let maxCount = 0;
   if(heatmapEnabled && heatmapCounts){
     Object.values(heatmapCounts).forEach(c=> { if(c>maxCount) maxCount = c; });
@@ -339,46 +377,7 @@ const FieldCanvas: React.FC<FieldCanvasProps> = ({ units, onSelect, onMove, onRe
   }
 
   // --- Generic (builder/edit) mode with free-form units ---
-  // Custom web drag/resize implementation (avoids PanResponder on SVG)
   const isEditMode = !!(onMove || onResize);
-  const webDragState = React.useRef<{
-    type:'move'|'resize';
-    unitId:string;
-    startClientX:number;
-    startClientY:number;
-    origX:number; origY:number; origW:number; origH:number;
-  }|null>(null);
-  const containerRef = React.useRef<View|null>(null);
-
-  React.useEffect(()=> {
-    if(Platform.OS!=='web') return; // native handled by PanResponder paths already in SVG (below) but disabled earlier
-    const el = (containerRef.current as any)?._node || (containerRef.current as any);
-    if(!el) return;
-    const handlePointerMove = (e:PointerEvent) => {
-      if(!webDragState.current) return;
-      const ds = webDragState.current;
-      // Prevent selecting text/images while dragging
-      e.preventDefault();
-      const dx = e.clientX - ds.startClientX;
-      const dy = e.clientY - ds.startClientY;
-      if(ds.type==='move' && onMove){
-        const newX = Math.min(Math.max(0, (ds.origX + dx)/width), 1 - ds.origW);
-        const newY = Math.min(Math.max(0, (ds.origY + dy)/height), 1 - ds.origH);
-        onMove(ds.unitId, { x:newX, y:newY });
-      } else if(ds.type==='resize' && onResize){
-        const newW = Math.min(1 - ds.origX, Math.max(0.08, (ds.origW + dx)/width));
-        const newH = Math.min(1 - ds.origY, Math.max(0.08, (ds.origH + dy)/height));
-        onResize(ds.unitId, { w:newW, h:newH });
-      }
-    };
-    const handlePointerUp = () => { webDragState.current = null; };
-    window.addEventListener('pointermove', handlePointerMove, { passive:false });
-    window.addEventListener('pointerup', handlePointerUp);
-    return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-    };
-  }, [onMove, onResize, width, height]);
 
   return (
     <View ref={containerRef} style={{ width, height, alignSelf:'center', position:'relative' }}>

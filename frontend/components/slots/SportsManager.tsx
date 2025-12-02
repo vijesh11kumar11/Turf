@@ -40,34 +40,37 @@ const SportsManager: React.FC<SportsManagerProps> = ({
         </TouchableOpacity>
       )}
       {showAddSport && (
-        <View style={{marginTop:8, padding:12, backgroundColor:'#f5f8fa', borderRadius:12, borderWidth:1, borderColor:'#d0d7de', gap:14}}>
-          {['cricket_nets','badminton','swimming'].map(sp=> {
-            const label = sp==='cricket_nets'? 'Cricket Nets' : sp==='badminton'? 'Badminton Courts' : 'Swimming Pool';
-            const added = !!sportDisplayCounts[sp];
-            return (
-              <View key={sp} style={{gap:6}}>
-                <Text style={{fontSize:12, fontWeight:'600'}}>{label}</Text>
-                {sp==='swimming'? (
-                  <TouchableOpacity disabled={added} onPress={()=> setSportDisplayCounts(c=> ({...c, [sp]:1}))} style={[styles.modeBtnSmall, added && {opacity:0.5}]}>
-                    <Text style={styles.modeBtnSmallText}>{added? 'Added':'Add'}</Text>
-                  </TouchableOpacity>
-                ) : (
-                  <View style={{flexDirection:'row', flexWrap:'wrap', gap:6}}>
-                    {[1,2,3,4].map(n=> (
-                      <TouchableOpacity key={n} onPress={()=> setSportDisplayCounts(c=> ({...c, [sp]: n}))} style={([styles.unitChip, sportDisplayCounts[sp]===n && styles.unitChipActive]).filter(Boolean)}>
-                        <Text style={[styles.unitChipText, sportDisplayCounts[sp]===n && {color:'#fff'}]}>{n}</Text>
-                      </TouchableOpacity>
-                    ))}
-                    {!added && (
-                      <TouchableOpacity onPress={()=> !sportDisplayCounts[sp] && setSportDisplayCounts(c=> ({...c, [sp]:1}))} style={[styles.modeBtnSmall,{backgroundColor:'#2e7d32', borderColor:'#1b5e20'}]}>
-                        <Text style={styles.modeBtnSmallText}>Add</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                )}
-              </View>
-            );
-          })}
+        <View style={{marginTop:8, padding:12, backgroundColor:'#f5f8fa', borderRadius:12, borderWidth:1, borderColor:'#d0d7de', gap:10}}>
+          <Text style={{fontSize:13, fontWeight:'600', color:'#333'}}>Select Sports</Text>
+          <View style={{flexDirection:'row', flexWrap:'wrap', gap:8}}>
+            {[
+              {key: 'cricket_nets', label: 'Cricket Nets', inputLabel: 'Number of Nets'},
+              {key: 'badminton', label: 'Badminton Courts', inputLabel: 'Number of Courts'},
+              {key: 'swimming', label: 'Swimming Pool', inputLabel: 'Add Pool'}
+            ].map(sport=> {
+              const added = !!sportDisplayCounts[sport.key];
+              return (
+                <TouchableOpacity 
+                  key={sport.key}
+                  onPress={()=> {
+                    if(!added){
+                      const count = sport.key === 'swimming' ? 1 : parseInt(prompt(`${sport.inputLabel}:`, '2') || '0');
+                      if(count > 0) setSportDisplayCounts(c=> ({...c, [sport.key]: count}));
+                    }
+                  }}
+                  style={[
+                    styles.modeBtnSmall,
+                    {paddingHorizontal:16, paddingVertical:10},
+                    added && {backgroundColor:'#2e7d32', borderColor:'#1b5e20'}
+                  ]}
+                >
+                  <Text style={[styles.modeBtnSmallText, added && {color:'#fff'}]}>
+                    {sport.label} {added && `(${sportDisplayCounts[sport.key]})`}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
           <View style={{flexDirection:'row', justifyContent:'flex-end'}}>
             <TouchableOpacity onPress={()=> setShowAddSport(false)} style={styles.modeBtnSmall}><Text style={styles.modeBtnSmallText}>Close</Text></TouchableOpacity>
           </View>

@@ -99,3 +99,5 @@ router.get('/layout/preview', authenticate, layoutPreviewController.preview);
 // Dynamic football split/merge
 router.post('/layout/football/split', authenticate, layoutController.splitFootball);
 router.post('/layout/football/merge', authenticate, layoutController.mergeFootball);
+// Save sport display counts
+router.post('/layout/sport-counts', authenticate, layoutController.saveSportDisplayCounts);

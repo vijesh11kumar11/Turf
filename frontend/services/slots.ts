@@ -25,6 +25,7 @@ export const SlotsService = {
   layoutEnable: () => api.post('/owner/layout/enable', {}),
   layoutFootball: (action: 'split' | 'merge') => api.post(`/owner/layout/football/${action}`, {}),
   layoutApplyTemplate: (sport: string) => api.post('/owner/layout/apply-template', { sport }),
+  saveSportCounts: (sportDisplayCounts: Record<string, number>) => api.post('/owner/layout/sport-counts', { sportDisplayCounts }),
 
   // Generation
   generate: (body: any) => api.post('/owner/slots/generate', body),

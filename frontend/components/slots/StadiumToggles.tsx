@@ -20,6 +20,9 @@ export interface StadiumTogglesProps {
 }
 
 const StadiumToggles: React.FC<StadiumTogglesProps> = ({ styles, mode, showHeatmap, setShowHeatmap, showMultiTimeline, setShowMultiTimeline, startDate, endDate, showCalendar, setShowCalendar, quickActionMode, setQuickActionMode, quickPrice, setQuickPrice }) => {
+  // Hide all toggles for custom mode
+  if (mode === 'custom') return null;
+  
   return (
     <>
       <View style={{flexDirection:'row', flexWrap:'wrap', gap:12, marginTop:14}}>

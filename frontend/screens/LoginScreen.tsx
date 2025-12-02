@@ -540,12 +540,14 @@ const SafeLoginScreen = () => {
                 </>
               )}
 
-              {/* Toggle Button */}
-              <TouchableOpacity style={styles.toggleButton} onPress={() => setIsRegistering(!isRegistering)}>
-                <Text style={styles.toggleButtonText}>
-                  {isRegistering ? "Already have an account? Sign In" : "New to TurfBook? Join Now"}
-                </Text>
-              </TouchableOpacity>
+              {/* Toggle Button - Only show for users, not owners */}
+              {role === 'user' && (
+                <TouchableOpacity style={styles.toggleButton} onPress={() => setIsRegistering(!isRegistering)}>
+                  <Text style={styles.toggleButtonText}>
+                    {isRegistering ? "Already have an account? Sign In" : "New to TurfBook? Join Now"}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
           </ScrollView>
         </KeyboardAvoidingView>

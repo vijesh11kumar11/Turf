@@ -10,7 +10,7 @@ export interface UnitsFilterChipsProps {
 }
 
 const UnitsFilterChips: React.FC<UnitsFilterChipsProps> = ({ styles, distinctSports, selectedSports, setSelectedSports }) => {
-  const labelFor = (sk:string) => sk==='football'? 'turf' : (sk==='cricket_nets'? 'cricket':'badminton');
+  const labelFor = (sk:string) => sk==='football'? 'turf' : (sk==='cricket_nets'? 'cricket' : sk==='badminton'? 'badminton' : sk==='swimming'? 'swimming' : sk);
   if(distinctSports.length<=1) return null;
   return (
     <View style={[styles.rowWrap,{marginTop:10}]}> 

@@ -179,7 +179,7 @@ const CreateSlotsScreen: React.FC = () => {
   const [includeBundles,setIncludeBundles] = useState(true);
   const [bundlePricingStrategy,setBundlePricingStrategy] = useState<'EXPLICIT'|'SUM'|'SUM_MULTIPLIER'>('EXPLICIT');
   const [sumMultiplier,setSumMultiplier] = useState('1');
-  const [layoutEnabled,setLayoutEnabled] = useState(false);
+  const [layoutEnabled,setLayoutEnabled] = useState(true);
   const [applyingTemplate,setApplyingTemplate] = useState(false);
   const [lastTemplate,setLastTemplate] = useState<string|undefined>();
   const [selectedCanvasUnit,setSelectedCanvasUnit] = useState<string|undefined>();
@@ -210,6 +210,10 @@ const CreateSlotsScreen: React.FC = () => {
   const [quickPrice,setQuickPrice] = useState('');
   // Conflict explanation modal
   const [conflictExplain,setConflictExplain] = useState<{ unitId:string; title:string; lines:string[] }|null>(null);
+  // Show all sports toggle
+  const [showAllSports,setShowAllSports] = useState(false);
+  // Track if initial load is complete
+  const [initialLoadComplete, setInitialLoadComplete] = useState(false);
 
   useEffect(()=> { // fetch units once to know if layout enabled
     (async()=> {
@@ -219,14 +223,17 @@ const CreateSlotsScreen: React.FC = () => {
   const res = await SlotsService.listUnits();
         if(Array.isArray(res.data?.units)){
           setLayoutUnits(res.data.units);
-          const enabled = !!res.data.layoutEnabled || res.data.units.length>0; // fall back: legacy existing units
-          setLayoutEnabled(enabled);
+          // Keep layoutEnabled always true - don't let API override it
           if(res.data.appliedTemplate){ setLastTemplate(res.data.appliedTemplate); }
           if(typeof res.data.revenueGoal === 'number') setRevenueGoal(res.data.revenueGoal);
-          if(enabled){
-            const atomic = res.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
-            setSelectedUnitIds(atomic);
+          // Load sportDisplayCounts from backend
+          if(res.data.sportDisplayCounts && typeof res.data.sportDisplayCounts === 'object') {
+            setSportDisplayCounts(res.data.sportDisplayCounts);
           }
+          // Always select atomic units since layout is always enabled
+          const atomic = res.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
+          setSelectedUnitIds(atomic);
+          setInitialLoadComplete(true);
         } else {
           setLayoutError('No units data returned');
         }
@@ -242,6 +249,21 @@ const CreateSlotsScreen: React.FC = () => {
       } finally { setLayoutLoading(false); }
     })();
   },[]);
+
+  // Save sportDisplayCounts to backend whenever it changes (after initial load)
+  useEffect(() => {
+    if (!initialLoadComplete) return; // Skip during initial load
+    
+    const saveSportCounts = async () => {
+      try {
+        await SlotsService.saveSportCounts(sportDisplayCounts);
+      } catch (e) {
+        console.error('Failed to save sport counts:', e);
+      }
+    };
+    
+    saveSportCounts();
+  }, [sportDisplayCounts, initialLoadComplete]);
 
   // One-time migration: if old football template (HALF_A/HALF_B/FULL) present but no TURF_MAIN and user hasn't added 2nd turf yet, auto-merge to single
   const autoMergedRef = React.useRef(false);
@@ -364,11 +386,22 @@ const CreateSlotsScreen: React.FC = () => {
   // Normalize & filter sports: only football + added optional sports count
   const distinctSports = useMemo(()=> {
     const norm = new Set<string>();
+    // Add sports from existing layout units
     layoutUnits.forEach(u=> {
       const sk = sportKey(u.metadata?.sport);
       if(!sk) return;
       if(sk==='football' || sportDisplayCounts[sk]) norm.add(sk); // keep only added sports
     });
+    // Add sports from sportDisplayCounts (even if no units exist in DB yet)
+    Object.keys(sportDisplayCounts).forEach(sk => {
+      if (sportDisplayCounts[sk] > 0) {
+        norm.add(sk);
+      }
+    });
+    // Always include football if there are any units
+    if (layoutUnits.some(u => sportKey(u.metadata?.sport) === 'football')) {
+      norm.add('football');
+    }
     return Array.from(norm);
   },[layoutUnits, sportDisplayCounts, sportKey]);
   const activeSports = useMemo(()=> {
@@ -378,7 +411,8 @@ const CreateSlotsScreen: React.FC = () => {
     }
     return distinctSports;
   },[selectedSports, distinctSports, sportDisplayCounts]);
-  const multiSportGridMode = layoutEnabled && activeSports.length>1;
+  const hasOptionalSports = Object.keys(sportDisplayCounts).some(k => sportDisplayCounts[k] > 0);
+  const multiSportGridMode = layoutEnabled && (activeSports.length > 1 || (hasOptionalSports && activeSports.length >= 1));
   const sportCanvasMap = useMemo(()=> {
     if(!multiSportGridMode) return {} as Record<string, any[]>;
     const map: Record<string, any[]> = {};
@@ -394,8 +428,37 @@ const CreateSlotsScreen: React.FC = () => {
         const idx = parseInt(m[1],10);
         return idx <= limit;
       });
-      const count = sportUnits.length || 1;
-      map[sp as string] = sportUnits.map((u:any, idx:number)=> {
+      
+      // If no units exist in database but sport is added via sportDisplayCounts, create virtual units
+      let unitsToDisplay = sportUnits;
+      if (sp !== 'football' && sportDisplayCounts[sp as string] && sportUnits.length === 0) {
+        const count = sportDisplayCounts[sp as string] || 0;
+        const sportLabel = sp === 'cricket_nets' ? 'Net' : sp === 'badminton' ? 'Court' : sp === 'swimming' ? 'Pool' : 'Unit';
+        const bundleLabel = sp === 'cricket_nets' ? 'All Nets' : sp === 'badminton' ? 'All Courts' : sp === 'swimming' ? 'All Pools' : 'All Units';
+        
+        // Create individual units
+        const individualUnits = Array.from({ length: count }, (_, idx) => ({
+          _id: `virtual-${sp}-${idx + 1}`,
+          name: `${sportLabel} ${idx + 1}`,
+          kind: 'UNIT',
+          active: true,
+          metadata: { sport: sp }
+        }));
+        
+        // Create bundle unit (required for FieldCanvas special rendering modes)
+        const bundleUnit = {
+          _id: `virtual-${sp}-bundle`,
+          name: bundleLabel,
+          kind: 'BUNDLE',
+          active: true,
+          metadata: { sport: sp }
+        };
+        
+        unitsToDisplay = [...individualUnits, bundleUnit];
+      }
+      
+      const count = unitsToDisplay.length || 1;
+      map[sp as string] = unitsToDisplay.map((u:any, idx:number)=> {
         const base = { x:0.05, y: (idx*(0.9/count))+0.05, w:0.4, h:0.8/count };
         const pos = u.metadata?.position;
         const isSelected = selectedCanvasUnit === u._id || selectedUnitIds.includes(u._id);
@@ -692,6 +755,7 @@ const CreateSlotsScreen: React.FC = () => {
   const weekSelectBlock=(from:number,to:number)=> { const range= from<=to? Array.from({length:(to-from+1)},(_,i)=> from+i): Array.from({length:(from-to+1)},(_,i)=> to+i); setWeekSelected(range); };
   const weekClearSelection=()=> { setWeekSelected([]); setWeekEditingId(undefined); };
   const addStagedWeek= async (action:'CLOSE'|'PRICE'|'OPEN')=> {
+    if(!activeRange || activeRange.locked) return;
     if(weekSelected.length===0) return;
     const id = weekEditingId || ('wk-'+(weekStaged.length+1));
     const hours=[...weekSelected];
@@ -724,19 +788,59 @@ const CreateSlotsScreen: React.FC = () => {
         }
       }
     }
-    const labelRanges = groups.map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`);
-    const scopeLabel = action==='CLOSE'? `${labelRanges.join(', ')} Closed` : action==='PRICE'? `${labelRanges.join(', ')} Price ₹${weekPriceInput}` : `Open ${labelRanges.join(', ')}`;
-    if(weekEditingId){ setWeekStaged(p=> p.map(it=> it.id===weekEditingId? { ...it, id, hours, action, price:priceVal, scopeLabel}: it)); setWeekEditingId(undefined); }
-    else { setWeekStaged(p=> [...p,{id, hours, action, price:priceVal, scopeLabel}]); }
+    // Apply changes to activeRange hourStates
+    setWeekRanges(prev => prev.map(r=> {
+      if(r.id !== activeRange.id) return r;
+      const hs = { ...r.hourStates };
+      hours.forEach(h=> {
+        if(action === 'CLOSE') {
+          hs[h] = { close: true };
+        } else if(action === 'OPEN') {
+          delete hs[h]; // Remove state = open
+        } else if(action === 'PRICE' && priceVal) {
+          hs[h] = { prices: { '60': String(priceVal) } };
+        }
+      });
+      return { ...r, hourStates: hs };
+    }));
     // reset editor inputs
     setWeekSelected([]); setWeekPriceInput(''); setWeekPriceHalfInput(''); setWeekPriceFullInput('');
   };
   const removeStagedWeek=(id:string)=> setWeekStaged(p=> p.filter(x=> x.id!==id));
   const editStagedWeek=(id:string)=> { const item=weekStaged.find(s=> s.id===id); if(!item) return; setWeekSelected([...item.hours]); setWeekEditorMode(item.action==='OPEN'? 'OPEN' : (item.action==='CLOSE'? 'CLOSE' : 'PRICE')); const pStr=item.price? String(item.price):''; setWeekPriceInput(pStr); setWeekPriceHalfInput(pStr); setWeekPriceFullInput(''); setWeekEditingId(id); };
   const undoLastWeek=()=> setWeekStaged(p=> p.slice(0,-1));
-  const quickCloseAllWeek=()=> { const full=Array.from({length:HALF_SEGMENTS},(_,i)=>i); setWeekStaged(prev=> { const idx=prev.findIndex(x=> x.action==='CLOSE' && x.hours.length===HALF_SEGMENTS); if(idx>=0) return prev.filter((_,i)=> i!==idx); return [...prev,{id:'wk-'+(prev.length+1), hours:full, action:'CLOSE', scopeLabel:'All Day Closed'}]; }); };
-  const quickOpenAllWeek=()=> { const full=Array.from({length:HALF_SEGMENTS},(_,i)=>i); setWeekStaged(prev=> { const idx=prev.findIndex(x=> x.action==='OPEN' && x.hours.length===HALF_SEGMENTS); if(idx>=0) return prev.filter((_,i)=> i!==idx); return [...prev,{id:'wk-'+(prev.length+1), hours:full, action:'OPEN', scopeLabel:'All Day Open'}]; }); };
-  const quickSetBasePriceWeek=()=> { if(!weekBasePrice.trim()) return; const openSegs = weekSlots.filter(s=> s.status!=='closed').map(s=> s.idx); setWeekStaged(p=> [...p,{id:'wk-'+(p.length+1), hours:openSegs, action:'PRICE', price:parseFloat(weekBasePrice), scopeLabel:`All Open Segments Price ₹${weekBasePrice}` }]); setWeekBasePrice(''); };
+  const quickCloseAllWeek=()=> { 
+    if(!activeRange || activeRange.locked) return;
+    setWeekRanges(prev => prev.map(r=> {
+      if(r.id !== activeRange.id) return r;
+      const hs = { ...r.hourStates };
+      for(let i=0; i<HALF_SEGMENTS; i++) {
+        hs[i] = { close: true };
+      }
+      return { ...r, hourStates: hs };
+    }));
+  };
+  const quickOpenAllWeek=()=> { 
+    if(!activeRange || activeRange.locked) return;
+    setWeekRanges(prev => prev.map(r=> {
+      if(r.id !== activeRange.id) return r;
+      return { ...r, hourStates: {} }; // Clear all hour states = all open
+    }));
+  };
+  const quickSetBasePriceWeek=()=> { 
+    if(!activeRange || activeRange.locked) return;
+    if(!weekBasePrice.trim()) return; 
+    const openSegs = weekSlots.filter(s=> s.status!=='closed').map(s=> s.idx); 
+    setWeekRanges(prev => prev.map(r=> {
+      if(r.id !== activeRange.id) return r;
+      const hs = { ...r.hourStates };
+      openSegs.forEach(h=> {
+        hs[h] = { prices: { '60': weekBasePrice } };
+      });
+      return { ...r, hourStates: hs };
+    }));
+    setWeekBasePrice(''); 
+  };
   const buildWeekRanges=(indices:number[])=> { if(!indices.length) return []; const sorted=[...indices].sort((a,b)=>a-b); const ranges:any[]=[]; let rs=sorted[0]; let prev=sorted[0]; for(let i=1;i<sorted.length;i++){ if(sorted[i]===prev+1){ prev=sorted[i]; continue;} const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); rs=sorted[i]; prev=sorted[i]; } const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); return ranges; };
   const saveWeekChanges= async ()=> {
     if(weekStaged.length===0){ toast.show('Nothing to save', { kind:'info' }); return; }
@@ -1263,16 +1367,54 @@ const CreateSlotsScreen: React.FC = () => {
   const undoLastToday=()=> setStagedToday(p=> p.slice(0,-1));
 
   // ==== Custom Mode Rule Builder State (5-part plan) ====
-  type CustomStagedRule = { id:string; action:'CLOSE'|'PRICE'; price?:number; date_start:string; date_end:string; days:number[]; hours:number[]; timeRanges:{start:string; end:string;}[]; exclusions:string[]; unit?:string };
+  type CustomStagedRule = { id:string; action:'CLOSE'|'PRICE'|'OPEN'; price?:number; priceHalf?:number; priceFull?:number; date_start:string; date_end:string; days:number[]; hours:number[]; timeRanges:{start:string; end:string;}[]; exclusions:string[]; unit?:string };
   const [customDays,setCustomDays] = useState<number[]>([1,2,3,4,5]); // Mon-Fri default
   const [customHours,setCustomHours] = useState<number[]>([]);
-  const [customAction,setCustomAction] = useState<'CLOSE'|'PRICE'|undefined>();
+  const [customAction,setCustomAction] = useState<'CLOSE'|'PRICE'|'OPEN'|undefined>();
   const [customPrice,setCustomPrice] = useState('');
+  const [customPriceHalf,setCustomPriceHalf] = useState('');
+  const [customPriceFull,setCustomPriceFull] = useState('');
+  const [customBasePrice,setCustomBasePrice] = useState('');
+  const [customBasePriceHalf,setCustomBasePriceHalf] = useState('');
+  const [customBasePriceFull,setCustomBasePriceFull] = useState('');
   const [customExclusions,setCustomExclusions] = useState(''); // comma-separated YYYY-MM-DD
   const [customStaged,setCustomStaged] = useState<CustomStagedRule[]>([]);
+  const [customSlots,setCustomSlots] = useState<TodaySlot[]>(Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'})));
   const [existingRules,setExistingRules] = useState<any[]>([]); // fetched for conflict display
   // rebuild today slots after existingRules declared
   useEffect(()=> { if(mode==='today'){ rebuildTodaySlots(); rebuildAppliedToday(); } }, [existingRules, stagedToday, mode]);
+  // rebuild custom slots when staged rules change
+  const rebuildCustomSlots = () => {
+    const base:TodaySlot[] = Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'}));
+    // Apply staged rules (later rules override earlier)
+    customStaged.forEach(rule=> {
+      rule.hours.forEach(idx=> {
+        const slot = base[idx];
+        if(!slot) return;
+        slot.pending = true;
+        slot.pendingAction = rule.action;
+        if(rule.action==='CLOSE'){
+          slot.status='closed';
+          delete slot.price;
+          delete slot.pendingPrice;
+        } else if(rule.action==='PRICE'){
+          if(slot.status==='closed') return; // Don't override closed slots
+          slot.status='priced';
+          if(footballSplitActive){
+            slot.pendingPrice = rule.priceHalf || rule.priceFull; // Use first available for badge
+            slot.price = rule.priceHalf || rule.priceFull;
+            (slot as any).priceHalf = rule.priceHalf;
+            (slot as any).priceFull = rule.priceFull;
+          } else {
+            slot.pendingPrice = rule.price;
+            slot.price = rule.price;
+          }
+        }
+      });
+    });
+    setCustomSlots(base);
+  };
+  useEffect(()=> { if(mode==='custom') rebuildCustomSlots(); }, [customStaged, mode, footballSplitActive]);
   const [customConflicts,setCustomConflicts] = useState<any[]>([]);
   const [editingRuleId,setEditingRuleId] = useState<string|undefined>();
   const [retainLastPrice,setRetainLastPrice] = useState<boolean>(true);
@@ -1331,10 +1473,21 @@ const CreateSlotsScreen: React.FC = () => {
   };
   const applyHourPreset=(preset:'all'|'peak'|'morning'|'offpeak')=> {
     let hours:number[]=[];
-    if(preset==='all') hours = [...HOURS];
-    else if(preset==='peak') hours = HOURS.filter(h=> h>=18 && h<22); // 6PM-10PM (18-21)
-    else if(preset==='morning') hours = HOURS.filter(h=> h>=6 && h<10); // 6AM-10AM (6-9)
-    else if(preset==='offpeak') hours = HOURS.filter(h=> (h>=0 && h<6) || (h>=10 && h<18) || (h>=22));
+    // Use half-hour segment indices (0-47 for 48 segments)
+    if(preset==='all') {
+      hours = Array.from({length:48},(_,i)=>i); // All 48 half-hour slots
+    } else if(preset==='peak') {
+      // Evening 6PM-11:30PM = indices 36-47 (18:00 to 23:30)
+      hours = Array.from({length:12},(_,i)=>36+i); // 36 to 47
+    } else if(preset==='morning') {
+      // Morning 6AM-10AM = indices 12-19 (6:00 to 9:30)
+      hours = Array.from({length:8},(_,i)=>12+i); // 12 to 19
+    } else if(preset==='offpeak') {
+      // Off-peak: 12AM-6AM (0-11) and 10AM-6PM (20-35)
+      const early = Array.from({length:12},(_,i)=>i); // 0 to 11
+      const midday = Array.from({length:16},(_,i)=>20+i); // 20 to 35
+      hours = [...early, ...midday];
+    }
     const currentSig = [...customHours].sort((a,b)=>a-b).join(',');
     const newSig = [...hours].sort((a,b)=>a-b).join(',');
     if(currentSig === newSig){
@@ -1344,13 +1497,95 @@ const CreateSlotsScreen: React.FC = () => {
       setCustomHours(hours);
     }
   };
+  
+  const quickSetCustomBasePrice = () => {
+    if(!startDate || !endDate){ 
+      Alert.alert('Dates','Set start and end date first'); 
+      return; 
+    }
+    if(footballSplitActive){
+      if(!customBasePriceHalf?.trim() && !customBasePriceFull?.trim()){ 
+        Alert.alert('Price','Enter half or full base price'); 
+        return; 
+      }
+      // Create base rule for ALL hours
+      const allHours = Array.from({length:HALF_SEGMENTS},(_,i)=>i);
+      const priceHalf = customBasePriceHalf?.trim() ? parseFloat(customBasePriceHalf) : undefined;
+      const priceFull = customBasePriceFull?.trim() ? parseFloat(customBasePriceFull) : undefined;
+      const baseRule: CustomStagedRule = {
+        id: editingRuleId || `base-${Date.now()}`,
+        action: 'PRICE',
+        priceHalf,
+        priceFull,
+        date_start: startDate,
+        date_end: endDate,
+        days: customDays.length > 0 ? customDays : [1,2,3,4,5,6,7],
+        hours: allHours,
+        timeRanges: [],
+        exclusions: []
+      };
+      if(editingRuleId){
+        setCustomStaged(prev => prev.map(r => r.id === editingRuleId ? baseRule : r));
+        setEditingRuleId(undefined);
+      } else {
+        setCustomStaged(prev => [...prev, baseRule]);
+      }
+      // Clear inputs
+      setCustomBasePriceHalf('');
+      setCustomBasePriceFull('');
+      setCustomHours([]);
+      setCustomAction(undefined);
+    } else {
+      if(!customBasePrice?.trim()){ 
+        Alert.alert('Price','Enter base price'); 
+        return; 
+      }
+      // Create base rule for ALL hours
+      const allHours = Array.from({length:HALF_SEGMENTS},(_,i)=>i);
+      const price = parseFloat(customBasePrice);
+      const baseRule: CustomStagedRule = {
+        id: editingRuleId || `base-${Date.now()}`,
+        action: 'PRICE',
+        price,
+        date_start: startDate,
+        date_end: endDate,
+        days: customDays.length > 0 ? customDays : [1,2,3,4,5,6,7],
+        hours: allHours,
+        timeRanges: [],
+        exclusions: []
+      };
+      if(editingRuleId){
+        setCustomStaged(prev => prev.map(r => r.id === editingRuleId ? baseRule : r));
+        setEditingRuleId(undefined);
+      } else {
+        setCustomStaged(prev => [...prev, baseRule]);
+      }
+      // Clear inputs
+      setCustomBasePrice('');
+      setCustomHours([]);
+      setCustomAction(undefined);
+    }
+  };
+  
   // moved: buildRangesFromHours to utils/slots
   const stageCustomRule = async () => {
     if(!startDate||!endDate){ Alert.alert('Dates','Provide start & end date'); return; }
     if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||!/^\d{4}-\d{2}-\d{2}$/.test(endDate)){ Alert.alert('Dates','Invalid date format'); return; }
     if(new Date(startDate) > new Date(endDate)){ Alert.alert('Dates','Start cannot be after End'); return; }
-    if(!customAction){ Alert.alert('Action','Select Close or Price'); return; }
-    if(customAction==='PRICE' && !customPrice.trim()){ Alert.alert('Price','Enter price'); return; }
+    if(!customAction){ Alert.alert('Action','Select Close, Price, or Open'); return; }
+    if(customAction==='PRICE'){
+      if(footballSplitActive){
+        if((!customPriceHalf || !customPriceHalf.trim()) && (!customPriceFull || !customPriceFull.trim())){ 
+          Alert.alert('Price','Enter half or full price'); 
+          return; 
+        }
+      } else {
+        if(!customPrice || !customPrice.trim()){ 
+          Alert.alert('Price','Enter price'); 
+          return; 
+        }
+      }
+    }
     if(customDays.length===0){ Alert.alert('Days','Select at least one day'); return; }
     if(customHours.length===0){ Alert.alert('Hours','Select hours or use a shortcut'); return; }
     // Exclusions validation
@@ -1443,7 +1678,36 @@ const CreateSlotsScreen: React.FC = () => {
       if(selectedCanvasUnit && selectedUnitIds.includes(selectedCanvasUnit)) baseUnit = selectedCanvasUnit;
       else if(selectedUnitIds.length===1) baseUnit = selectedUnitIds[0];
     }
-    const baseRule:CustomStagedRule={ id: editingRuleId || ('csr'+(customStaged.length+1)), action:customAction, price: customAction==='PRICE'? parseFloat(customPrice): undefined, date_start:startDate, date_end:endDate, days:[...customDays], hours:[...customHours], timeRanges:ranges, exclusions: validExclusions, unit: baseUnit };
+    // Handle split pricing or regular pricing
+    let rulePrice: number | undefined;
+    let rulePriceHalf: number | undefined;
+    let rulePriceFull: number | undefined;
+    
+    if(customAction === 'PRICE') {
+      if(footballSplitActive) {
+        if(customPriceHalf.trim()) rulePriceHalf = parseFloat(customPriceHalf);
+        if(customPriceFull.trim()) rulePriceFull = parseFloat(customPriceFull);
+        // For backward compatibility, use half price as main price if set
+        rulePrice = rulePriceHalf || rulePriceFull;
+      } else {
+        rulePrice = parseFloat(customPrice);
+      }
+    }
+    
+    const baseRule:CustomStagedRule={ 
+      id: editingRuleId || ('csr'+(customStaged.length+1)), 
+      action:customAction, 
+      price: rulePrice, 
+      priceHalf: rulePriceHalf,
+      priceFull: rulePriceFull,
+      date_start:startDate, 
+      date_end:endDate, 
+      days:[...customDays], 
+      hours:[...customHours], 
+      timeRanges:ranges, 
+      exclusions: validExclusions, 
+      unit: baseUnit 
+    };
     // Replicate across selected units if applyAllUnits
   const replicated:CustomStagedRule[] = [baseRule]; // replication removed
     let next:CustomStagedRule[] = customStaged.slice();
@@ -1457,20 +1721,36 @@ const CreateSlotsScreen: React.FC = () => {
   setLockOverride(false);
   setCustomConflicts([]);
     // reset transient selections except date range & days; optionally retain price
-    setCustomHours([]); setCustomAction(undefined); if(!(retainLastPrice && customAction==='PRICE')) setCustomPrice(''); 
-    if(!retainLastPrice) setCustomPrice(''); 
+    setCustomHours([]); setCustomAction(undefined); 
+    if(!(retainLastPrice && customAction==='PRICE')) {
+      setCustomPrice('');
+      setCustomPriceHalf('');
+      setCustomPriceFull('');
+    } 
   };
   const removeStaged=(id:string)=> { const next = customStaged.filter(r=> r.id!==id); setCustomStaged(next); computeConflicts(next); };
   const editStaged=(id:string)=> {
     const r = customStaged.find(x=> x.id===id); if(!r) return;
     setEditingRuleId(id);
-    setCustomDays([...r.days]); setCustomHours([...r.hours]); setCustomAction(r.action); setCustomPrice(r.price? String(r.price):''); setCustomExclusions(r.exclusions.join(',')); setStartDate(r.date_start); setEndDate(r.date_end);
+    setCustomDays([...r.days]); 
+    setCustomHours([...r.hours]); 
+    setCustomAction(r.action); 
+    setCustomPrice(r.price? String(r.price):''); 
+    setCustomPriceHalf((r as any).priceHalf? String((r as any).priceHalf):'');
+    setCustomPriceFull((r as any).priceFull? String((r as any).priceFull):'');
+    setCustomExclusions(r.exclusions.join(',')); 
+    setStartDate(r.date_start); 
+    setEndDate(r.date_end);
   };
   const cancelEdit=()=> {
     setEditingRuleId(undefined);
-  setCustomHours([]); setCustomAction(undefined); setCustomPrice('');
-  // Recompute conflicts to refresh locking after leaving edit mode
-  computeConflicts(customStaged);
+    setCustomHours([]); 
+    setCustomAction(undefined); 
+    setCustomPrice('');
+    setCustomPriceHalf('');
+    setCustomPriceFull('');
+    // Recompute conflicts to refresh locking after leaving edit mode
+    computeConflicts(customStaged);
   };
   const deleteEditingRule= async ()=> {
     if(!editingRuleId) return;
@@ -1487,7 +1767,11 @@ const CreateSlotsScreen: React.FC = () => {
     }
     if(stagedHas) setCustomStaged(prev=> prev.filter(r=> r.id!==editingRuleId));
     setEditingRuleId(undefined);
-    setCustomHours([]); setCustomAction(undefined); setCustomPrice('');
+    setCustomHours([]); 
+    setCustomAction(undefined); 
+    setCustomPrice('');
+    setCustomPriceHalf('');
+    setCustomPriceFull('');
   };
   const clearAllCustom=()=> {
     Alert.alert(
@@ -1501,6 +1785,11 @@ const CreateSlotsScreen: React.FC = () => {
             setCustomHours([]);
             setCustomAction(undefined);
             setCustomPrice('');
+            setCustomPriceHalf('');
+            setCustomPriceFull('');
+            setCustomBasePrice('');
+            setCustomBasePriceHalf('');
+            setCustomBasePriceFull('');
             setCustomExclusions('');
             setCustomDays([1,2,3,4,5]);
             setExpandedRules([]);
@@ -1524,6 +1813,11 @@ const CreateSlotsScreen: React.FC = () => {
                 setCustomHours([]);
                 setCustomAction(undefined);
                 setCustomPrice('');
+                setCustomPriceHalf('');
+                setCustomPriceFull('');
+                setCustomBasePrice('');
+                setCustomBasePriceHalf('');
+                setCustomBasePriceFull('');
                 setCustomExclusions('');
                 setCustomDays([1,2,3,4,5]);
                 setExpandedRules([]);
@@ -1817,6 +2111,36 @@ const CreateSlotsScreen: React.FC = () => {
     setPendingHours([]); setCommitMessage(''); setHourEditMode(undefined);
   },[activeRangeId]);
 
+  // Rebuild weekSlots based on activeRange hourStates
+  useEffect(()=> {
+    if(mode !== 'week' || !activeRange) return;
+    
+    const base: TodaySlot[] = Array.from({length: HALF_SEGMENTS}, (_, i) => ({ idx: i, status: 'open' }));
+    
+    // Apply hourStates from activeRange
+    Object.entries(activeRange.hourStates || {}).forEach(([hourStr, state]) => {
+      const hour = parseInt(hourStr);
+      if (hour < 0 || hour >= HALF_SEGMENTS) return;
+      
+      const slot = base[hour];
+      if (!slot) return;
+      
+      if (state.close) {
+        slot.status = 'closed';
+        delete slot.price;
+      } else if (state.prices) {
+        slot.status = 'priced';
+        // Use 60min price if available, otherwise 120min
+        const price60 = state.prices['60'];
+        const price120 = state.prices['120'];
+        if (price60) slot.price = parseFloat(price60);
+        else if (price120) slot.price = parseFloat(price120);
+      }
+    });
+    
+    setWeekSlots(base);
+  }, [mode, activeRangeId, activeRange?.hourStates]);
+
   // Toggle a pending hour selection (does not commit until OK confirmed)
   const togglePendingHour = (hour:number) => {
   if(!activeRange || activeRange.locked) return;
@@ -1951,58 +2275,13 @@ const CreateSlotsScreen: React.FC = () => {
       />
       <ModeSelector mode={mode} setMode={setMode as any} styles={styles} />
 
-      {!layoutEnabled && !layoutLoading && (
-        <View style={[styles.section,{marginTop:16, borderColor:'#c62828', backgroundColor:'#fff5f5'}]}>
-          <Text style={[styles.subTitle,{color:'#c62828'}]}>Stadium / Ground Layout Disabled</Text>
-          <Text style={{fontSize:12, color:'#444', marginTop:4}}>Enable layout to design units (full court, halves, nets, courts) and visualize slots per ground. You can still create simple slots below without enabling.</Text>
-          {!!layoutError && <Text style={{fontSize:11, color:'#b71c1c', marginTop:6}}>{layoutError}</Text>}
-          <TouchableOpacity
-            style={([styles.modeBtnSmall,{marginTop:10, alignSelf:'flex-start', backgroundColor:'#c62828', borderColor:'#8e0000'}])}
-            onPress={async ()=> {
-              try {
-                const res = await SlotsService.layoutEnable();
-                if(res.data?.layoutEnabled){
-                  setLayoutEnabled(true);
-                  // refetch units
-                  try {
-                    const ures = await SlotsService.listUnits();
-                    if(Array.isArray(ures.data?.units)){
-                      setLayoutUnits(ures.data.units);
-                      const atomic = ures.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
-                      setSelectedUnitIds(atomic);
-                    }
-                  } catch{ /* ignore */ }
-                  toast.show('Layout enabled', { kind:'success' });
-                }
-              } catch(e:any){
-                Alert.alert('Layout', e.response?.data?.error || e.message);
-              }
-            }}
-          >
-            <Text style={styles.modeBtnSmallText}>Enable Layout</Text>
-          </TouchableOpacity>
-          {layoutError && /Not authenticated|Permission denied|token expired/i.test(layoutError) && (
-            <TouchableOpacity
-              style={([styles.modeBtnSmall,{marginTop:10, alignSelf:'flex-start', backgroundColor:'#1565c0', borderColor:'#0d47a1'}])}
-              onPress={async ()=> {
-                await AsyncStorage.multiRemove(['authToken','userRole','userPhone','username']);
-                toast.show('Please login again as owner', { kind:'info' });
-                try { (nav as any).navigate('OwnerEmailLogin'); } catch{ /* ignore */ }
-              }}
-            >
-              <Text style={styles.modeBtnSmallText}>Re-Login (Owner)</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
-
       {layoutLoading && (
         <View style={{marginTop:12, flexDirection:'row', alignItems:'center', gap:8}}>
           <ActivityIndicator size="small" color="#1976d2" />
           <Text style={{fontSize:12, color:'#555'}}>Loading layout units…</Text>
         </View>
       )}
-      {layoutEnabled && !layoutLoading && (
+      {!layoutLoading && (
         <View style={[styles.section,{marginTop:16}]}> 
           <Text style={styles.subTitle}>Layout Units</Text>
           <Text style={{fontSize:11, color:'#555'}}>Select which units to generate slots for.</Text>
@@ -2079,6 +2358,45 @@ const CreateSlotsScreen: React.FC = () => {
               )}
             </View>
           </View>
+
+          {/* Individual Sport Units Selection */}
+          {optionalSportsAdded.length > 0 && (
+            <View style={{marginTop:10}}>
+              <Text style={styles.smallLabel}>Layout Units</Text>
+              <View style={styles.rowWrap}>
+                {optionalSportsAdded.map(sportKey => {
+                  const count = sportDisplayCounts[sportKey] || 0;
+                  const sportLabel = sportKey === 'cricket_nets' ? 'Net' : sportKey === 'badminton' ? 'Court' : sportKey === 'swimming' ? 'Pool' : 'Unit';
+                  
+                  return Array.from({ length: count }, (_, idx) => {
+                    const unitName = `${sportLabel} ${idx + 1}`;
+                    const isSelected = selectedUnitIds.includes(`virtual-${sportKey}-${idx + 1}`);
+                    
+                    return (
+                      <TouchableOpacity
+                        key={`${sportKey}-${idx}`}
+                        onPress={() => {
+                          const virtualId = `virtual-${sportKey}-${idx + 1}`;
+                          if (isSelected) {
+                            setSelectedUnitIds(prev => prev.filter(id => id !== virtualId));
+                          } else {
+                            setSelectedUnitIds(prev => [...prev, virtualId]);
+                          }
+                        }}
+                        style={[
+                          styles.modeBtnSmall,
+                          isSelected && styles.modeBtnSmallActive
+                        ]}
+                      >
+                        <Text style={styles.modeBtnSmallText}>{unitName}</Text>
+                      </TouchableOpacity>
+                    );
+                  });
+                })}
+              </View>
+            </View>
+          )}
+
           <View style={[styles.rowWrap,{marginTop:10}]}> 
             <TouchableOpacity style={([styles.modeBtnSmall, allAtomicSelected && styles.modeBtnSmallActive]).filter(Boolean)} onPress={()=> selectAllKind('UNIT')}><Text style={styles.modeBtnSmallText}>{allAtomicSelected? 'Unselect':'All Units'}</Text></TouchableOpacity>
             {layoutUnits.some(u=> u.kind==='BUNDLE') && (
@@ -2138,9 +2456,8 @@ const CreateSlotsScreen: React.FC = () => {
         </View>
       )}
 
-      {layoutEnabled && (
-        <View style={[styles.section,{backgroundColor:'#0f2234', borderColor:'#18364f', marginTop:16}]}> 
-          <Text style={[styles.subTitle,{color:'#fff'}]}>Stadium View</Text>
+      <View style={[styles.section,{backgroundColor:'#0f2234', borderColor:'#18364f', marginTop:16}]}> 
+        <Text style={[styles.subTitle,{color:'#fff'}]}>Stadium View</Text>
           {mode==='week' && (
             <View style={{marginTop:8}}>
               <WeekRangesManager
@@ -2279,52 +2596,68 @@ const CreateSlotsScreen: React.FC = () => {
             </View>
           )}
       {multiSportGridMode ? (
-            <View style={styles.sportGridWrapper}>
-              {activeSports.map(sp=> {
-                const label = sp==='football'? 'turf' : String(sp).replace('_',' ');
-                return (
-                  <View key={sp as string} style={styles.sportCard}>
-                    <Text style={styles.sportCardLabel}>{label}</Text>
-                    <View style={{flex:1, justifyContent:'center', alignItems:'center', width:'100%'}}>
-                      <FieldCanvas
-                        width={SPORT_CANVAS_W}
-                        height={SPORT_CANVAS_H}
-                        units={sportCanvasMap[sp as string]||[]}
-                        onSelect={(id)=> { setSelectedCanvasUnit(id); if(conflictUnits.has(id)) explainConflictForUnit(id); }}
-                        heatmapEnabled={showHeatmap}
-                        heatmapCounts={showHeatmap? Object.fromEntries(Object.entries(slotsMap).map(([k,v])=> [k, v.length])): undefined}
-                        slotsByUnit={slotsMap}
-                        showTimeBlocks={showTimeBlocks}
-                        conflictUnits={conflictUnits}
-                        onHourPress={(unitId,h)=> {
-                          let dateFor = new Date();
-                          if(mode==='today') dateFor = new Date();
-                          else if(isValidISODate(startDate)) dateFor = new Date(startDate);
-                          const dateIso = dateFor.toISOString().slice(0,10);
-                          setSlotDetail({ unitId, hour:h, date: dateIso });
-                        }}
-                        onHourQuickAction={(unitId,h)=> {
-                          if(mode!=='custom' || !startDate || !endDate) return;
-                          const newRuleHours = [h];
-                          const ranges = buildRangesFromHours(newRuleHours);
-                          const baseId = 'quick'+Date.now();
-                          if(quickActionMode==='CLOSE'){
-                            const baseRule = { id: baseId, action:'CLOSE' as const, price:undefined, date_start:startDate, date_end:endDate, days:[...customDays], hours:newRuleHours, timeRanges:ranges, exclusions:[], unit: unitId };
-                            setCustomStaged(prev=> [...prev, baseRule]);
-                            setFocusRuleId(baseId);
-                          } else {
-                            if(!quickPrice.trim()) return; // need a price
-                            const priceNum = parseFloat(quickPrice);
-                            const baseRule = { id: baseId, action:'PRICE' as const, price:priceNum, date_start:startDate, date_end:endDate, days:[...customDays], hours:newRuleHours, timeRanges:ranges, exclusions:[], unit: unitId };
-                            setCustomStaged(prev=> [...prev, baseRule]);
-                            setFocusRuleId(baseId);
-                          }
-                        }}
-                      />
+            <View>
+              <View style={{flexDirection:'row', flexWrap:'wrap', gap:12, marginTop:12}}>
+                {(showAllSports ? activeSports : activeSports.slice(0, 3)).map(sp=> {
+                  const label = sp==='football'? 'Turf' : sp==='cricket_nets'? 'Cricket Nets' : sp==='badminton'? 'Badminton Courts' : sp==='swimming'? 'Swimming Pool' : String(sp).replace('_',' ');
+                  const displayCount = activeSports.length;
+                  const cardWidth = displayCount === 1 ? '100%' : displayCount === 2 ? '48%' : '31%';
+                  const canvasWidth = displayCount === 1 ? 520 : displayCount === 2 ? 240 : 160;
+                  const canvasHeight = displayCount === 1 ? 280 : displayCount === 2 ? 140 : 100;
+                  return (
+                    <View key={sp as string} style={{width: cardWidth, backgroundColor:'#0d1c2b', borderRadius:12, padding:10, borderWidth:1, borderColor:'#1d3c56'}}>
+                      <Text style={{color:'#fff', fontSize:12, fontWeight:'600', marginBottom:8, textAlign:'center'}}>{label}</Text>
+                      <View style={{justifyContent:'center', alignItems:'center'}}>
+                        <FieldCanvas
+                          width={canvasWidth}
+                          height={canvasHeight}
+                          units={sportCanvasMap[sp as string]||[]}
+                          onSelect={(id)=> { setSelectedCanvasUnit(id); if(conflictUnits.has(id)) explainConflictForUnit(id); }}
+                          heatmapEnabled={showHeatmap}
+                          heatmapCounts={showHeatmap? Object.fromEntries(Object.entries(slotsMap).map(([k,v])=> [k, v.length])): undefined}
+                          slotsByUnit={slotsMap}
+                          showTimeBlocks={showTimeBlocks}
+                          conflictUnits={conflictUnits}
+                          onHourPress={(unitId,h)=> {
+                            let dateFor = new Date();
+                            if(mode==='today') dateFor = new Date();
+                            else if(isValidISODate(startDate)) dateFor = new Date(startDate);
+                            const dateIso = dateFor.toISOString().slice(0,10);
+                            setSlotDetail({ unitId, hour:h, date: dateIso });
+                          }}
+                          onHourQuickAction={(unitId,h)=> {
+                            if(mode!=='custom' || !startDate || !endDate) return;
+                            const newRuleHours = [h];
+                            const ranges = buildRangesFromHours(newRuleHours);
+                            const baseId = 'quick'+Date.now();
+                            if(quickActionMode==='CLOSE'){
+                              const baseRule = { id: baseId, action:'CLOSE' as const, price:undefined, date_start:startDate, date_end:endDate, days:[...customDays], hours:newRuleHours, timeRanges:ranges, exclusions:[], unit: unitId };
+                              setCustomStaged(prev=> [...prev, baseRule]);
+                              setFocusRuleId(baseId);
+                            } else {
+                              if(!quickPrice.trim()) return;
+                              const priceNum = parseFloat(quickPrice);
+                              const baseRule = { id: baseId, action:'PRICE' as const, price:priceNum, date_start:startDate, date_end:endDate, days:[...customDays], hours:newRuleHours, timeRanges:ranges, exclusions:[], unit: unitId };
+                              setCustomStaged(prev=> [...prev, baseRule]);
+                              setFocusRuleId(baseId);
+                            }
+                          }}
+                        />
+                      </View>
                     </View>
-                  </View>
-                );
-              })}
+                  );
+                })}
+              </View>
+              {activeSports.length > 3 && (
+                <TouchableOpacity 
+                  onPress={()=> setShowAllSports(!showAllSports)} 
+                  style={{marginTop:12, alignSelf:'center', paddingHorizontal:20, paddingVertical:10, backgroundColor:'#1565c0', borderRadius:8, borderWidth:1, borderColor:'#0d47a1'}}
+                >
+                  <Text style={{color:'#fff', fontSize:12, fontWeight:'600'}}>
+                    {showAllSports ? 'Show Less' : 'See All Sports'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
           ) : (
             <FieldCanvas
@@ -2379,9 +2712,6 @@ const CreateSlotsScreen: React.FC = () => {
             setQuickPrice={(v)=> setQuickPrice(v)}
           />
           {/* Quick action buttons removed */}
-          {mode==='custom' && (
-            <StadiumDashboard weekUtilizationPct={utilizationPct} revenueGoal={revenueGoal} revenueActual={revenueActual} />
-          )}
           {mode==='today' && (
             <View style={{marginTop:14, marginBottom:4}}>
               <TouchableOpacity onPress={submit} disabled={submitting} style={([styles.stadiumGenerateBtn, submitting && {opacity:0.5}]).filter(Boolean)}>
@@ -2389,7 +2719,6 @@ const CreateSlotsScreen: React.FC = () => {
               </TouchableOpacity>
             </View>
           )}
-          {mode==='custom' && <LegendBar compact />}
           <MultiDayTimeline
             styles={styles}
             show={showMultiTimeline}
@@ -2400,62 +2729,82 @@ const CreateSlotsScreen: React.FC = () => {
             setSlotDetail={(v)=> setSlotDetail(v)}
           />
           {/* Removed per request: unit status green badges */}
+          {mode==='custom' && (
+            <View style={{marginTop:16}}>
+              <DateInputs styles={styles} startDate={startDate} endDate={endDate} setStartDate={setStartDate} setEndDate={setEndDate} />
+              <CustomRulesPanel
+                styles={styles}
+                HOURS={HOURS}
+                hourLabel12={hourLabel12}
+                startDate={startDate}
+                endDate={endDate}
+                setStartDate={setStartDate}
+                setEndDate={setEndDate}
+                customDays={customDays}
+                toggleCustomDay={toggleCustomDay}
+                toggleCustomDayGroup={toggleCustomDayGroup}
+                customExclusions={customExclusions}
+                setCustomExclusions={setCustomExclusions}
+                customHours={customHours}
+                toggleCustomHour={toggleCustomHour}
+                applyHourPreset={applyHourPreset}
+                setCustomHours={setCustomHours}
+                isHourLocked={isHourLocked}
+                retainLastPrice={retainLastPrice}
+                setRetainLastPrice={setRetainLastPrice as any}
+                customAction={customAction}
+                setCustomAction={setCustomAction as any}
+                customPrice={customPrice}
+                setCustomPrice={setCustomPrice}
+                splitActive={footballSplitActive}
+                customPriceHalf={customPriceHalf}
+                setCustomPriceHalf={setCustomPriceHalf}
+                customPriceFull={customPriceFull}
+                setCustomPriceFull={setCustomPriceFull}
+                customBasePrice={customBasePrice}
+                setCustomBasePrice={setCustomBasePrice}
+                customBasePriceHalf={customBasePriceHalf}
+                setCustomBasePriceHalf={setCustomBasePriceHalf}
+                customBasePriceFull={customBasePriceFull}
+                setCustomBasePriceFull={setCustomBasePriceFull}
+                customSlots={customSlots}
+                quickSetCustomBasePrice={quickSetCustomBasePrice}
+                editingRuleId={editingRuleId}
+                cancelEdit={cancelEdit}
+                deleteEditingRule={deleteEditingRule}
+                stageCustomRule={stageCustomRule}
+                showCustomRules={showCustomRules}
+                setShowCustomRules={setShowCustomRules as any}
+                customStaged={customStaged}
+                removeStaged={removeStaged}
+                editStaged={editStaged}
+                formatRulePreview={formatRulePreview as any}
+                customConflicts={customConflicts}
+                describeRule={describeRule}
+                existingRules={existingRules}
+                expandedRules={expandedRules}
+                toggleExpandRule={toggleExpandRule}
+                loadExistingRule={loadExistingRule}
+                selectMode={selectMode}
+                setSelectMode={setSelectMode}
+                selectedExisting={selectedExisting}
+                setSelectedExisting={setSelectedExisting}
+                toggleSelectExisting={toggleSelectExisting}
+                deleteSelectedExisting={deleteSelectedExisting}
+                bulkDeleting={bulkDeleting}
+                deleteSingleRule={deleteSingleRule}
+                focusRuleId={focusRuleId}
+                customSuccess={customSuccess}
+              />
+            </View>
+          )}
         </View>
-      )}
-    {(mode==='custom') && (
-        <DateInputs styles={styles} startDate={startDate} endDate={endDate} setStartDate={setStartDate} setEndDate={setEndDate}>
-          {/* Interactive canvas unit selection sync */}
-          <View style={{marginTop:18}}>
-            <FieldCanvas
-              units={(multiSportGridMode? []: canvasUnits).map(u=> ({...u, selected: selectedUnitIds.includes(u.id)}))}
-              onSelect={(id:string)=> toggleSelectUnit(id)}
-              width={560}
-              height={260}
-              heatmapEnabled={showHeatmap}
-              heatmapCounts={{}}
-              showTimeBlocks={false}
-            />
-          </View>
-        </DateInputs>
-      )}
-  {mode==='today' && !layoutEnabled && (
-        <TodaySlotsPanel
-          styles={styles}
-          todaySlots={todaySlots}
-          todaySelected={todaySelected}
-          todayEditorMode={todayEditorMode}
-          todayPriceInput={todayPriceInput}
-          todayBasePrice={todayBasePrice}
-          stagedToday={stagedToday}
-          editingTodayId={editingTodayId}
-          appliedToday={appliedToday}
-          showTodayEditor={showTodayEditor}
-          setShowTodayEditor={setShowTodayEditor}
-          setTodayEditorMode={setTodayEditorMode}
-          setTodayPriceInput={setTodayPriceInput}
-          setTodayBasePrice={setTodayBasePrice}
-          quickCloseAll={quickCloseAll}
-          quickOpenAll={quickOpenAll}
-          quickSetBasePrice={quickSetBasePrice}
-          selectBlock={selectBlock}
-          toggleTodayHour={toggleTodayHour}
-          clearTodaySelection={clearTodaySelection}
-          addStagedToday={addStagedToday}
-          editStagedToday={editStagedToday}
-          removeStagedToday={removeStagedToday}
-          editAppliedToday={editAppliedToday}
-          deleteAppliedToday={deleteAppliedToday}
-          undoLastToday={undoLastToday}
-          saveTodayChanges={saveTodayChanges}
-          contiguousGroups={contiguousGroups}
-          idxToLabel={idxToLabel}
-        />
-      )}
   {/* WeekSlotsPanel moved inside Stadium View for week mode */}
   {/* Removed legacy durations/evening cutoff/closed hours for Today */}
 
-      {mode==='custom' && (
-        <CustomRulesPanel
+      {false && mode==='custom' && (
+        <View style={[styles.section, {marginTop:16}]}>
+          <CustomRulesPanel
           styles={styles}
           HOURS={HOURS}
           hourLabel12={hourLabel12}
@@ -2506,6 +2855,7 @@ const CreateSlotsScreen: React.FC = () => {
           focusRuleId={focusRuleId}
           customSuccess={customSuccess}
         />
+        </View>
       )}
 
 
