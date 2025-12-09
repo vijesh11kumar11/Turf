@@ -68,6 +68,8 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
           const payload: any = {
             action: r.action,
             price: r.action === 'PRICE' ? r.price : undefined,
+            priceHalf: r.action === 'PRICE' ? r.priceHalf : undefined,
+            priceFull: r.action === 'PRICE' ? r.priceFull : undefined,
             date_start: r.date_start,
             date_end: r.date_end,
             days_of_week: maskFromDays(r.days || []),
@@ -76,20 +78,51 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
             priority: 20,
           };
           if (r.unit) payload.unit = r.unit;
-          if (String(r.id || '').startsWith('csr')) {
+          // Treat temp- and csr prefixes as new rules, otherwise update existing
+          if (String(r.id || '').startsWith('csr') || String(r.id || '').startsWith('temp-')) {
             newRulesPayload.push(payload);
           } else {
             await SlotsService.updateRule(r.id, payload);
           }
         }
         if (newRulesPayload.length) {
-          await SlotsService.createRules(newRulesPayload);
+          const response = await SlotsService.createRules(newRulesPayload);
+          // Update IDs of newly created rules from temp-/csr to actual MongoDB IDs
+          if (response.data?.rules && Array.isArray(response.data.rules)) {
+            // Build mapping of temp/csr rules by their array position
+            let newRuleIdx = 0;
+            setCustomStaged?.(prev => prev.map((rule) => {
+              if (rule.id.startsWith('temp-') || rule.id.startsWith('csr')) {
+                const savedRule = response.data.rules[newRuleIdx];
+                newRuleIdx++;
+                return savedRule ? { ...rule, id: savedRule._id } : rule;
+              }
+              return rule;
+            }));
+          }
         }
         const savedCount = customStaged.length;
-        toast?.show?.(`Saved ${savedCount} custom rule(s)`, { kind: 'success' });
-        setCustomSuccess?.(`Saved ${savedCount} rule(s)`);
+        
+        // Now generate slots based on saved rules
+        const generatePayload: any = {
+          startDate: dates.startDate,
+          endDate: dates.endDate,
+          mode: 'custom',
+          // Custom mode uses saved rules from database, but backend requires manageRanges
+          // Send empty array - backend should load rules from SlotRule collection
+          manageRanges: [],
+          patternPricing: {} // Empty pattern to satisfy validation
+        };
+        if (layout.layoutEnabled && layout.selectedUnitIds?.length) {
+          generatePayload.unitIds = layout.selectedUnitIds;
+        }
+        
+        await SlotsService.generate(generatePayload);
+        
+        toast?.show?.(`Saved ${savedCount} rule(s) and generated slots`, { kind: 'success' });
+        setCustomSuccess?.(`Saved ${savedCount} rule(s) and generated slots`);
         setTimeout(() => setCustomSuccess?.(''), 3000);
-        setCustomStaged?.([]);
+        // DON'T clear customStaged - keep rules visible with their proper IDs
         setCustomConflicts?.([]);
         return;
       }

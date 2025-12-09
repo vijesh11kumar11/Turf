@@ -24,7 +24,7 @@ import SlotsService from '../services/slots';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
-import { hourLabel12, isValidISODate, formatRulePreview, buildTodayRanges, buildRangesFromHours, contiguousGroups, idxToLabel, maskFromDays, timeOverlap } from '../utils/slots';
+import { hourLabel12, isValidISODate, formatRulePreview, buildTodayRanges, buildRangesFromHours, buildRangesFromHalfHours, contiguousGroups, idxToLabel, maskFromDays, timeOverlap } from '../utils/slots';
 import { scrollIntoViewWeb, scrollToTopWeb } from '../utils/scroll';
 import useSlotGenerationForm from '../hooks/useSlotGenerationForm';
 
@@ -1385,9 +1385,11 @@ const CreateSlotsScreen: React.FC = () => {
   useEffect(()=> { if(mode==='today'){ rebuildTodaySlots(); rebuildAppliedToday(); } }, [existingRules, stagedToday, mode]);
   // rebuild custom slots when staged rules change
   const rebuildCustomSlots = () => {
+    console.log('🔄 Rebuilding custom slots from', customStaged.length, 'staged rules');
     const base:TodaySlot[] = Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'}));
-    // Apply staged rules (later rules override earlier)
+    // Apply staged rules (later rules override earlier - this is key!)
     customStaged.forEach(rule=> {
+      console.log('  Applying rule:', rule.action, 'to', rule.hours.length, 'hours');
       rule.hours.forEach(idx=> {
         const slot = base[idx];
         if(!slot) return;
@@ -1397,8 +1399,15 @@ const CreateSlotsScreen: React.FC = () => {
           slot.status='closed';
           delete slot.price;
           delete slot.pendingPrice;
+        } else if(rule.action==='OPEN'){
+          // OPEN can override closed slots - that's the point of OPEN action
+          slot.status='open';
+          delete slot.price;
+          delete slot.pendingPrice;
         } else if(rule.action==='PRICE'){
-          if(slot.status==='closed') return; // Don't override closed slots
+          // PRICE respects closed status (won't override closed)
+          // But later rules override earlier, so if OPEN came after CLOSE, slot is already open
+          if(slot.status==='closed') return;
           slot.status='priced';
           if(footballSplitActive){
             slot.pendingPrice = rule.priceHalf || rule.priceFull; // Use first available for badge
@@ -1412,6 +1421,7 @@ const CreateSlotsScreen: React.FC = () => {
         }
       });
     });
+    console.log('✅ Rebuild complete. Sample slots:', base.slice(12, 20).map(s => ({ idx: s.idx, status: s.status, price: s.price })));
     setCustomSlots(base);
   };
   useEffect(()=> { if(mode==='custom') rebuildCustomSlots(); }, [customStaged, mode, footballSplitActive]);
@@ -1493,8 +1503,35 @@ const CreateSlotsScreen: React.FC = () => {
     if(currentSig === newSig){
       // Toggle off if already exactly selected
       setCustomHours([]);
+      setCustomAction(undefined);
+      setCustomPrice('');
+      setCustomPriceHalf('');
+      setCustomPriceFull('');
+      setEditingRuleId(undefined);
     } else {
       setCustomHours(hours);
+      // Check if a rule exists for these hours and load it for editing
+      const existingRule = customStaged.find(r => {
+        const rHoursSig = [...r.hours].sort((a,b)=>a-b).join(',');
+        return rHoursSig === newSig && r.date_start === startDate && r.date_end === endDate;
+      });
+      if (existingRule) {
+        // Load existing rule for editing
+        setEditingRuleId(existingRule.id);
+        setCustomAction(existingRule.action);
+        if (existingRule.action === 'PRICE') {
+          setCustomPrice(existingRule.price ? String(existingRule.price) : '');
+          setCustomPriceHalf(existingRule.priceHalf ? String(existingRule.priceHalf) : '');
+          setCustomPriceFull(existingRule.priceFull ? String(existingRule.priceFull) : '');
+        }
+      } else {
+        // New selection - clear action and prices
+        setCustomAction(undefined);
+        setCustomPrice('');
+        setCustomPriceHalf('');
+        setCustomPriceFull('');
+        setEditingRuleId(undefined);
+      }
     }
   };
   
@@ -1513,7 +1550,7 @@ const CreateSlotsScreen: React.FC = () => {
       const priceHalf = customBasePriceHalf?.trim() ? parseFloat(customBasePriceHalf) : undefined;
       const priceFull = customBasePriceFull?.trim() ? parseFloat(customBasePriceFull) : undefined;
       const baseRule: CustomStagedRule = {
-        id: editingRuleId || `base-${Date.now()}`,
+        id: editingRuleId || `temp-${Date.now()}`,
         action: 'PRICE',
         priceHalf,
         priceFull,
@@ -1544,7 +1581,7 @@ const CreateSlotsScreen: React.FC = () => {
       const allHours = Array.from({length:HALF_SEGMENTS},(_,i)=>i);
       const price = parseFloat(customBasePrice);
       const baseRule: CustomStagedRule = {
-        id: editingRuleId || `base-${Date.now()}`,
+        id: editingRuleId || `temp-${Date.now()}`,
         action: 'PRICE',
         price,
         date_start: startDate,
@@ -1569,10 +1606,11 @@ const CreateSlotsScreen: React.FC = () => {
   
   // moved: buildRangesFromHours to utils/slots
   const stageCustomRule = async () => {
+    console.log('🔵 stageCustomRule called', { customAction, customHours: customHours.length, customDays });
     if(!startDate||!endDate){ Alert.alert('Dates','Provide start & end date'); return; }
     if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||!/^\d{4}-\d{2}-\d{2}$/.test(endDate)){ Alert.alert('Dates','Invalid date format'); return; }
     if(new Date(startDate) > new Date(endDate)){ Alert.alert('Dates','Start cannot be after End'); return; }
-    if(!customAction){ Alert.alert('Action','Select Close, Price, or Open'); return; }
+    if(!customAction){ console.log('❌ No action selected'); Alert.alert('Action','Select Close, Price, or Open'); return; }
     if(customAction==='PRICE'){
       if(footballSplitActive){
         if((!customPriceHalf || !customPriceHalf.trim()) && (!customPriceFull || !customPriceFull.trim())){ 
@@ -1593,85 +1631,12 @@ const CreateSlotsScreen: React.FC = () => {
     const exclusionsOutside:string[]=[]; const validExclusions:string[]=[];
     exclusionRaw.forEach(d=> { if(/^\d{4}-\d{2}-\d{2}$/.test(d)){ if(new Date(d) < new Date(startDate) || new Date(d) > new Date(endDate)) exclusionsOutside.push(d); else validExclusions.push(d);} });
     if(exclusionsOutside.length){ Alert.alert('Exclusions',`Ignored outside range: ${exclusionsOutside.join(', ')}`); }
-    const ranges=buildRangesFromHours(customHours);
-    // Conflict prevention BEFORE staging: check against existing saved rules (excluding one being edited) and previously staged rules
-    const maskNew = maskFromDays(customDays);
-    const toMin=(t:string)=> { const [H,M]=t.split(':').map(Number); return H*60+M; };
-    const timeOverlapFast=(a:{start:string; end:string;}, b:{start:string; end:string;})=> toMin(a.start) < toMin(b.end) && toMin(b.start) < toMin(a.end);
-    const dateOverlap=(aS:string,aE:string,bS:string,bE:string)=> !(new Date(aE) < new Date(bS) || new Date(bE) < new Date(aS));
-    // Against existing saved rules
-    for(let i=0;i<existingRules.length;i++){
-      const er = existingRules[i];
-      if(editingRuleId && er._id===editingRuleId) continue; // ignore self while editing
-      if(!dateOverlap(startDate,endDate,er.date_start,er.date_end)) continue;
-      if((er.days_of_week & maskNew)===0) continue;
-      // time check: if either side all-day treat as overlap
-      const erRanges = (er.time_ranges && er.time_ranges.length)? er.time_ranges : [{start:'00:00', end:'24:00'}];
-      const newRanges = ranges.length? ranges : [{start:'00:00', end:'24:00'}];
-      const any = erRanges.some((tr:any)=> newRanges.some(rg=> timeOverlapFast(tr,rg)));
-      if(any){
-        Alert.alert(
-          'Conflict',
-          `Overlaps existing rule #${i+1}. What do you want to do?`,
-          [
-            { text:'View', onPress:()=> { setExpandedRules(prev=> prev.includes(er._id)? prev: [...prev,er._id]); setFocusRuleId(er._id); const t = setTimeout(()=> { if (mountedRef.current) scrollIntoViewWeb('rule-'+er._id, { behavior:'smooth', block:'center' }); }, 50); timeoutsRef.current.push(t); } },
-            { text:'Edit Rule', onPress:()=> { setExpandedRules(prev=> prev.includes(er._id)? prev: [...prev,er._id]); setFocusRuleId(er._id); loadExistingRule(er); } },
-            { text:'Cancel', style:'cancel' }
-          ]
-        );
-        return; }
-    }
-    // Against already staged (excluding editing target)
-    for(let j=0;j<customStaged.length;j++){
-      const sr = customStaged[j];
-      if(editingRuleId && sr.id===editingRuleId) continue;
-      if(!dateOverlap(startDate,endDate,sr.date_start,sr.date_end)) continue;
-      const srMask = maskFromDays(sr.days);
-      if((srMask & maskNew)===0) continue;
-      const srRanges = sr.timeRanges.length? sr.timeRanges : [{start:'00:00', end:'24:00'}];
-      const newRanges2 = ranges.length? ranges : [{start:'00:00', end:'24:00'}];
-      const any2 = srRanges.some(r1=> newRanges2.some(r2=> timeOverlapFast(r1,r2)));
-      if(any2){
-        const conflicted = sr;
-        Alert.alert(
-          'Conflict',
-          `Overlaps staged rule #${j+1}.`,
-          [
-            { text:'Edit That', onPress:()=> { editStaged(conflicted.id); setFocusRuleId(conflicted.id); } },
-            { text:'View', onPress:()=> { setFocusRuleId(conflicted.id); } },
-            { text:'Cancel', style:'cancel' }
-          ]
-        );
-        return;
-      }
-    }
-    // Duplicate signature prevention
-    const signature = JSON.stringify({ ds:startDate, de:endDate, days:[...customDays].join('-'), hours:[...customHours].join('-'), act:customAction, p: customAction==='PRICE'? customPrice.trim():'' });
-    const exists = customStaged.some(r=> JSON.stringify({ ds:r.date_start, de:r.date_end, days:[...r.days].join('-'), hours:[...r.hours].join('-'), act:r.action, p: r.action==='PRICE'? (r.price||'').toString():'' }) === signature && (!editingRuleId || r.id!==editingRuleId));
-    if(exists){ Alert.alert('Duplicate','An identical rule is already staged'); return; }
-    // Week conflict detection: fetch owner slots and see if any slot date overlaps + hour overlaps
-    try {
-      const token = await AsyncStorage.getItem('authToken');
-      if(token){
-        const resp = await SlotsService.listSlots();
-        if(Array.isArray(resp.data?.slots)){
-          const slots = resp.data.slots;
-          const conflictSlot = slots.find((s:any)=> {
-            const st = new Date(s.startTime);
-            const dStr = st.toISOString().slice(0,10);
-            if(dStr < startDate || dStr > endDate) return false;
-            const dow = (st.getUTCDay()+6)%7 +1; // convert to 1..7 Mon..Sun
-            if(!customDays.includes(dow)) return false;
-            const hour = st.getUTCHours();
-            return customHours.includes(hour);
-          });
-          if(conflictSlot){
-            Alert.alert('Week Conflict','Some selected hours already managed by generated week slots. Adjust or remove overlap.');
-            return;
-          }
-        }
-      }
-    } catch(e){ /* silent network fail */ }
+    const ranges=buildRangesFromHalfHours(customHours);
+    console.log('📋 Time ranges built:', ranges);
+    // CONFLICT DETECTION COMPLETELY DISABLED
+    // Allow overlapping rules - last-write-wins in rebuildCustomSlots
+    // Later rules in the array will override earlier rules for the same hours
+    console.log('✅ No conflict check - staging rule directly (override allowed)');
     // Determine focal unit (canvas selected or single selection) for base rule
     let baseUnit: string | undefined = undefined;
     if(layoutEnabled){
@@ -1695,7 +1660,7 @@ const CreateSlotsScreen: React.FC = () => {
     }
     
     const baseRule:CustomStagedRule={ 
-      id: editingRuleId || ('csr'+(customStaged.length+1)), 
+      id: editingRuleId || (`temp-${Date.now()}`), 
       action:customAction, 
       price: rulePrice, 
       priceHalf: rulePriceHalf,
@@ -1717,6 +1682,7 @@ const CreateSlotsScreen: React.FC = () => {
       setEditingRuleId(undefined);
     }
     next = next.concat(replicated);
+    console.log('✅ Staging rule:', baseRule.action, 'Hours:', baseRule.hours.length, 'Total rules after:', next.length);
     setCustomStaged(next); // conflicts no longer displayed; we prevent before staging
   setLockOverride(false);
   setCustomConflicts([]);

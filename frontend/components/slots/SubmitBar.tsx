@@ -20,7 +20,7 @@ const SubmitBar: React.FC<Props> = ({ styles, mode, submitting, weekRanges, cust
       ? 'Saved'
       : 'Save'
     : mode === 'custom'
-    ? customStagedLen ? 'Save Rules' : 'Add a Rule First'
+    ? customStagedLen ? 'Save Rules & Generate Slots' : 'Set Base Price First'
     : 'Generate Slots';
 
   return (

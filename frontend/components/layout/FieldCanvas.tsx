@@ -387,44 +387,40 @@ const FieldCanvas: React.FC<FieldCanvasProps> = ({ units, onSelect, onMove, onRe
           const x = u.x * width; const y = u.y * height; const w = u.w * width; const h = u.h * height;
           const baseFill = u.color || palette[idx % palette.length];
           const fill = heatmapEnabled && heatmapCounts ? heatColor(heatmapCounts[u.id]||0) : baseFill;
-          const responder = PanResponder.create(
-            Platform.OS==='web'
-              ? {
-                  onStartShouldSetPanResponder: () => false, // disable drag on web to avoid warnings
-                }
-              : {
-                  onStartShouldSetPanResponder: () => true,
-                  onPanResponderGrant: () => onSelect(u.id),
-                  onPanResponderMove: (_evt, gesture) => {
-                    if(!onMove) return;
-                    const newX = Math.min(Math.max(0, (x + gesture.dx)/width), 1 - u.w);
-                    const newY = Math.min(Math.max(0, (y + gesture.dy)/height), 1 - u.h);
-                    onMove(u.id, { x:newX, y:newY });
-                  },
-                  onPanResponderTerminationRequest: () => true,
-                  onPanResponderRelease: ()=>{},
-                }
-          );
-          // Resize handle (bottom-right) pan responder
-          const resizeResponder = PanResponder.create(
-            Platform.OS==='web'
-              ? { onStartShouldSetPanResponder: () => false }
-              : {
-                  onStartShouldSetPanResponder: () => true,
-                  onPanResponderGrant: () => onSelect(u.id),
-                  onPanResponderMove: (_evt, gesture) => {
-                    if(!onResize) return;
-                    const newW = Math.min(1 - u.x, Math.max(0.08, (w + gesture.dx)/width));
-                    const newH = Math.min(1 - u.y, Math.max(0.08, (h + gesture.dy)/height));
-                    onResize(u.id, { w: newW, h: newH });
-                  },
-                  onPanResponderTerminationRequest: () => true,
-                  onPanResponderRelease: ()=>{}
-                }
-          );
-          // Avoid passing responder props on web (RN Web warns unknown event handler props on Svg)
-          const panHandlers: any = Platform.OS==='web'? {} : (responder as any).panHandlers;
-          const resizeHandlers: any = Platform.OS==='web'? {} : (resizeResponder as any).panHandlers;
+          // Only create PanResponders on native platforms, not web
+          let panHandlers: any = null;
+          let resizeHandlers: any = null;
+          
+          if (Platform.OS !== 'web') {
+            const responder = PanResponder.create({
+              onStartShouldSetPanResponder: () => true,
+              onPanResponderGrant: () => onSelect(u.id),
+              onPanResponderMove: (_evt, gesture) => {
+                if(!onMove) return;
+                const newX = Math.min(Math.max(0, (x + gesture.dx)/width), 1 - u.w);
+                const newY = Math.min(Math.max(0, (y + gesture.dy)/height), 1 - u.h);
+                onMove(u.id, { x:newX, y:newY });
+              },
+              onPanResponderTerminationRequest: () => true,
+              onPanResponderRelease: ()=>{},
+            });
+            
+            const resizeResponder = PanResponder.create({
+              onStartShouldSetPanResponder: () => true,
+              onPanResponderGrant: () => onSelect(u.id),
+              onPanResponderMove: (_evt, gesture) => {
+                if(!onResize) return;
+                const newW = Math.min(1 - u.x, Math.max(0.08, (w + gesture.dx)/width));
+                const newH = Math.min(1 - u.y, Math.max(0.08, (h + gesture.dy)/height));
+                onResize(u.id, { w: newW, h: newH });
+              },
+              onPanResponderTerminationRequest: () => true,
+              onPanResponderRelease: ()=>{}
+            });
+            
+            panHandlers = (responder as any).panHandlers;
+            resizeHandlers = (resizeResponder as any).panHandlers;
+          }
           // Compute simple hourly occupancy map if requested
           let hourStatuses: string[] = [];
       const hourMeta: Record<number,string|undefined> = {};
@@ -447,33 +443,35 @@ const FieldCanvas: React.FC<FieldCanvasProps> = ({ units, onSelect, onMove, onRe
             });
           }
           const conflict = conflictUnits?.has(u.id);
+          const rectProps: any = {
+            x, y, width: w, height: h,
+            fill,
+            opacity: u.kind==='BUNDLE'?0.25:0.55,
+            stroke: conflict? '#ff5252' : (u.selected? '#ffffff': (u.kind==='BUNDLE'? '#ffbf47':'#0a1624')),
+            strokeDasharray: u.kind==='BUNDLE'? '6 4': undefined,
+            strokeWidth: u.selected?3: (u.kind==='BUNDLE'?2.5:2),
+            onPress: () => onSelect(u.id),
+            rx: 6, ry: 6
+          };
+          if (panHandlers) Object.assign(rectProps, panHandlers);
           return (
             <React.Fragment key={u.id}>
-              <Rect
-                x={x} y={y} width={w} height={h}
-                fill={fill}
-                opacity={u.kind==='BUNDLE'?0.25:0.55}
-                stroke={conflict? '#ff5252' : (u.selected? '#ffffff': (u.kind==='BUNDLE'? '#ffbf47':'#0a1624'))}
-                strokeDasharray={u.kind==='BUNDLE'? '6 4': undefined}
-                strokeWidth={u.selected?3: (u.kind==='BUNDLE'?2.5:2)}
-                onPress={() => onSelect(u.id)}
-                {...panHandlers}
-                rx={6} ry={6}
-              />
-              {u.selected && (
-                <Rect
-                  x={x + w - HANDLE_SIZE}
-                  y={y + h - HANDLE_SIZE}
-                  width={HANDLE_SIZE}
-                  height={HANDLE_SIZE}
-                  fill="#1976d2"
-                  stroke="#ffffff"
-                  strokeWidth={1.5}
-                  rx={4}
-                  ry={4}
-                  {...resizeHandlers}
-                />
-              )}
+              <Rect {...rectProps} />
+              {u.selected && (() => {
+                const handleProps: any = {
+                  x: x + w - HANDLE_SIZE,
+                  y: y + h - HANDLE_SIZE,
+                  width: HANDLE_SIZE,
+                  height: HANDLE_SIZE,
+                  fill: "#1976d2",
+                  stroke: "#ffffff",
+                  strokeWidth: 1.5,
+                  rx: 4,
+                  ry: 4
+                };
+                if (resizeHandlers) Object.assign(handleProps, resizeHandlers);
+                return <Rect {...handleProps} />;
+              })()}
               {u.kind==='BUNDLE' && (
                 <>
                   <Rect x={x+4} y={y+4} width={24} height={14} rx={4} ry={4} fill="#ffbf47" opacity={0.9} />

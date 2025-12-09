@@ -231,7 +231,14 @@ exports.listOwnerSlots = async (req,res) => {
       toDate = new Date(fromDate); toDate.setDate(toDate.getDate()+1);
     } else {
       fromDate = from? startOfDay(new Date(from)) : startOfDay(new Date());
-      toDate = to? startOfDay(new Date(to)) : new Date(fromDate); toDate.setDate(toDate.getDate()+7);
+      const toDateRaw = to? new Date(to) : null;
+      // Validate toDate - if invalid, default to 7 days from fromDate
+      if (toDateRaw && !isNaN(toDateRaw.getTime())) {
+        toDate = startOfDay(toDateRaw);
+      } else {
+        toDate = new Date(fromDate);
+        toDate.setDate(toDate.getDate()+7);
+      }
     }
   const q = { owner: owner._id, startTime: { $gte: fromDate, $lt: toDate } };
   console.log('Owner list slots query', { fromDate, toDate, statusFilter: status, owner: owner._id });

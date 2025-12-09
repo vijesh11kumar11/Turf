@@ -16,7 +16,7 @@ export const isValidISODate = (s?: string) => {
 
 // Format staged rule preview for display
 export const formatRulePreview = (r: {
-  action: 'CLOSE' | 'PRICE';
+  action: 'CLOSE' | 'PRICE' | 'OPEN';
   price?: number;
   priceHalf?: number;
   priceFull?: number;
@@ -35,24 +35,33 @@ export const formatRulePreview = (r: {
     if (we && !wk) return 'Weekend';
     return r.days.map((d) => dayNames[d - 1]).join(',');
   })();
-  const ranges = r.timeRanges
-    .map((tr) => tr.start.replace(':00', '') + '-' + tr.end.replace(':00', ''))
-    .join(' • ');
   
-  let priceLabel = '';
+  // Format time ranges with AM/PM
+  const formatTime = (time: string) => {
+    const [h, m] = time.split(':').map(Number);
+    const period = h < 12 ? 'AM' : 'PM';
+    const hour12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
+    return m === 0 ? `${hour12}${period}` : `${hour12}:${m.toString().padStart(2,'0')}${period}`;
+  };
+  
+  const ranges = r.timeRanges
+    .map((tr) => `${formatTime(tr.start)}-${formatTime(tr.end)}`)
+    .join(', ');
+  
+  let actionLabel: string = r.action;
   if (r.action === 'PRICE') {
     if (r.priceHalf !== undefined || r.priceFull !== undefined) {
       // Split pricing
       const halfLabel = r.priceHalf !== undefined ? `H:₹${r.priceHalf}` : '';
       const fullLabel = r.priceFull !== undefined ? `F:₹${r.priceFull}` : '';
-      priceLabel = ` ${[halfLabel, fullLabel].filter(Boolean).join(' ')}`;
+      actionLabel = `PRICE ${[halfLabel, fullLabel].filter(Boolean).join(' ')}`;
     } else if (r.price !== undefined) {
       // Regular pricing
-      priceLabel = ` ₹${r.price}`;
+      actionLabel = `PRICE ₹${r.price}`;
     }
   }
   
-  return `${r.date_start === r.date_end ? r.date_start : `${r.date_start}→${r.date_end}`} • ${dayLabel} • ${ranges} • ${r.action}${priceLabel}`;
+  return `${r.date_start === r.date_end ? r.date_start : `${r.date_start}→${r.date_end}`} • ${dayLabel} • ${ranges} • ${actionLabel}`;
 };
 
 // 30-minute segment index (0..47) to label like "12, 12:30 AM/PM"
@@ -114,6 +123,44 @@ export const buildTodayRanges = (indices: number[]) => {
 };
 
 // Build hourly time ranges from hour integers
+// Build time ranges from half-hour segment indices (0-47)
+export const buildRangesFromHalfHours = (halfHourIndices: number[]) => {
+  if (!halfHourIndices.length) return [] as { start: string; end: string }[];
+  const sorted = [...halfHourIndices].sort((a, b) => a - b);
+  const ranges: { start: string; end: string }[] = [];
+  let rs = sorted[0];
+  let prev = sorted[0];
+  
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i] === prev + 1) {
+      prev = sorted[i];
+      continue;
+    }
+    // Convert indices to time
+    const startHour = Math.floor(rs / 2);
+    const startMin = (rs % 2) * 30;
+    const endHour = Math.floor((prev + 1) / 2);
+    const endMin = ((prev + 1) % 2) * 30;
+    ranges.push({
+      start: `${startHour.toString().padStart(2,'0')}:${startMin.toString().padStart(2,'0')}`,
+      end: `${endHour.toString().padStart(2,'0')}:${endMin.toString().padStart(2,'0')}`,
+    });
+    rs = sorted[i];
+    prev = sorted[i];
+  }
+  // Add final range
+  const startHour = Math.floor(rs / 2);
+  const startMin = (rs % 2) * 30;
+  const endHour = Math.floor((prev + 1) / 2);
+  const endMin = ((prev + 1) % 2) * 30;
+  ranges.push({
+    start: `${startHour.toString().padStart(2,'0')}:${startMin.toString().padStart(2,'0')}`,
+    end: `${endHour.toString().padStart(2,'0')}:${endMin.toString().padStart(2,'0')}`,
+  });
+  return ranges;
+};
+
+// Legacy function for full hour indices (0-23) - kept for backward compatibility
 export const buildRangesFromHours = (hours: number[]) => {
   if (!hours.length) return [] as { start: string; end: string }[];
   const sorted = [...hours].sort((a, b) => a - b);

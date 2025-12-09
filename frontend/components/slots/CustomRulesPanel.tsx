@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TextInput, Platform } from 'react-native';
 import TouchableOpacity from '../../components/common/TouchableOpacity';
 import MiniPitch from './MiniPitch';
+import { formatRulePreview } from '../../utils/slots';
 
 export interface CustomRulesPanelProps {
   styles:any;
@@ -25,8 +26,8 @@ export interface CustomRulesPanelProps {
   focusRuleId?:string; customSuccess:string;
   // New props for split pricing and base price
   splitActive?:boolean;
-  customPriceHalf?:string; setCustomPriceHalf?:(v:string)=>void;
-  customPriceFull?:string; setCustomPriceFull?:(v:string)=>void;
+  customPriceHalf?:string; setCustomPriceHalf:(v:string)=>void;
+  customPriceFull?:string; setCustomPriceFull:(v:string)=>void;
   customBasePrice?:string; setCustomBasePrice?:(v:string)=>void;
   customBasePriceHalf?:string; setCustomBasePriceHalf?:(v:string)=>void;
   customSlots?:any[]; // Slot array with status, price, pending states
@@ -184,31 +185,46 @@ const CustomRulesPanel: React.FC<CustomRulesPanelProps> = (p) => {
           <Text style={{fontSize:11, color:'#bcd3e6', marginBottom:6}}>
             Date Range: {p.startDate} to {p.endDate}
           </Text>
-          <View style={{flexDirection:'row', gap:16, marginTop:8}}>
+          {p.customStaged.length > 1 && (
+            <Text style={{fontSize:10, color:'#ffa726', marginBottom:4, fontStyle:'italic'}}>
+              ⚠️ Later rules override earlier ones for same hours
+            </Text>
+          )}
+          <View style={{flexDirection:'row', marginTop:8}}>
             {(() => {
               const weekdayRules = p.customStaged.filter(r => r.days.some((d:number) => d >= 1 && d <= 5));
               const weekendRules = p.customStaged.filter(r => r.days.some((d:number) => d === 6 || d === 7));
               
+              if (weekdayRules.length === 0 && weekendRules.length === 0) {
+                return <Text style={{fontSize:11, color:'#90a4ae'}}>No rules staged yet</Text>;
+              }
+              
               return (
                 <>
                   {weekdayRules.length > 0 && (
-                    <View style={{flex:1}}>
+                    <View style={{flex:1, marginRight:8}}>
                       <Text style={{fontSize:11, fontWeight:'600', color:'#90caf9', marginBottom:4}}>Weekdays (Mon-Fri)</Text>
-                      {weekdayRules.map(rule => (
-                        <Text key={rule.id} style={{fontSize:10, color:'#bcd3e6', marginBottom:2}}>
-                          {rule.action === 'CLOSE' ? 'Closed' : p.splitActive ? `H:₹${rule.priceHalf||'-'} F:₹${rule.priceFull||'-'}` : `₹${rule.price}`} • {rule.hours.length} slots
-                        </Text>
-                      ))}
+                      {weekdayRules.map((rule:any) => {
+                        const summary = formatRulePreview(rule);
+                        return (
+                          <Text key={rule.id} style={{fontSize:10, color:'#bcd3e6', marginBottom:2}}>
+                            {summary}
+                          </Text>
+                        );
+                      })}
                     </View>
                   )}
                   {weekendRules.length > 0 && (
                     <View style={{flex:1}}>
                       <Text style={{fontSize:11, fontWeight:'600', color:'#ffb74d', marginBottom:4}}>Weekend (Sat-Sun)</Text>
-                      {weekendRules.map(rule => (
-                        <Text key={rule.id} style={{fontSize:10, color:'#bcd3e6', marginBottom:2}}>
-                          {rule.action === 'CLOSE' ? 'Closed' : p.splitActive ? `H:₹${rule.priceHalf||'-'} F:₹${rule.priceFull||'-'}` : `₹${rule.price}`} • {rule.hours.length} slots
-                        </Text>
-                      ))}
+                      {weekendRules.map((rule:any) => {
+                        const summary = formatRulePreview(rule);
+                        return (
+                          <Text key={rule.id} style={{fontSize:10, color:'#bcd3e6', marginBottom:2}}>
+                            {summary}
+                          </Text>
+                        );
+                      })}
                     </View>
                   )}
                 </>
@@ -353,16 +369,16 @@ const CustomRulesPanel: React.FC<CustomRulesPanelProps> = (p) => {
                 <TextInput
                   placeholder="₹ Half Price"
                   placeholderTextColor='#5d7b91'
-                  value={p.customPriceHalf}
-                  onChangeText={p.setCustomPriceHalf}
+                  value={p.customPriceHalf || ''}
+                  onChangeText={(v)=> p.setCustomPriceHalf && p.setCustomPriceHalf(v)}
                   keyboardType='numeric'
                   style={{flex:1, backgroundColor:'#10293d', color:'#e1f5fe', borderColor:'#275372', borderWidth:1, borderRadius:6, paddingHorizontal:10, paddingVertical:8}}
                 />
                 <TextInput
                   placeholder="₹ Full Price"
                   placeholderTextColor='#5d7b91'
-                  value={p.customPriceFull}
-                  onChangeText={p.setCustomPriceFull}
+                  value={p.customPriceFull || ''}
+                  onChangeText={(v)=> p.setCustomPriceFull && p.setCustomPriceFull(v)}
                   keyboardType='numeric'
                   style={{flex:1, backgroundColor:'#10293d', color:'#e1f5fe', borderColor:'#275372', borderWidth:1, borderRadius:6, paddingHorizontal:10, paddingVertical:8}}
                 />
@@ -391,8 +407,8 @@ const CustomRulesPanel: React.FC<CustomRulesPanelProps> = (p) => {
                 p.setCustomHours([]);
                 p.setCustomAction(undefined);
                 p.setCustomPrice('');
-                p.setCustomPriceHalf('');
-                p.setCustomPriceFull('');
+                if(p.setCustomPriceHalf) p.setCustomPriceHalf('');
+                if(p.setCustomPriceFull) p.setCustomPriceFull('');
               }}
               style={{flex:1, paddingHorizontal:14, paddingVertical:10, backgroundColor:'#455a64', borderRadius:6, alignItems:'center'}}
             >
@@ -446,7 +462,7 @@ const CustomRulesPanel: React.FC<CustomRulesPanelProps> = (p) => {
                       <TouchableOpacity onPress={()=> p.removeStaged(r.id)}><Text style={{color:'#d32f2f', fontSize:12, fontWeight:'700'}}>✕</Text></TouchableOpacity>
                     </View>
                   </View>
-                  {!!r.exclusions.length && (
+                  {!!(r.exclusions && r.exclusions.length) && (
                     <Text style={{marginTop:4, fontSize:10, color:'#b26a00'}}>Exclusions: {r.exclusions.join(', ')}</Text>
                   )}
                 </View>
