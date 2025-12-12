@@ -435,6 +435,24 @@ const OwnerWelcomeScreen = () => {
           </TouchableOpacity>
 
           <TouchableOpacity
+            style={[styles.actionCard, styles.tertiaryAction]}
+            onPress={() => navigation.navigate('ManageSports')}
+          >
+            <Text style={styles.actionIcon}>⚽</Text>
+            <Text style={styles.actionTitle}>Manage Sports</Text>
+            <Text style={styles.actionSubtitle}>Configure sports offerings</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.actionCard, styles.secondaryAction]}
+            onPress={() => navigation.navigate('BookingPolicy')}
+          >
+            <Text style={styles.actionIcon}>📜</Text>
+            <Text style={styles.actionTitle}>Booking Rules</Text>
+            <Text style={styles.actionSubtitle}>Set policies & blackouts</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
             style={[styles.actionCard, styles.quaternaryAction]}
             onPress={handleMessageToggle}
           >

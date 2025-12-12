@@ -37,4 +37,6 @@ export type RootStackParamList = {
   CreateSlots: undefined
   OwnerSlots: undefined
   CustomRules: undefined
+  ManageSports: undefined
+  BookingPolicy: undefined
 }

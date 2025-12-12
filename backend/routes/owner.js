@@ -101,3 +101,12 @@ router.post('/layout/football/split', authenticate, layoutController.splitFootba
 router.post('/layout/football/merge', authenticate, layoutController.mergeFootball);
 // Save sport display counts
 router.post('/layout/sport-counts', authenticate, layoutController.saveSportDisplayCounts);
+
+// Sports management
+const sportController = require('../controllers/sportController');
+router.get('/sports', authenticate, sportController.listSports);
+router.get('/sports/:id', authenticate, sportController.getSport);
+router.post('/sports', authenticate, sportController.createSport);
+router.put('/sports/:id', authenticate, sportController.updateSport);
+router.delete('/sports/:id', authenticate, sportController.deleteSport);
+router.post('/sports/create-units', authenticate, sportController.createUnitsForSport);

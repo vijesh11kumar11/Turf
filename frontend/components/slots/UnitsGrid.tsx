@@ -14,20 +14,27 @@ export interface UnitsGridProps {
 }
 
 const UnitsGrid: React.FC<UnitsGridProps> = ({ styles, layoutUnits, selectedUnitIds, sportDisplayCounts, footballSplitActive, sportKey, selectedSports, toggleSelectUnit }) => {
+  const getSportName = (unit: any) => {
+    // Prefer sportId.name over metadata.sport
+    return (unit.sportId?.name || unit.metadata?.sport || 'football').toLowerCase();
+  };
+
   const distinctSports = React.useMemo(()=> {
     const set = new Set<string>();
-    layoutUnits.forEach(u=> set.add(sportKey(u.metadata?.sport)||'football'));
+    layoutUnits.forEach(u=> set.add(getSportName(u)));
     return Array.from(set);
-  },[layoutUnits, sportKey]);
+  },[layoutUnits]);
 
   const filteredList = React.useMemo(()=> {
     const source = selectedSports.length
-      ? layoutUnits.filter(u=> selectedSports.includes(sportKey(u.metadata?.sport)||''))
+      ? layoutUnits.filter(u=> selectedSports.includes(sportKey(getSportName(u))||''))
       : layoutUnits;
     return source.filter(u=> {
       if(['HALF_A','HALF_B','FULL'].includes(u.code) && !footballSplitActive) return false;
       if(u.code==='TURF_MAIN' && footballSplitActive) return false;
-      const sp = sportKey(u.metadata?.sport);
+      const sp = sportKey(getSportName(u));
+      // Don't bypass filtering - removed "if(u.sportId) return true;"
+      // Now all units go through the same filtering logic
       if(sp && sp !== 'football' && !sportDisplayCounts[sp]) return false;
       if(u.kind==='BUNDLE') {
         return !(sp && sp !== 'football' && !sportDisplayCounts[sp]);
@@ -50,9 +57,11 @@ const UnitsGrid: React.FC<UnitsGridProps> = ({ styles, layoutUnits, selectedUnit
       {filteredList.map(u=> {
         const sel = selectedUnitIds.includes(u._id);
         const isBundle = u.kind==='BUNDLE';
+        const sportName = getSportName(u);
+        const sportEmoji = sportName === 'basketball' ? '🏀' : sportName === 'golf' ? '⛳' : sportName === 'cricket' ? '🏏' : sportName === 'badminton' ? '🏸' : sportName === 'swimming' || sportName === 'swimming_pool' ? '🏊' : sportName === 'volleyball' ? '🏐' : sportName === 'tennis' ? '🎾' : '⚽';
         return (
           <TouchableOpacity key={u._id} onPress={()=> toggleSelectUnit(u._id)} style={([styles.unitChip, sel && styles.unitChipActive, isBundle && {borderStyle:'dashed'}]).filter(Boolean)}> 
-            <Text style={[styles.unitChipText, sel && {color:'#fff'}]}>{u.name || (u.label||u._id.slice(-4))}{isBundle? ' (B)': ''}</Text>
+            <Text style={[styles.unitChipText, sel && {color:'#fff'}]}>{sportEmoji} {u.name || (u.label||u._id.slice(-4))}{isBundle? ' (B)': ''}</Text>
           </TouchableOpacity>
         );
       })}

@@ -4514,3 +4514,815 @@
 2025-12-09T06:06:28.926Z [INFO]: ✅ DB Connected
 2025-12-09T06:06:28.941Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
 2025-12-09T06:06:28.943Z [INFO]: Server running on port 5000
+2025-12-09T06:32:51.909Z [INFO]: ✅ DB Connected
+2025-12-09T06:32:51.924Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-09T06:32:51.926Z [INFO]: Server running on port 5000
+2025-12-09T06:33:44.854Z [INFO]: GET /turf/feed
+2025-12-09T06:33:44.905Z [INFO]: GET /turf/owner-1759581182166-ql3zoovu5/profile
+2025-12-09T06:33:45.053Z [INFO]: GET /turf/owner-1759581182166-ql3zoovu5/profile
+2025-12-09T06:33:45.060Z [INFO]: GET /turf/feed
+2025-12-09T06:35:29.057Z [INFO]: POST /auth/owner-login
+2025-12-09T06:35:29.428Z [INFO]: GET /turf/feed
+2025-12-09T06:35:29.435Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T06:35:29.472Z [INFO]: GET /turf/feed
+2025-12-09T06:35:29.486Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T06:35:31.411Z [INFO]: GET /owner/layout/units
+2025-12-09T06:35:31.600Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T06:35:31.620Z [INFO]: GET /owner/slots
+2025-12-09T06:36:08.785Z [INFO]: GET /owner/slot-rules
+2025-12-09T06:36:08.789Z [INFO]: GET /owner/slots
+2025-12-09T06:36:33.109Z [INFO]: GET /owner/slots
+2025-12-09T06:36:33.114Z [INFO]: GET /owner/slot-rules
+2025-12-09T07:25:59.372Z [INFO]: ✅ DB Connected
+2025-12-09T07:25:59.391Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-09T07:25:59.392Z [INFO]: Server running on port 5000
+2025-12-09T07:26:29.465Z [INFO]: GET /turf/feed
+2025-12-09T07:26:29.521Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:26:29.668Z [INFO]: GET /turf/feed
+2025-12-09T07:26:29.685Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:38:38.291Z [INFO]: GET /turf/feed
+2025-12-09T07:38:38.617Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:38:38.766Z [INFO]: GET /turf/feed
+2025-12-09T07:38:38.780Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:38:42.797Z [INFO]: GET /owner/layout/units
+2025-12-09T07:38:43.059Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T07:38:43.063Z [INFO]: GET /owner/slots
+2025-12-09T07:38:54.237Z [INFO]: GET /turf/feed
+2025-12-09T07:38:54.245Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:38:54.253Z [INFO]: GET /turf/feed
+2025-12-09T07:38:54.260Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:39:04.033Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:39:04.036Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/posts
+2025-12-09T07:39:04.132Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/posts
+2025-12-09T07:39:08.377Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:39:08.380Z [INFO]: GET /turf/feed
+2025-12-09T07:39:10.257Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:39:10.259Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/posts
+2025-12-09T07:39:10.273Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/posts
+2025-12-09T07:39:12.027Z [INFO]: GET /turf/feed
+2025-12-09T07:39:12.030Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:39:27.040Z [INFO]: GET /owner/slots
+2025-12-09T07:39:29.228Z [INFO]: GET /turf/feed
+2025-12-09T07:39:29.230Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:39:55.698Z [INFO]: GET /owner/layout/units
+2025-12-09T07:39:55.872Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T07:39:55.876Z [INFO]: GET /owner/slots
+2025-12-09T07:40:09.725Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T07:46:42.504Z [INFO]: GET /turf/feed
+2025-12-09T07:46:42.549Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:46:42.641Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:46:42.643Z [INFO]: GET /turf/feed
+2025-12-09T07:46:46.524Z [INFO]: GET /owner/sports
+2025-12-09T07:47:02.844Z [INFO]: GET /turf/feed
+2025-12-09T07:47:02.847Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:47:04.250Z [INFO]: GET /owner/sports
+2025-12-09T07:47:11.050Z [INFO]: GET /turf/feed
+2025-12-09T07:47:11.053Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:47:12.473Z [INFO]: GET /owner/layout/units
+2025-12-09T07:47:12.537Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T07:47:12.541Z [INFO]: GET /owner/slots
+2025-12-09T07:47:14.890Z [INFO]: GET /turf/feed
+2025-12-09T07:47:14.894Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:47:14.904Z [INFO]: GET /turf/feed
+2025-12-09T07:47:14.911Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:50:23.307Z [INFO]: GET /owner/layout/units
+2025-12-09T07:50:23.515Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T07:50:23.522Z [INFO]: GET /owner/slots
+2025-12-09T07:51:51.402Z [INFO]: GET /turf/feed
+2025-12-09T07:51:51.478Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:51:51.581Z [INFO]: GET /turf/feed
+2025-12-09T07:51:51.588Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:51:53.381Z [INFO]: GET /owner/sports
+2025-12-09T07:52:29.120Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T07:52:29.124Z [INFO]: GET /turf/feed
+2025-12-09T07:52:30.252Z [INFO]: GET /owner/layout/units
+2025-12-09T07:52:30.355Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T07:52:30.365Z [INFO]: GET /owner/slots
+2025-12-09T08:02:09.012Z [INFO]: GET /turf/feed
+2025-12-09T08:02:09.041Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T08:02:09.098Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T08:02:09.100Z [INFO]: GET /turf/feed
+2025-12-09T08:02:13.285Z [INFO]: GET /owner/sports
+2025-12-09T08:03:10.616Z [INFO]: GET /turf/feed
+2025-12-09T08:03:10.619Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T08:03:14.281Z [INFO]: GET /owner/layout/units
+2025-12-09T08:03:14.348Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T08:03:14.351Z [INFO]: GET /owner/slots
+2025-12-09T08:03:42.968Z [INFO]: GET /owner/slots
+2025-12-09T08:08:22.157Z [INFO]: GET /turf/feed
+2025-12-09T08:08:22.252Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T08:08:22.417Z [INFO]: GET /turf/feed
+2025-12-09T08:08:22.441Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T08:08:23.639Z [INFO]: GET /booking/policies
+2025-12-09T08:08:51.718Z [INFO]: GET /turf/feed
+2025-12-09T08:08:51.726Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T08:51:09.376Z [INFO]: GET /owner/layout/units
+2025-12-09T08:51:09.795Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T08:51:09.814Z [INFO]: GET /owner/slots
+2025-12-09T10:35:59.281Z [INFO]: ✅ DB Connected
+2025-12-09T10:35:59.294Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-09T10:35:59.294Z [INFO]: Server running on port 5000
+2025-12-09T10:36:07.545Z [INFO]: GET /turf/feed
+2025-12-09T10:36:07.571Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T10:36:07.653Z [INFO]: GET /turf/feed
+2025-12-09T10:36:07.656Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T10:36:11.092Z [INFO]: GET /owner/layout/units
+2025-12-09T10:36:11.235Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T10:36:11.244Z [INFO]: GET /owner/slots
+2025-12-09T10:36:21.526Z [INFO]: GET /turf/feed
+2025-12-09T10:36:21.530Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T10:36:21.541Z [INFO]: GET /turf/feed
+2025-12-09T10:36:21.549Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T10:36:22.928Z [INFO]: GET /owner/sports
+2025-12-09T10:37:13.707Z [INFO]: POST /owner/sports
+2025-12-09T10:37:24.300Z [INFO]: POST /owner/sports
+2025-12-09T10:37:27.361Z [INFO]: POST /owner/sports
+2025-12-09T10:47:05.529Z [INFO]: ✅ DB Connected
+2025-12-09T10:47:05.552Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-09T10:47:05.553Z [INFO]: Server running on port 5000
+2025-12-09T10:53:24.647Z [INFO]: ✅ DB Connected
+2025-12-09T10:53:24.696Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-09T10:53:24.697Z [INFO]: Server running on port 5000
+2025-12-09T10:53:30.148Z [INFO]: GET /turf/feed
+2025-12-09T10:53:30.184Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T10:53:30.279Z [INFO]: GET /turf/feed
+2025-12-09T10:53:30.294Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T10:53:35.332Z [INFO]: GET /owner/sports
+2025-12-09T10:53:53.070Z [INFO]: POST /owner/sports
+2025-12-09T10:53:53.114Z [INFO]: GET /owner/sports
+2025-12-09T10:54:02.595Z [INFO]: GET /turf/feed
+2025-12-09T10:54:02.598Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T10:54:04.507Z [INFO]: GET /owner/layout/units
+2025-12-09T10:54:04.581Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T10:54:04.585Z [INFO]: GET /owner/slots
+2025-12-09T10:54:39.231Z [INFO]: GET /owner/slots
+2025-12-09T10:54:42.772Z [INFO]: GET /owner/slots
+2025-12-09T10:54:45.439Z [INFO]: GET /owner/slots
+2025-12-09T10:54:46.565Z [INFO]: GET /owner/slots
+2025-12-09T10:54:51.621Z [INFO]: POST /owner/layout/football/split
+2025-12-09T10:54:51.653Z [INFO]: GET /owner/layout/units
+2025-12-09T10:54:51.701Z [INFO]: GET /owner/slots
+2025-12-09T10:54:51.704Z [INFO]: POST /owner/layout/football/merge
+2025-12-09T10:54:51.750Z [INFO]: GET /owner/layout/units
+2025-12-09T10:54:51.794Z [INFO]: GET /owner/slots
+2025-12-09T10:54:52.557Z [INFO]: POST /owner/layout/football/split
+2025-12-09T10:54:52.573Z [INFO]: GET /owner/layout/units
+2025-12-09T10:54:57.058Z [INFO]: POST /owner/layout/football/merge
+2025-12-09T10:54:57.074Z [INFO]: GET /owner/layout/units
+2025-12-09T10:54:57.112Z [INFO]: GET /owner/slots
+2025-12-09T10:55:02.141Z [INFO]: GET /turf/feed
+2025-12-09T10:55:02.144Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T10:55:02.156Z [INFO]: GET /turf/feed
+2025-12-09T10:55:02.164Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T10:55:03.698Z [INFO]: GET /owner/sports
+2025-12-09T10:55:36.088Z [INFO]: POST /owner/sports
+2025-12-09T10:55:36.100Z [INFO]: GET /owner/sports
+2025-12-09T10:55:49.292Z [INFO]: GET /turf/feed
+2025-12-09T10:55:49.295Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T10:55:50.944Z [INFO]: GET /owner/layout/units
+2025-12-09T10:55:51.035Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T10:55:51.046Z [INFO]: GET /owner/slots
+2025-12-09T11:03:32.334Z [INFO]: ✅ DB Connected
+2025-12-09T11:03:32.356Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-09T11:03:32.357Z [INFO]: Server running on port 5000
+2025-12-09T11:16:18.100Z [INFO]: GET /turf/feed
+2025-12-09T11:16:18.143Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T11:16:18.211Z [INFO]: GET /turf/feed
+2025-12-09T11:16:18.224Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T11:16:22.052Z [INFO]: GET /owner/sports
+2025-12-09T11:16:56.107Z [INFO]: GET /turf/feed
+2025-12-09T11:16:56.182Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T11:16:56.331Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T11:16:56.339Z [INFO]: GET /turf/feed
+2025-12-09T11:17:02.029Z [INFO]: GET /owner/sports
+2025-12-09T11:17:59.726Z [INFO]: POST /owner/sports
+2025-12-09T11:17:59.983Z [INFO]: GET /owner/sports
+2025-12-09T11:18:02.418Z [INFO]: GET /turf/feed
+2025-12-09T11:18:02.420Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T11:18:03.851Z [INFO]: GET /owner/sports
+2025-12-09T11:18:03.854Z [INFO]: GET /owner/layout/units
+2025-12-09T11:18:03.977Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T11:18:03.988Z [INFO]: GET /owner/slots
+2025-12-09T11:18:04.013Z [INFO]: GET /owner/slots
+2025-12-09T11:18:25.645Z [INFO]: GET /owner/slots
+2025-12-09T11:18:28.030Z [INFO]: GET /owner/slots
+2025-12-09T11:18:29.239Z [INFO]: GET /owner/slots
+2025-12-09T11:18:36.585Z [INFO]: GET /owner/slots
+2025-12-09T11:18:44.810Z [INFO]: GET /owner/slots
+2025-12-09T11:18:45.524Z [INFO]: GET /owner/slots
+2025-12-09T11:34:38.162Z [INFO]: ✅ DB Connected
+2025-12-09T11:34:38.170Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-09T11:34:38.171Z [INFO]: Server running on port 5000
+2025-12-09T11:37:22.874Z [INFO]: GET /turf/feed
+2025-12-09T11:37:22.935Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T11:37:23.079Z [INFO]: GET /turf/feed
+2025-12-09T11:37:23.090Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T11:37:24.135Z [INFO]: GET /owner/sports
+2025-12-09T11:37:28.253Z [INFO]: DELETE /owner/sports/6937ffc1bbc4bea80006df24
+2025-12-09T11:37:29.793Z [INFO]: GET /owner/sports
+2025-12-09T11:37:32.316Z [INFO]: DELETE /owner/sports/69380028bbc4bea80006df8e
+2025-12-09T11:37:33.630Z [INFO]: GET /owner/sports
+2025-12-09T11:37:36.491Z [INFO]: DELETE /owner/sports/6938056739f4bbeaf09283fd
+2025-12-09T11:37:37.742Z [INFO]: GET /owner/sports
+2025-12-09T11:46:31.964Z [INFO]: ✅ DB Connected
+2025-12-09T11:46:31.972Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-09T11:46:31.973Z [INFO]: Server running on port 5000
+2025-12-09T11:46:39.078Z [INFO]: GET /turf/feed
+2025-12-09T11:46:39.104Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T11:46:39.188Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T11:46:39.191Z [INFO]: GET /turf/feed
+2025-12-09T11:46:41.142Z [INFO]: GET /owner/sports
+2025-12-09T11:46:52.777Z [INFO]: POST /owner/sports
+2025-12-09T11:46:55.654Z [INFO]: GET /owner/sports
+2025-12-09T11:47:00.425Z [INFO]: GET /turf/feed
+2025-12-09T11:47:00.429Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T11:47:01.897Z [INFO]: GET /owner/sports
+2025-12-09T11:47:01.902Z [INFO]: GET /owner/layout/units
+2025-12-09T11:47:02.022Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T11:47:02.031Z [INFO]: GET /owner/slots
+2025-12-09T11:47:02.109Z [INFO]: GET /owner/slots
+2025-12-09T11:47:06.806Z [INFO]: GET /owner/sports
+2025-12-09T11:47:12.127Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T11:47:38.826Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T11:47:45.055Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T12:12:23.852Z [INFO]: ✅ DB Connected
+2025-12-09T12:12:23.858Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-09T12:12:23.859Z [INFO]: Server running on port 5000
+2025-12-09T12:33:25.734Z [INFO]: ✅ DB Connected
+2025-12-09T12:33:25.745Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-09T12:33:25.747Z [INFO]: Server running on port 5000
+2025-12-09T12:41:22.922Z [INFO]: ✅ DB Connected
+2025-12-09T12:41:30.735Z [INFO]: ✅ DB Connected
+2025-12-09T12:46:05.782Z [INFO]: ✅ DB Connected
+2025-12-09T12:48:30.571Z [INFO]: GET /turf/feed
+2025-12-09T12:48:30.746Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T12:48:30.937Z [INFO]: GET /turf/feed
+2025-12-09T12:48:30.943Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T12:50:17.699Z [INFO]: ✅ DB Connected
+2025-12-09T12:53:06.861Z [INFO]: ✅ DB Connected
+2025-12-09T12:53:06.873Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-09T12:53:06.875Z [INFO]: Server running on port 5000
+2025-12-09T12:54:10.508Z [INFO]: GET /turf/feed
+2025-12-09T12:54:10.533Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T12:54:10.616Z [INFO]: GET /turf/feed
+2025-12-09T12:54:10.634Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T12:54:13.853Z [INFO]: GET /owner/sports
+2025-12-09T12:54:32.155Z [INFO]: POST /owner/sports
+2025-12-09T12:54:34.165Z [INFO]: GET /owner/sports
+2025-12-09T12:54:37.634Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-09T12:54:37.638Z [INFO]: GET /turf/feed
+2025-12-09T12:54:38.792Z [INFO]: GET /owner/sports
+2025-12-09T12:54:38.797Z [INFO]: GET /owner/layout/units
+2025-12-09T12:54:39.062Z [INFO]: POST /owner/layout/sport-counts
+2025-12-09T12:54:39.075Z [INFO]: GET /owner/slots
+2025-12-09T12:54:39.120Z [INFO]: GET /owner/slots
+2025-12-09T12:54:46.693Z [INFO]: GET /owner/sports
+2025-12-09T12:55:05.912Z [INFO]: GET /owner/slots
+2025-12-09T12:55:09.429Z [INFO]: GET /owner/slots
+2025-12-09T12:55:12.528Z [INFO]: GET /owner/slots
+2025-12-09T12:55:23.448Z [INFO]: POST /owner/sports/create-units
+2025-12-10T06:16:05.155Z [INFO]: ✅ DB Connected
+2025-12-10T06:16:05.170Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-10T06:16:05.172Z [INFO]: Server running on port 5000
+2025-12-10T06:18:00.359Z [INFO]: GET /turf/feed
+2025-12-10T06:18:00.423Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T06:18:00.577Z [INFO]: GET /turf/feed
+2025-12-10T06:18:00.613Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T06:19:59.548Z [INFO]: GET /owner/sports
+2025-12-10T06:20:18.429Z [INFO]: POST /owner/sports
+2025-12-10T06:20:20.327Z [INFO]: GET /owner/sports
+2025-12-10T06:20:22.826Z [INFO]: GET /turf/feed
+2025-12-10T06:20:22.832Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T06:20:24.205Z [INFO]: GET /owner/layout/units
+2025-12-10T06:20:24.211Z [INFO]: GET /owner/sports
+2025-12-10T06:20:24.468Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T06:20:24.473Z [INFO]: GET /owner/slots
+2025-12-10T06:20:24.572Z [INFO]: GET /owner/slots
+2025-12-10T06:20:26.031Z [INFO]: GET /owner/sports
+2025-12-10T06:20:42.170Z [INFO]: POST /owner/sports/create-units
+2025-12-10T06:21:33.664Z [INFO]: GET /owner/slots
+2025-12-10T06:21:34.300Z [INFO]: GET /owner/slots
+2025-12-10T06:44:33.904Z [INFO]: ✅ DB Connected
+2025-12-10T06:44:33.915Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-10T06:44:33.916Z [INFO]: Server running on port 5000
+2025-12-10T06:44:43.936Z [INFO]: GET /turf/feed
+2025-12-10T06:44:43.959Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T06:44:44.055Z [INFO]: GET /turf/feed
+2025-12-10T06:44:44.067Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T06:44:47.866Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T06:44:47.871Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/posts
+2025-12-10T06:44:47.990Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/posts
+2025-12-10T06:44:50.146Z [INFO]: GET /turf/feed
+2025-12-10T06:44:50.150Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T06:46:34.474Z [INFO]: POST /auth/owner-login
+2025-12-10T06:46:34.731Z [INFO]: GET /turf/feed
+2025-12-10T06:46:34.738Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T06:46:34.774Z [INFO]: GET /turf/feed
+2025-12-10T06:46:34.791Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T06:46:36.458Z [INFO]: GET /owner/layout/units
+2025-12-10T06:46:36.462Z [INFO]: GET /owner/sports
+2025-12-10T06:46:36.655Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T06:46:36.660Z [INFO]: GET /owner/slots
+2025-12-10T06:46:36.765Z [INFO]: GET /owner/slots
+2025-12-10T06:46:38.282Z [INFO]: GET /owner/sports
+2025-12-10T06:46:42.011Z [INFO]: POST /owner/sports/create-units
+2025-12-10T06:46:42.103Z [INFO]: GET /owner/layout/units
+2025-12-10T06:46:42.195Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T06:46:42.202Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T06:46:42.213Z [INFO]: GET /owner/slots
+2025-12-10T06:46:42.286Z [INFO]: GET /owner/slots
+2025-12-10T06:46:50.580Z [INFO]: GET /owner/slots
+2025-12-10T06:46:51.425Z [INFO]: GET /owner/slots
+2025-12-10T06:47:15.888Z [INFO]: POST /owner/sports/create-units
+2025-12-10T06:47:15.962Z [INFO]: GET /owner/layout/units
+2025-12-10T06:47:16.087Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T06:47:16.102Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T06:47:16.117Z [INFO]: GET /owner/slots
+2025-12-10T06:47:16.148Z [INFO]: GET /owner/slots
+2025-12-10T06:47:22.335Z [INFO]: GET /owner/slots
+2025-12-10T06:47:23.225Z [INFO]: GET /owner/slots
+2025-12-10T07:12:17.265Z [INFO]: GET /turf/feed
+2025-12-10T07:12:17.356Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T07:12:17.487Z [INFO]: GET /turf/feed
+2025-12-10T07:12:17.490Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T07:12:31.716Z [INFO]: GET /owner/layout/units
+2025-12-10T07:12:31.739Z [INFO]: GET /owner/sports
+2025-12-10T07:12:31.961Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T07:12:31.965Z [INFO]: GET /owner/slots
+2025-12-10T07:12:32.046Z [INFO]: GET /owner/slots
+2025-12-10T07:12:38.842Z [INFO]: GET /owner/sports
+2025-12-10T07:12:43.680Z [INFO]: POST /owner/sports/create-units
+2025-12-10T07:12:43.729Z [INFO]: GET /owner/layout/units
+2025-12-10T07:12:43.776Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T07:12:53.111Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T07:12:53.118Z [INFO]: GET /owner/slots
+2025-12-10T07:12:53.174Z [INFO]: GET /owner/slots
+2025-12-10T07:13:20.915Z [INFO]: GET /owner/slots
+2025-12-10T07:13:21.717Z [INFO]: GET /owner/slots
+2025-12-10T07:13:30.299Z [INFO]: POST /owner/sports/create-units
+2025-12-10T07:13:30.364Z [INFO]: GET /owner/layout/units
+2025-12-10T07:13:32.016Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T07:13:32.044Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T07:13:32.058Z [INFO]: GET /owner/slots
+2025-12-10T07:13:32.146Z [INFO]: GET /owner/slots
+2025-12-10T07:13:49.632Z [INFO]: POST /owner/sports/create-units
+2025-12-10T07:13:49.842Z [INFO]: GET /owner/layout/units
+2025-12-10T07:13:49.897Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T07:13:52.360Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T07:13:52.502Z [INFO]: GET /owner/slots
+2025-12-10T07:13:53.696Z [INFO]: GET /owner/slots
+2025-12-10T07:19:47.696Z [INFO]: ✅ DB Connected
+2025-12-10T07:19:47.721Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-10T07:19:47.722Z [INFO]: Server running on port 5000
+2025-12-10T07:20:44.112Z [INFO]: ✅ DB Connected
+2025-12-10T07:20:44.130Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-10T07:20:44.131Z [INFO]: Server running on port 5000
+2025-12-10T07:30:23.945Z [INFO]: GET /turf/feed
+2025-12-10T07:30:24.063Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T07:30:24.177Z [INFO]: GET /turf/feed
+2025-12-10T07:30:24.193Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T07:30:27.484Z [INFO]: GET /owner/layout/units
+2025-12-10T07:30:27.489Z [INFO]: GET /owner/sports
+2025-12-10T07:30:27.744Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T07:30:27.749Z [INFO]: GET /owner/slots
+2025-12-10T07:30:27.784Z [INFO]: GET /owner/slots
+2025-12-10T07:30:53.259Z [INFO]: GET /owner/slots
+2025-12-10T07:30:54.075Z [INFO]: GET /owner/slots
+2025-12-10T07:30:58.021Z [INFO]: GET /owner/sports
+2025-12-10T07:31:26.827Z [INFO]: POST /owner/sports/create-units
+2025-12-10T07:31:26.887Z [INFO]: GET /owner/layout/units
+2025-12-10T07:31:33.460Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T07:31:33.473Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T07:31:33.488Z [INFO]: GET /owner/slots
+2025-12-10T07:31:33.564Z [INFO]: GET /owner/slots
+2025-12-10T07:31:56.516Z [INFO]: GET /owner/slots
+2025-12-10T07:31:59.529Z [INFO]: GET /owner/slots
+2025-12-10T07:32:00.200Z [INFO]: GET /owner/slots
+2025-12-10T07:32:10.725Z [INFO]: GET /owner/slots
+2025-12-10T07:32:11.652Z [INFO]: GET /owner/slots
+2025-12-10T07:32:12.441Z [INFO]: GET /owner/slots
+2025-12-10T07:32:13.756Z [INFO]: GET /owner/slots
+2025-12-10T07:32:17.513Z [INFO]: GET /owner/slots
+2025-12-10T07:54:06.683Z [INFO]: ✅ DB Connected
+2025-12-10T07:54:06.693Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-10T07:54:06.694Z [INFO]: Server running on port 5000
+2025-12-10T07:54:13.174Z [INFO]: GET /turf/feed
+2025-12-10T07:54:13.208Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T07:54:13.295Z [INFO]: GET /turf/feed
+2025-12-10T07:54:13.306Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T07:54:14.925Z [INFO]: GET /owner/sports
+2025-12-10T07:54:19.619Z [INFO]: DELETE /owner/sports/69380c2ccb47ddbbc98ef160
+2025-12-10T07:54:21.385Z [INFO]: GET /owner/sports
+2025-12-10T07:54:23.760Z [INFO]: DELETE /owner/sports/69391122502a883f5fe829f9
+2025-12-10T07:54:25.115Z [INFO]: GET /owner/sports
+2025-12-10T07:54:28.059Z [INFO]: DELETE /owner/sports/69381c0820d6f3d5b0261ed8
+2025-12-10T07:54:29.213Z [INFO]: GET /owner/sports
+2025-12-10T07:54:32.068Z [INFO]: GET /turf/feed
+2025-12-10T07:54:32.070Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T07:54:33.248Z [INFO]: GET /owner/sports
+2025-12-10T07:54:33.251Z [INFO]: GET /owner/layout/units
+2025-12-10T07:54:33.374Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T07:54:33.382Z [INFO]: GET /owner/slots
+2025-12-10T07:54:33.408Z [INFO]: GET /owner/slots
+2025-12-10T07:54:34.562Z [INFO]: GET /owner/sports
+2025-12-10T07:54:40.754Z [INFO]: GET /turf/feed
+2025-12-10T07:54:40.759Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T07:54:40.773Z [INFO]: GET /turf/feed
+2025-12-10T07:54:40.781Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T07:54:41.919Z [INFO]: GET /owner/sports
+2025-12-10T07:54:54.589Z [INFO]: POST /owner/sports
+2025-12-10T07:54:56.208Z [INFO]: GET /owner/sports
+2025-12-10T07:55:15.611Z [INFO]: POST /owner/sports
+2025-12-10T07:55:17.174Z [INFO]: GET /owner/sports
+2025-12-10T07:55:21.159Z [INFO]: GET /turf/feed
+2025-12-10T07:55:21.163Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-10T07:55:22.367Z [INFO]: GET /owner/layout/units
+2025-12-10T07:55:22.369Z [INFO]: GET /owner/sports
+2025-12-10T07:55:22.493Z [INFO]: POST /owner/layout/sport-counts
+2025-12-10T07:55:22.496Z [INFO]: GET /owner/slots
+2025-12-10T07:55:22.516Z [INFO]: GET /owner/slots
+2025-12-10T07:55:23.778Z [INFO]: GET /owner/sports
+2025-12-10T07:55:32.775Z [INFO]: GET /owner/slots
+2025-12-10T07:55:33.806Z [INFO]: GET /owner/slots
+2025-12-10T07:55:34.544Z [INFO]: GET /owner/slots
+2025-12-10T07:55:35.309Z [INFO]: GET /owner/slots
+2025-12-12T06:34:53.656Z [INFO]: ✅ DB Connected
+2025-12-12T06:34:53.672Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-12T06:34:53.673Z [INFO]: Server running on port 5000
+2025-12-12T06:36:12.684Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T06:36:12.728Z [INFO]: GET /turf/feed
+2025-12-12T06:36:13.385Z [INFO]: GET /turf/feed
+2025-12-12T06:36:13.395Z [INFO]: GET /turf/feed
+2025-12-12T06:36:13.404Z [INFO]: GET /turf/feed
+2025-12-12T06:36:13.673Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T06:36:13.685Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T06:36:13.697Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T07:20:38.366Z [INFO]: GET /owner/sports
+2025-12-12T07:20:38.480Z [INFO]: GET /owner/layout/units
+2025-12-12T07:22:03.166Z [INFO]: POST /auth/owner-login
+2025-12-12T07:22:03.457Z [INFO]: GET /turf/feed
+2025-12-12T07:22:03.469Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T07:22:03.496Z [INFO]: GET /turf/feed
+2025-12-12T07:22:03.507Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T07:22:06.121Z [INFO]: GET /owner/sports
+2025-12-12T07:22:06.124Z [INFO]: GET /owner/layout/units
+2025-12-12T07:22:06.435Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T07:22:06.454Z [INFO]: GET /owner/slots
+2025-12-12T07:22:06.537Z [INFO]: GET /owner/slots
+2025-12-12T07:24:05.777Z [INFO]: GET /owner/sports
+2025-12-12T08:39:30.885Z [INFO]: ✅ DB Connected
+2025-12-12T08:39:30.895Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-12T08:39:30.896Z [INFO]: Server running on port 5000
+2025-12-12T08:40:11.201Z [INFO]: GET /turf/feed
+2025-12-12T08:40:11.231Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T08:40:11.760Z [INFO]: GET /turf/feed
+2025-12-12T08:40:11.790Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T08:40:55.622Z [INFO]: POST /auth/owner-login
+2025-12-12T08:40:55.772Z [INFO]: GET /turf/feed
+2025-12-12T08:40:55.776Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T08:40:55.793Z [INFO]: GET /turf/feed
+2025-12-12T08:40:55.803Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T08:40:59.273Z [INFO]: GET /owner/layout/units
+2025-12-12T08:40:59.276Z [INFO]: GET /owner/sports
+2025-12-12T08:40:59.436Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T08:40:59.441Z [INFO]: GET /owner/slots
+2025-12-12T08:40:59.479Z [INFO]: GET /owner/slots
+2025-12-12T08:41:05.468Z [INFO]: GET /owner/sports
+2025-12-12T08:41:13.950Z [INFO]: GET /turf/feed
+2025-12-12T08:41:13.954Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T08:41:13.968Z [INFO]: GET /turf/feed
+2025-12-12T08:41:13.985Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T08:41:15.378Z [INFO]: GET /owner/slots
+2025-12-12T08:41:17.362Z [INFO]: GET /turf/feed
+2025-12-12T08:41:17.365Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T08:41:18.505Z [INFO]: GET /owner/sports
+2025-12-12T08:41:21.629Z [INFO]: DELETE /owner/sports/6939274e746d4e176df457a5
+2025-12-12T08:41:22.968Z [INFO]: GET /owner/sports
+2025-12-12T08:41:25.456Z [INFO]: DELETE /owner/sports/69392763746d4e176df457ae
+2025-12-12T08:41:26.765Z [INFO]: GET /owner/sports
+2025-12-12T08:41:27.966Z [INFO]: GET /turf/feed
+2025-12-12T08:41:27.968Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T08:41:29.410Z [INFO]: GET /owner/sports
+2025-12-12T08:41:29.412Z [INFO]: GET /owner/layout/units
+2025-12-12T08:41:29.476Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T08:41:29.479Z [INFO]: GET /owner/slots
+2025-12-12T08:41:29.522Z [INFO]: GET /owner/slots
+2025-12-12T08:41:32.337Z [INFO]: GET /turf/feed
+2025-12-12T08:41:32.342Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T08:41:32.351Z [INFO]: GET /turf/feed
+2025-12-12T08:41:32.359Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T08:41:33.670Z [INFO]: GET /owner/layout/units
+2025-12-12T08:41:33.673Z [INFO]: GET /owner/sports
+2025-12-12T08:41:33.724Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T08:41:33.726Z [INFO]: GET /owner/slots
+2025-12-12T08:41:33.775Z [INFO]: GET /owner/slots
+2025-12-12T08:41:36.257Z [INFO]: GET /owner/sports
+2025-12-12T09:12:38.602Z [INFO]: ✅ DB Connected
+2025-12-12T09:12:38.612Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-12T09:12:38.612Z [INFO]: Server running on port 5000
+2025-12-12T09:13:27.409Z [INFO]: GET /turf/feed
+2025-12-12T09:13:27.431Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:13:27.520Z [INFO]: GET /turf/feed
+2025-12-12T09:13:27.530Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:13:36.136Z [INFO]: GET /owner/layout/units
+2025-12-12T09:13:36.138Z [INFO]: GET /owner/sports
+2025-12-12T09:13:36.179Z [INFO]: GET /owner/sports
+2025-12-12T09:13:36.307Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T09:13:36.311Z [INFO]: GET /owner/slots
+2025-12-12T09:13:40.690Z [INFO]: GET /turf/feed
+2025-12-12T09:13:40.693Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:13:40.704Z [INFO]: GET /turf/feed
+2025-12-12T09:13:40.710Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:14:12.727Z [INFO]: POST /auth/owner-login
+2025-12-12T09:14:12.846Z [INFO]: GET /turf/feed
+2025-12-12T09:14:12.849Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:14:12.861Z [INFO]: GET /turf/feed
+2025-12-12T09:14:12.871Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:14:14.963Z [INFO]: GET /owner/layout/units
+2025-12-12T09:14:14.966Z [INFO]: GET /owner/sports
+2025-12-12T09:14:14.990Z [INFO]: GET /owner/sports
+2025-12-12T09:14:15.031Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T09:14:15.033Z [INFO]: GET /owner/slots
+2025-12-12T09:14:52.994Z [INFO]: GET /owner/sports
+2025-12-12T09:17:18.814Z [INFO]: GET /owner/slots
+2025-12-12T09:23:02.724Z [INFO]: GET /turf/feed
+2025-12-12T09:23:02.803Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:23:02.939Z [INFO]: GET /turf/feed
+2025-12-12T09:23:02.989Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:23:04.018Z [INFO]: GET /owner/sports
+2025-12-12T09:23:04.021Z [INFO]: GET /owner/layout/units
+2025-12-12T09:23:04.120Z [INFO]: GET /owner/sports
+2025-12-12T09:23:04.206Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T09:23:04.210Z [INFO]: GET /owner/slots
+2025-12-12T09:23:09.734Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:23:09.738Z [INFO]: GET /turf/feed
+2025-12-12T09:23:09.760Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:23:09.763Z [INFO]: GET /turf/feed
+2025-12-12T09:26:20.155Z [INFO]: GET /owner/sports
+2025-12-12T09:26:25.441Z [INFO]: GET /turf/feed
+2025-12-12T09:26:25.446Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:26:27.072Z [INFO]: GET /owner/layout/units
+2025-12-12T09:26:27.074Z [INFO]: GET /owner/sports
+2025-12-12T09:26:27.098Z [INFO]: GET /owner/sports
+2025-12-12T09:26:27.138Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T09:26:27.140Z [INFO]: GET /owner/slots
+2025-12-12T09:26:29.778Z [INFO]: GET /owner/sports
+2025-12-12T09:26:33.741Z [INFO]: GET /turf/feed
+2025-12-12T09:26:33.744Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:26:33.754Z [INFO]: GET /turf/feed
+2025-12-12T09:26:33.759Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:32:05.472Z [INFO]: GET /owner/sports
+2025-12-12T09:32:57.174Z [INFO]: POST /owner/sports
+2025-12-12T09:32:59.297Z [INFO]: GET /owner/sports
+2025-12-12T09:33:48.068Z [INFO]: POST /owner/sports
+2025-12-12T09:33:49.938Z [INFO]: GET /owner/sports
+2025-12-12T09:33:54.088Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:33:54.091Z [INFO]: GET /turf/feed
+2025-12-12T09:33:55.992Z [INFO]: GET /owner/layout/units
+2025-12-12T09:33:55.996Z [INFO]: GET /owner/sports
+2025-12-12T09:33:56.053Z [INFO]: GET /owner/sports
+2025-12-12T09:33:56.099Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T09:33:56.106Z [INFO]: GET /owner/slots
+2025-12-12T09:33:58.742Z [INFO]: GET /owner/sports
+2025-12-12T09:34:04.266Z [INFO]: POST /owner/sports/create-units
+2025-12-12T09:42:06.399Z [INFO]: ✅ DB Connected
+2025-12-12T09:42:06.415Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-12T09:42:06.416Z [INFO]: Server running on port 5000
+2025-12-12T09:44:13.569Z [INFO]: ✅ DB Connected
+2025-12-12T09:46:18.679Z [INFO]: GET /turf/feed
+2025-12-12T09:46:18.750Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:46:18.857Z [INFO]: GET /turf/feed
+2025-12-12T09:46:18.871Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T09:46:22.316Z [INFO]: GET /owner/layout/units
+2025-12-12T09:46:22.320Z [INFO]: GET /owner/sports
+2025-12-12T09:46:22.414Z [INFO]: GET /owner/sports
+2025-12-12T09:46:22.533Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T09:46:22.538Z [INFO]: GET /owner/slots
+2025-12-12T09:46:23.989Z [INFO]: GET /owner/sports
+2025-12-12T09:46:26.652Z [INFO]: POST /owner/sports/create-units
+2025-12-12T09:46:26.722Z [INFO]: GET /owner/layout/units
+2025-12-12T09:46:26.754Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T09:46:26.757Z [INFO]: GET /owner/sports
+2025-12-12T09:46:29.002Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T09:46:29.006Z [INFO]: GET /owner/slots
+2025-12-12T09:46:29.093Z [INFO]: GET /owner/slots
+2025-12-12T09:46:44.278Z [INFO]: POST /owner/sports/create-units
+2025-12-12T09:46:44.322Z [INFO]: GET /owner/layout/units
+2025-12-12T09:46:44.373Z [INFO]: GET /owner/sports
+2025-12-12T09:46:44.392Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T09:46:47.820Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T09:46:47.831Z [INFO]: GET /owner/slots
+2025-12-12T09:46:47.925Z [INFO]: GET /owner/slots
+2025-12-12T09:46:54.975Z [INFO]: POST /owner/sports/create-units
+2025-12-12T09:46:55.115Z [INFO]: GET /owner/layout/units
+2025-12-12T09:46:55.260Z [INFO]: GET /owner/sports
+2025-12-12T09:46:55.268Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T09:47:21.885Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T09:47:21.891Z [INFO]: GET /owner/slots
+2025-12-12T09:47:22.010Z [INFO]: GET /owner/slots
+2025-12-12T10:10:01.868Z [INFO]: ✅ DB Connected
+2025-12-12T10:12:27.428Z [INFO]: ✅ DB Connected
+2025-12-12T10:13:37.913Z [INFO]: ✅ DB Connected
+2025-12-12T10:13:37.962Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-12T10:13:37.963Z [INFO]: Server running on port 5000
+2025-12-12T10:13:58.659Z [INFO]: GET /turf/feed
+2025-12-12T10:13:58.697Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:13:58.799Z [INFO]: GET /turf/feed
+2025-12-12T10:13:58.812Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:14:00.933Z [INFO]: GET /owner/sports
+2025-12-12T10:14:05.466Z [INFO]: DELETE /owner/sports/693be1493712160e511be9b1
+2025-12-12T10:14:07.263Z [INFO]: GET /owner/sports
+2025-12-12T10:14:10.212Z [INFO]: DELETE /owner/sports/693be17c3712160e511be9ba
+2025-12-12T10:14:11.346Z [INFO]: GET /owner/sports
+2025-12-12T10:14:13.407Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:14:13.411Z [INFO]: GET /turf/feed
+2025-12-12T10:14:19.477Z [INFO]: GET /owner/layout/units
+2025-12-12T10:14:19.482Z [INFO]: GET /owner/sports
+2025-12-12T10:14:21.073Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:14:21.081Z [INFO]: GET /owner/slots
+2025-12-12T10:14:21.164Z [INFO]: GET /owner/slots
+2025-12-12T10:14:24.309Z [INFO]: GET /turf/feed
+2025-12-12T10:14:24.314Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:14:24.339Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:14:24.351Z [INFO]: GET /turf/feed
+2025-12-12T10:14:26.579Z [INFO]: GET /owner/layout/units
+2025-12-12T10:14:26.585Z [INFO]: GET /owner/sports
+2025-12-12T10:14:26.683Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:14:26.688Z [INFO]: GET /owner/slots
+2025-12-12T10:14:26.788Z [INFO]: GET /owner/slots
+2025-12-12T10:14:32.294Z [INFO]: GET /owner/sports
+2025-12-12T10:24:49.980Z [INFO]: ✅ DB Connected
+2025-12-12T10:24:49.996Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-12T10:24:49.998Z [INFO]: Server running on port 5000
+2025-12-12T10:26:21.610Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:26:21.682Z [INFO]: GET /turf/feed
+2025-12-12T10:26:21.797Z [INFO]: GET /turf/feed
+2025-12-12T10:26:21.813Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:26:22.822Z [INFO]: GET /owner/layout/units
+2025-12-12T10:26:22.825Z [INFO]: GET /owner/sports
+2025-12-12T10:26:22.956Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:26:22.960Z [INFO]: GET /owner/slots
+2025-12-12T10:26:25.232Z [INFO]: GET /owner/sports
+2025-12-12T10:26:27.406Z [INFO]: GET /turf/feed
+2025-12-12T10:26:27.410Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:26:27.422Z [INFO]: GET /turf/feed
+2025-12-12T10:26:27.431Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:26:28.810Z [INFO]: GET /owner/slots
+2025-12-12T10:26:31.220Z [INFO]: GET /turf/feed
+2025-12-12T10:26:31.231Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:26:32.401Z [INFO]: GET /owner/sports
+2025-12-12T10:26:43.313Z [INFO]: POST /owner/sports
+2025-12-12T10:26:45.539Z [INFO]: GET /owner/sports
+2025-12-12T10:26:47.228Z [INFO]: GET /turf/feed
+2025-12-12T10:26:47.232Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:26:49.404Z [INFO]: GET /owner/layout/units
+2025-12-12T10:26:49.408Z [INFO]: GET /owner/sports
+2025-12-12T10:26:49.612Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:26:49.616Z [INFO]: GET /owner/slots
+2025-12-12T10:26:49.634Z [INFO]: GET /owner/slots
+2025-12-12T10:26:51.990Z [INFO]: GET /owner/sports
+2025-12-12T10:26:55.892Z [INFO]: POST /owner/sports/create-units
+2025-12-12T10:26:55.954Z [INFO]: GET /owner/layout/units
+2025-12-12T10:26:58.399Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:26:58.425Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:26:58.432Z [INFO]: GET /owner/slots
+2025-12-12T10:26:58.536Z [INFO]: GET /owner/slots
+2025-12-12T10:33:49.874Z [INFO]: ✅ DB Connected
+2025-12-12T10:33:49.890Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-12T10:33:49.892Z [INFO]: Server running on port 5000
+2025-12-12T10:34:38.627Z [INFO]: GET /turf/feed
+2025-12-12T10:34:38.667Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:34:38.754Z [INFO]: GET /turf/feed
+2025-12-12T10:34:38.758Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:34:41.254Z [INFO]: GET /owner/layout/units
+2025-12-12T10:34:41.260Z [INFO]: GET /owner/sports
+2025-12-12T10:34:41.482Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:34:41.486Z [INFO]: GET /owner/slots
+2025-12-12T10:34:41.519Z [INFO]: GET /owner/slots
+2025-12-12T10:34:47.082Z [INFO]: GET /turf/feed
+2025-12-12T10:34:47.086Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:34:47.099Z [INFO]: GET /turf/feed
+2025-12-12T10:34:47.103Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:34:48.549Z [INFO]: GET /owner/sports
+2025-12-12T10:34:51.706Z [INFO]: DELETE /owner/sports/693bede33bd801fda9a98232
+2025-12-12T10:34:53.236Z [INFO]: GET /owner/sports
+2025-12-12T10:34:54.419Z [INFO]: GET /turf/feed
+2025-12-12T10:34:54.423Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:34:56.168Z [INFO]: GET /owner/layout/units
+2025-12-12T10:34:56.172Z [INFO]: GET /owner/sports
+2025-12-12T10:34:56.318Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:34:56.322Z [INFO]: GET /owner/slots
+2025-12-12T10:34:57.410Z [INFO]: GET /owner/sports
+2025-12-12T10:35:02.495Z [INFO]: GET /turf/feed
+2025-12-12T10:35:02.500Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:35:02.527Z [INFO]: GET /turf/feed
+2025-12-12T10:35:02.535Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:35:03.646Z [INFO]: GET /owner/sports
+2025-12-12T10:35:21.851Z [INFO]: POST /owner/sports
+2025-12-12T10:35:24.097Z [INFO]: GET /owner/sports
+2025-12-12T10:35:25.884Z [INFO]: GET /turf/feed
+2025-12-12T10:35:25.889Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:35:27.130Z [INFO]: GET /owner/layout/units
+2025-12-12T10:35:27.135Z [INFO]: GET /owner/sports
+2025-12-12T10:35:27.306Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:35:27.353Z [INFO]: GET /owner/slots
+2025-12-12T10:35:27.372Z [INFO]: GET /owner/slots
+2025-12-12T10:35:30.433Z [INFO]: GET /owner/sports
+2025-12-12T10:35:32.761Z [INFO]: POST /owner/sports/create-units
+2025-12-12T10:35:32.814Z [INFO]: GET /owner/layout/units
+2025-12-12T10:35:37.483Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:35:37.491Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:35:37.504Z [INFO]: GET /owner/slots
+2025-12-12T10:35:37.563Z [INFO]: GET /owner/slots
+2025-12-12T10:35:42.069Z [INFO]: POST /owner/sports/create-units
+2025-12-12T10:35:42.099Z [INFO]: GET /owner/layout/units
+2025-12-12T10:35:46.673Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:35:46.683Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:35:46.689Z [INFO]: GET /owner/slots
+2025-12-12T10:35:46.754Z [INFO]: GET /owner/slots
+2025-12-12T10:39:54.831Z [INFO]: ✅ DB Connected
+2025-12-12T10:39:54.849Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-12T10:39:54.851Z [INFO]: Server running on port 5000
+2025-12-12T10:44:45.139Z [INFO]: ✅ DB Connected
+2025-12-12T10:44:45.177Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-12T10:44:45.179Z [INFO]: Server running on port 5000
+2025-12-12T10:44:49.985Z [INFO]: GET /turf/feed
+2025-12-12T10:44:50.027Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:44:50.111Z [INFO]: GET /turf/feed
+2025-12-12T10:44:50.124Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:44:52.644Z [INFO]: GET /owner/sports
+2025-12-12T10:44:56.525Z [INFO]: DELETE /owner/sports/693befe9094ae303bcf1c68c
+2025-12-12T10:44:58.058Z [INFO]: GET /owner/sports
+2025-12-12T10:45:02.394Z [INFO]: GET /turf/feed
+2025-12-12T10:45:02.402Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:45:02.430Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:45:02.582Z [INFO]: GET /turf/feed
+2025-12-12T10:45:03.640Z [INFO]: GET /owner/sports
+2025-12-12T10:45:03.644Z [INFO]: GET /owner/layout/units
+2025-12-12T10:45:03.848Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:45:03.852Z [INFO]: GET /owner/slots
+2025-12-12T10:45:06.634Z [INFO]: GET /turf/feed
+2025-12-12T10:45:06.639Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:45:06.655Z [INFO]: GET /turf/feed
+2025-12-12T10:45:06.663Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:45:07.760Z [INFO]: GET /owner/sports
+2025-12-12T10:45:18.379Z [INFO]: POST /owner/sports
+2025-12-12T10:45:20.185Z [INFO]: GET /owner/sports
+2025-12-12T10:45:21.925Z [INFO]: GET /turf/feed
+2025-12-12T10:45:21.931Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T10:45:23.162Z [INFO]: GET /owner/sports
+2025-12-12T10:45:23.166Z [INFO]: GET /owner/layout/units
+2025-12-12T10:45:23.361Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:45:23.364Z [INFO]: GET /owner/slots
+2025-12-12T10:45:24.820Z [INFO]: GET /owner/sports
+2025-12-12T10:45:28.769Z [INFO]: POST /owner/sports/create-units
+2025-12-12T10:45:28.813Z [INFO]: GET /owner/layout/units
+2025-12-12T10:45:31.387Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T10:45:31.399Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T15:56:23.450Z [INFO]: ✅ DB Connected
+2025-12-12T15:56:23.518Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-12T15:56:23.518Z [INFO]: Server running on port 5000
+2025-12-12T15:58:01.806Z [INFO]: GET /turf/feed
+2025-12-12T15:58:01.948Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T15:58:02.190Z [INFO]: GET /turf/feed
+2025-12-12T15:58:02.234Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T15:59:58.419Z [INFO]: POST /auth/owner-login
+2025-12-12T15:59:59.238Z [INFO]: GET /turf/feed
+2025-12-12T15:59:59.242Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T15:59:59.271Z [INFO]: GET /turf/feed
+2025-12-12T15:59:59.279Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T16:00:02.435Z [INFO]: GET /owner/layout/units
+2025-12-12T16:00:02.437Z [INFO]: GET /owner/sports
+2025-12-12T16:00:02.638Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T16:00:02.649Z [INFO]: GET /owner/slots
+2025-12-12T16:00:02.681Z [INFO]: GET /owner/slots
+2025-12-12T16:00:07.285Z [INFO]: GET /owner/sports
+2025-12-12T16:00:11.632Z [INFO]: POST /owner/sports/create-units
+2025-12-12T16:00:11.651Z [INFO]: GET /owner/layout/units
+2025-12-12T16:00:13.386Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T16:00:13.397Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T16:00:13.406Z [INFO]: GET /owner/slots
+2025-12-12T16:00:13.428Z [INFO]: GET /owner/slots
+2025-12-12T16:05:11.787Z [INFO]: ✅ DB Connected
+2025-12-12T16:05:11.797Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2025-12-12T16:05:11.798Z [INFO]: Server running on port 5000
+2025-12-12T16:06:41.740Z [INFO]: GET /turf/feed
+2025-12-12T16:06:41.775Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T16:06:41.873Z [INFO]: GET /turf/feed
+2025-12-12T16:06:41.878Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T16:06:45.393Z [INFO]: GET /owner/sports
+2025-12-12T16:06:48.904Z [INFO]: DELETE /owner/sports/693bf23e68b25ee7b94be5e8
+2025-12-12T16:06:50.314Z [INFO]: GET /owner/sports
+2025-12-12T16:07:03.597Z [INFO]: POST /owner/sports
+2025-12-12T16:07:04.936Z [INFO]: GET /owner/sports
+2025-12-12T16:07:06.935Z [INFO]: GET /turf/owner-1763631863888-4f9bdl2cf/profile
+2025-12-12T16:07:06.938Z [INFO]: GET /turf/feed
+2025-12-12T16:07:08.947Z [INFO]: GET /owner/layout/units
+2025-12-12T16:07:08.950Z [INFO]: GET /owner/sports
+2025-12-12T16:07:09.063Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T16:07:09.070Z [INFO]: GET /owner/slots
+2025-12-12T16:07:12.858Z [INFO]: GET /owner/sports
+2025-12-12T16:07:19.413Z [INFO]: POST /owner/sports/create-units
+2025-12-12T16:07:19.450Z [INFO]: GET /owner/layout/units
+2025-12-12T16:07:21.295Z [INFO]: POST /owner/layout/sport-counts
+2025-12-12T16:07:21.302Z [INFO]: POST /owner/layout/sport-counts

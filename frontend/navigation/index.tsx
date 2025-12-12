@@ -29,6 +29,8 @@ import SearchScreen from "../screens/SearchScreen"
 import OwnerSearchScreen from "../screens/OwnerSearchScreen"
 import CreateSlotsScreen from "../screens/CreateSlotsScreen"
 import OwnerSlotsScreen from "../screens/OwnerSlotsScreen"
+import ManageSportsScreen from "../screens/ManageSportsScreen"
+import BookingPolicyScreen from "../screens/BookingPolicyScreen"
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
 
@@ -188,6 +190,11 @@ const AppNavigator = () => {
   {/* Owner Slot Creation */}
   <Stack.Screen name="CreateSlots" component={CreateSlotsScreen} />
   <Stack.Screen name="OwnerSlots" component={OwnerSlotsScreen} />
+  
+  {/* Sports & Policy Management */}
+  <Stack.Screen name="ManageSports" component={ManageSportsScreen} options={{ headerShown: true, title: 'Manage Sports' }} />
+  <Stack.Screen name="BookingPolicy" component={BookingPolicyScreen} options={{ headerShown: true, title: 'Booking Policies' }} />
+  
         {/* Custom Rules Builder */}
         <Stack.Screen name="CustomRules" component={CustomRulesBuilder} />
       </Stack.Navigator>

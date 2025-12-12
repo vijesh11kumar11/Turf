@@ -5,6 +5,8 @@ const SlotSchema = new mongoose.Schema({
   turf: { type: mongoose.Schema.Types.ObjectId, ref: 'Turf' },
   // Optional link to a specific layout unit (atomic court) or bundle; null for legacy single-surface slots
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'TurfUnit', index: true },
+  // Sport type for slot visualization and filtering (basketball, football, golf, etc.)
+  sportType: { type: String, default: 'football' },
   date: { type: Date, required: true }, // midnight truncated (local)
   startTime: { type: Date, required: true },
   endTime: { type: Date, required: true },

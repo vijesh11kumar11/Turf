@@ -10,7 +10,7 @@ const { startOfDay } = require('./slotGenerationHelper_utils');
  * @returns {Object} aggregation of counts { insertedCount, dupCount, skippedNoPrice, otherErrors, constructed }
  */
 async function performSlotGeneration(params){
-  const { owner, targetUnits, from, to, durations, singleDayPricing, patternPricing, eveningHour, closeHours, normManage } = params;
+  const { owner, targetUnits, unitDetails = [], from, to, durations, singleDayPricing, patternPricing, eveningHour, closeHours, normManage } = params;
   let skippedNoPrice = 0;
   let constructed = 0;
   const batchSize = parseInt(process.env.SLOT_INSERT_BATCH_SIZE||'500',10);
@@ -67,11 +67,28 @@ async function performSlotGeneration(params){
             day = new Date(to.getTime()+86400000); // break outer loops
             break;
           }
-          for(const unitRef of targetUnits){
+          for(let i = 0; i < targetUnits.length; i++){
+            const unitRef = targetUnits[i];
+            const unitDetail = unitDetails[i];
+            
+            // Determine sportType from unit details
+            let sportType = 'football'; // default
+            if(unitDetail){
+              // Check if unit has sportId reference (from ManageSports)
+              if(unitDetail.sportId && unitDetail.sportId.name){
+                sportType = unitDetail.sportId.name.toLowerCase();
+              }
+              // Fallback to legacy metadata.sport
+              else if(unitDetail.metadata && unitDetail.metadata.sport){
+                sportType = unitDetail.metadata.sport.toLowerCase();
+              }
+            }
+            
             docsBuffer.push({
               owner: owner._id,
               turf: owner.turf || null,
               unit: unitRef || undefined,
+              sportType,
               date: startOfDay(start),
               startTime: start,
               endTime: end,

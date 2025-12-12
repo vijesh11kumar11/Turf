@@ -215,6 +215,37 @@ const CreateSlotsScreen: React.FC = () => {
   // Track if initial load is complete
   const [initialLoadComplete, setInitialLoadComplete] = useState(false);
 
+  const reloadLayoutUnits = async () => {
+    try {
+      setLayoutLoading(true);
+      setLayoutError(undefined);
+      const res = await SlotsService.listUnits();
+      if(Array.isArray(res.data?.units)){
+        // Show all units - sportDisplayCounts will control visibility via UnitsGrid filtering
+        setLayoutUnits(res.data.units);
+        if(res.data.appliedTemplate){ setLastTemplate(res.data.appliedTemplate); }
+        if(typeof res.data.revenueGoal === 'number') setRevenueGoal(res.data.revenueGoal);
+        if(res.data.sportDisplayCounts && typeof res.data.sportDisplayCounts === 'object') {
+          setSportDisplayCounts(res.data.sportDisplayCounts);
+        }
+        // Update selected unit IDs to include new units
+        const atomic = res.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
+        setSelectedUnitIds(atomic);
+      } else {
+        setLayoutError('No units data returned');
+      }
+    } catch(e:any){
+      const status = e?.response?.status;
+      if(status===401){
+        setLayoutError('Not authenticated or token expired. Please log out and login again as owner.');
+      } else if(status===403){
+        setLayoutError('Permission denied. Ensure you are logged in with an owner account.');
+      } else {
+        setLayoutError(e.response?.data?.error || e.message || 'Failed to load layout');
+      }
+    } finally { setLayoutLoading(false); }
+  };
+
   useEffect(()=> { // fetch units once to know if layout enabled
     (async()=> {
       try {
@@ -222,6 +253,7 @@ const CreateSlotsScreen: React.FC = () => {
         setLayoutError(undefined);
   const res = await SlotsService.listUnits();
         if(Array.isArray(res.data?.units)){
+          // Show all units - sportDisplayCounts will control visibility via UnitsGrid filtering
           setLayoutUnits(res.data.units);
           // Keep layoutEnabled always true - don't let API override it
           if(res.data.appliedTemplate){ setLastTemplate(res.data.appliedTemplate); }
@@ -249,6 +281,10 @@ const CreateSlotsScreen: React.FC = () => {
       } finally { setLayoutLoading(false); }
     })();
   },[]);
+
+  // Removed: Auto-sync sports from ManageSports to sportDisplayCounts
+  // sportDisplayCounts should ONLY be updated when adding units via "Add Other Sports"
+  // This ensures units only appear after explicitly adding them, not just from ManageSports
 
   // Save sportDisplayCounts to backend whenever it changes (after initial load)
   useEffect(() => {
@@ -386,11 +422,12 @@ const CreateSlotsScreen: React.FC = () => {
   // Normalize & filter sports: only football + added optional sports count
   const distinctSports = useMemo(()=> {
     const norm = new Set<string>();
-    // Add sports from existing layout units
+    // Add sports from existing layout units (prefer sportId.name over metadata.sport)
     layoutUnits.forEach(u=> {
-      const sk = sportKey(u.metadata?.sport);
+      const sportName = (u.sportId?.name || u.metadata?.sport || 'football').toLowerCase();
+      const sk = sportKey(sportName);
       if(!sk) return;
-      if(sk==='football' || sportDisplayCounts[sk]) norm.add(sk); // keep only added sports
+      norm.add(sk); // Add all sports that have units
     });
     // Add sports from sportDisplayCounts (even if no units exist in DB yet)
     Object.keys(sportDisplayCounts).forEach(sk => {
@@ -398,10 +435,6 @@ const CreateSlotsScreen: React.FC = () => {
         norm.add(sk);
       }
     });
-    // Always include football if there are any units
-    if (layoutUnits.some(u => sportKey(u.metadata?.sport) === 'football')) {
-      norm.add('football');
-    }
     return Array.from(norm);
   },[layoutUnits, sportDisplayCounts, sportKey]);
   const activeSports = useMemo(()=> {
@@ -418,7 +451,11 @@ const CreateSlotsScreen: React.FC = () => {
     const map: Record<string, any[]> = {};
     activeSports.forEach(sp=> {
       if(sp!=='football' && !sportDisplayCounts[sp as string]) return; // skip un-added
-      const sportUnitsAll = layoutUnits.filter(u=> sportKey(u.metadata?.sport)===sp && u.active !== false);
+      // Check both sportId.name (new) and metadata.sport (legacy)
+      const sportUnitsAll = layoutUnits.filter(u=> {
+        const unitSport = sportKey(u.sportId?.name || u.metadata?.sport);
+        return unitSport === sp && u.active !== false;
+      });
       const limit = sportDisplayCounts[sp as string];
       const sportUnits = sportUnitsAll.filter(u=> {
         if(!limit) return false; // un-added already skipped
@@ -2156,6 +2193,36 @@ const CreateSlotsScreen: React.FC = () => {
   setWeekRanges(prev => prev.map(r=> r.id===activeRange.id? { ...r, hourStates:{} }: r));
   };
 
+  // Calculate selected sport types for validation and rendering
+  const selectedSportTypes = React.useMemo(() => {
+    if (!layoutEnabled || selectedUnitIds.length === 0) return [];
+    
+    // If a sport filter is active, use only that
+    if (selectedSports.length > 0) {
+      return selectedSports;
+    }
+    
+    // Otherwise, detect from selected units
+    const sports = new Set<string>();
+    selectedUnitIds.forEach(unitId => {
+      const unit = layoutUnits.find(u => u._id === unitId);
+      if (unit) {
+        // Prefer sportId.name (new) over metadata.sport (legacy) - normalize to lowercase
+        const sport = (unit.sportId?.name || unit.metadata?.sport || 'football').toLowerCase();
+        console.log('Unit sport detection:', { unitId, unitName: unit.name, sportIdName: unit.sportId?.name, metadataSport: unit.metadata?.sport, resolvedSport: sport });
+        sports.add(sport);
+      }
+    });
+    const result = Array.from(sports);
+    console.log('Selected sport types:', result);
+    return result;
+  }, [layoutEnabled, selectedUnitIds, layoutUnits, selectedSports]);
+
+  // Check if slot creation should be allowed (only single sport)
+  const isMultipleSportsSelected = selectedSportTypes.length > 1;
+  const selectedSportType = selectedSportTypes.length === 1 ? selectedSportTypes[0] : 'football';
+  console.log('Final selectedSportType for rendering:', selectedSportType);
+
   const { submitting, submit } = useSlotGenerationForm({
     mode,
     dates: { startDate, endDate },
@@ -2238,6 +2305,7 @@ const CreateSlotsScreen: React.FC = () => {
         setBundlePricingStrategy={(v)=> setBundlePricingStrategy(v)}
         sumMultiplier={sumMultiplier}
         setSumMultiplier={(v)=> setSumMultiplier(v)}
+        onLoadLayoutUnits={reloadLayoutUnits}
       />
       <ModeSelector mode={mode} setMode={setMode as any} styles={styles} />
 
@@ -2496,6 +2564,7 @@ const CreateSlotsScreen: React.FC = () => {
                   idxToLabel={idxToLabel}
                   splitOverrides={splitPriceOverrides}
                   theme="stadium"
+                  sportType={selectedSportType}
                 />
               </View>
             </View>
@@ -2558,6 +2627,7 @@ const CreateSlotsScreen: React.FC = () => {
                 idxToLabel={idxToLabel}
                 splitOverrides={splitPriceOverrides}
                 theme="stadium"
+                sportType={selectedSportType}
               />
             </View>
           )}
@@ -2680,8 +2750,17 @@ const CreateSlotsScreen: React.FC = () => {
           {/* Quick action buttons removed */}
           {mode==='today' && (
             <View style={{marginTop:14, marginBottom:4}}>
-              <TouchableOpacity onPress={submit} disabled={submitting} style={([styles.stadiumGenerateBtn, submitting && {opacity:0.5}]).filter(Boolean)}>
-                <Text style={styles.stadiumGenerateText}>{submitting? 'Submitting...' : 'Generate Slots'}</Text>
+              {isMultipleSportsSelected && (
+                <Text style={{fontSize:11, color:'#ffc107', marginBottom:8, textAlign:'center'}}>
+                  ⚠️ Select single sport only to create slots
+                </Text>
+              )}
+              <TouchableOpacity 
+                onPress={isMultipleSportsSelected ? () => Alert.alert('Multiple Sports', 'Please select units from a single sport only') : submit} 
+                disabled={submitting || isMultipleSportsSelected} 
+                style={([styles.stadiumGenerateBtn, (submitting || isMultipleSportsSelected) && {opacity:0.5}]).filter(Boolean)}
+              >
+                <Text style={styles.stadiumGenerateText}>{submitting? 'Submitting...' : isMultipleSportsSelected ? 'Multiple Sports Selected' : 'Generate Slots'}</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -2824,9 +2903,28 @@ const CreateSlotsScreen: React.FC = () => {
         </View>
       )}
 
+      {/* Multiple sports selection warning */}
+      {isMultipleSportsSelected && (
+        <View style={{marginTop:16, backgroundColor:'#fff3cd', padding:12, borderRadius:8, borderWidth:1, borderColor:'#ffc107'}}>
+          <Text style={{fontSize:14, fontWeight:'600', color:'#856404', marginBottom:4}}>⚠️ Multiple Sports Selected</Text>
+          <Text style={{fontSize:12, color:'#856404'}}>
+            Slot creation is disabled when multiple sports are selected. Please select units from a single sport only to create slots.
+          </Text>
+          <Text style={{fontSize:11, color:'#856404', marginTop:6}}>
+            Selected: {selectedSportTypes.join(', ')}
+          </Text>
+        </View>
+      )}
 
       {!(mode==='today' && layoutEnabled) && (
-        <SubmitBar styles={styles} mode={mode} submitting={submitting} weekRanges={weekRanges as any} customStagedLen={customStaged.length} onPress={submit} />
+        <SubmitBar 
+          styles={styles} 
+          mode={mode} 
+          submitting={submitting || isMultipleSportsSelected} 
+          weekRanges={weekRanges as any} 
+          customStagedLen={customStaged.length} 
+          onPress={isMultipleSportsSelected ? () => Alert.alert('Multiple Sports', 'Please select units from a single sport only') : submit} 
+        />
       )}
       {mode==='week' && weekRanges.length>0 && weekRanges.every(r=> r.locked) && (
         <Text style={{marginTop:8, fontSize:12, color:'#d32f2f', fontWeight:'600'}}>All ranges locked. Add a new range to extend or edit in My Slots.</Text>

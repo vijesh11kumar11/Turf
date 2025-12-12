@@ -80,7 +80,10 @@ exports.listUnits = async (req,res)=> {
       await ownerModel.save();
     }
     
-  const units = await TurfUnit.find({ turf: turf._id }).sort({ kind:1, order:1, name:1 });
+  const units = await TurfUnit.find({ turf: turf._id }).populate('sportId').sort({ kind:1, order:1, name:1 });
+  
+  // Don't filter by Sport.active here - let frontend sportDisplayCounts control visibility
+  // This allows "Add Other Sports" to work independently from "Manage Sports"
   
   // Convert sportDisplayCounts Map to plain object
   const sportDisplayCounts = turf.sportDisplayCounts ? Object.fromEntries(turf.sportDisplayCounts) : { football: 1 };

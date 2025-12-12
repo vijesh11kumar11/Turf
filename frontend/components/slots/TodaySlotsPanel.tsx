@@ -60,6 +60,8 @@ export interface TodaySlotsPanelProps {
   theme?: 'light' | 'stadium'; // optional dark variant when embedded in Stadium View
   // Split price overrides per slot index (optimistic UI)
   splitOverrides?: Record<number,{half?:number; full?:number}>;
+  // Sport type for visual rendering
+  sportType?: string;
 }
 
 const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
@@ -106,6 +108,7 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
     contiguousGroups,
     idxToLabel,
   theme='light',
+  sportType='football',
   splitOverrides
   } = props;
 
@@ -286,7 +289,7 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
                   sel && isStadium && {borderColor:'#64b5f6', borderWidth:2}
                 ]).filter(Boolean)}
               >
-                <MiniPitch width={72} height={48} dim={!sel && !slot.pending && slot.status==='open' && !previewing} overlayColor={overlay} />
+                <MiniPitch width={72} height={48} dim={!sel && !slot.pending && slot.status==='open' && !previewing} overlayColor={overlay} sportType={sportType} />
                 <View style={{marginTop:4, backgroundColor: isStadium? '#0d2233':'rgba(0,0,0,0.45)', paddingHorizontal:6, paddingVertical:2, borderRadius:6}}>
                   <Text style={{fontSize:10, fontWeight:'600', color:'#fff'}}>{idxToLabel(slot.idx)}</Text>
                 </View>

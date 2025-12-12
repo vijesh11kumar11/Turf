@@ -81,11 +81,13 @@ exports.generateSlots = async (req,res) => {
 
     // Unit selection (optional)
     let targetUnits = [null];
+    let unitDetails = []; // Store full unit details for sportType determination
     if(Array.isArray(unitIds) && unitIds.length){
       const TurfUnit = require('../models/TurfUnit');
-      const units = await TurfUnit.find({ _id: { $in: unitIds }, turf: owner.turf });
+      const units = await TurfUnit.find({ _id: { $in: unitIds }, turf: owner.turf }).populate('sportId');
       if(units.length===0) return res.status(400).json({ error:'No valid units found for this owner/turf' });
       targetUnits = units.map(u=> u._id);
+      unitDetails = units;
     }
 
     const eveningHour = parseInt(eveningCutoff.split(':')[0]||'18',10);
@@ -93,6 +95,7 @@ exports.generateSlots = async (req,res) => {
     const stats = await performSlotGeneration({
       owner,
       targetUnits,
+      unitDetails,
       from,
       to,
       durations,

@@ -92,6 +92,8 @@ app.use('/chat', withPrincipal(chatRoutes)); // mounted as /chat/:ownerId/...
 const followRoutes = require('./routes/follow');
 app.use('/follow', withPrincipal(followRoutes)); // mounted as /follow/:ownerId/follow
 
+const bookingPolicyRoutes = require('./routes/bookingPolicy');
+app.use('/booking', withPrincipal(bookingPolicyRoutes));
 
 // Health
 app.get('/health', (_, res) => res.json({ status: 'OK' }));
