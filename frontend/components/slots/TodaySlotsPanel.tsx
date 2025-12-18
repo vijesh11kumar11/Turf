@@ -62,6 +62,9 @@ export interface TodaySlotsPanelProps {
   splitOverrides?: Record<number,{half?:number; full?:number}>;
   // Sport type for visual rendering
   sportType?: string;
+  // Lock/unlock support for Week mode
+  isLocked?: boolean;
+  onUnlock?: ()=> void;
 }
 
 const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
@@ -109,7 +112,9 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
     idxToLabel,
   theme='light',
   sportType='football',
-  splitOverrides
+  splitOverrides,
+  isLocked=false,
+  onUnlock
   } = props;
 
   const isStadium = theme==='stadium';
@@ -404,6 +409,13 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
             <View style={{flexDirection:'row', gap:10, marginTop:10}}>
               <TouchableOpacity disabled={stagedToday.length===0} onPress={undoLastToday} style={([styles.modeBtnSmall, stagedToday.length===0 && {opacity:0.4}, isStadium && darkBtn]).filter(Boolean)}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Undo</Text></TouchableOpacity>
               <TouchableOpacity onPress={saveTodayChanges} style={[styles.modeBtnSmall,{backgroundColor:'#2e7d32', borderColor:'#2e7d32'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Save</Text></TouchableOpacity>
+            </View>
+          )}
+          {isLocked && onUnlock && (
+            <View style={{marginTop:10}}>
+              <TouchableOpacity onPress={onUnlock} style={[styles.modeBtnSmall,{backgroundColor:'#f57c00', borderColor:'#f57c00'}]}>
+                <Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Edit</Text>
+              </TouchableOpacity>
             </View>
           )}
         </View>

@@ -320,6 +320,7 @@ exports.createRules = async (req,res)=> {
       const doc = new SlotRule({
         owner: ownerModel._id,
         turf: ownerModel.turf||null,
+        unit: r.unit || null, // Include unit for sport-isolated rules
         action: r.action,
         price: r.price,
         date_start: new Date(r.date_start),

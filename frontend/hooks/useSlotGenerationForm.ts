@@ -19,6 +19,7 @@ export type UseSlotGenerationFormArgs = {
   };
   weekRanges: any[]; // shape from screen
   custom: { customStaged: any[] };
+  selectedSport?: string | null; // Current selected sport for locking
   setters: {
     setWeekRanges: (updater: any) => void;
     setCustomStaged: (val: any) => void;
@@ -29,7 +30,7 @@ export type UseSlotGenerationFormArgs = {
 };
 
 export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
-  const { mode, dates, pricing, options, layout, weekRanges, custom, setters, ui } = args;
+  const { mode, dates, pricing, options, layout, weekRanges, custom, selectedSport, setters, ui } = args;
   const { startDate, endDate } = dates;
   const { singleDayPricing, patternPricing } = pricing;
   const { durations, eveningCutoff, closeHours } = options;
@@ -188,7 +189,14 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
 
       await SlotsService.generate(body);
       if (mode === 'week') {
-        setWeekRanges?.((prev: any[]) => prev.map((r) => ({ ...r, locked: true })));
+        // Lock only the current sport for this week range, not the entire range
+        setWeekRanges?.((prev: any[]) => prev.map((r) => {
+          const currentLockedSports = r.lockedSports || [];
+          const updatedLockedSports = selectedSport && !currentLockedSports.includes(selectedSport)
+            ? [...currentLockedSports, selectedSport]
+            : currentLockedSports;
+          return { ...r, lockedSports: updatedLockedSports };
+        }));
         toast?.show?.('Week management saved', { kind: 'success' });
       } else {
         toast?.show?.('Slots generated', { kind: 'success' });

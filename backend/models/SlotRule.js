@@ -10,6 +10,7 @@ const TimeRangeSchema = new mongoose.Schema({
 const SlotRuleSchema = new mongoose.Schema({
   owner: { type: mongoose.Schema.Types.ObjectId, ref: 'Owner', required: true, index: true },
   turf: { type: mongoose.Schema.Types.ObjectId, ref: 'Turf', index: true },
+  unit: { type: mongoose.Schema.Types.ObjectId, ref: 'TurfUnit' }, // Optional: for sport-isolated rules
   action: { type: String, enum: ['CLOSE','PRICE'], required: true },
   price: { type: Number }, // required if action PRICE (validated in pre-save)
   date_start: { type: Date, required: true },

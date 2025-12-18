@@ -60,8 +60,8 @@ const CreateSlotsScreen: React.FC = () => {
   });
   // submitting managed by useSlotGenerationForm
   const [showManage,setShowManage] = useState(false);
-  type HourState = { close?: boolean; prices?: { [k:string]: string } };
-  type WeekRange = { id:string; startDate:string; endDate:string; hourStates: { [hour:number]: HourState }; draftPrice60?: string; draftPrice120?: string; locked?: boolean };
+  type HourState = { close?: boolean; prices?: { [k:string]: string }; sport?: string | null };
+  type WeekRange = { id:string; startDate:string; endDate:string; hourStates: { [hour:number]: HourState }; draftPrice60?: string; draftPrice120?: string; locked?: boolean; lockedSports?: string[] };
   const [weekRanges,setWeekRanges] = useState<WeekRange[]>([]);
   const [activeRangeId,setActiveRangeId] = useState<string|undefined>();
   const [hourEditMode,setHourEditMode] = useState<undefined|'closed'|'price'>(undefined);
@@ -128,6 +128,13 @@ const CreateSlotsScreen: React.FC = () => {
     (async()=> {
       if(mode!=='week') return;
   try { const res = await SlotsService.listRules(); if(res.data?.rules) setExistingRules(res.data.rules); } catch{} }
+    )();
+  },[mode]);
+  // Load existing rules for today mode
+  useEffect(()=> {
+    (async()=> {
+      if(mode!=='today') return;
+      try { const res = await SlotsService.listRules(); if(res.data?.rules) setExistingRules(res.data.rules); } catch{} }
     )();
   },[mode]);
   
@@ -704,11 +711,43 @@ const CreateSlotsScreen: React.FC = () => {
     } catch(e:any){ Alert.alert('Football Split', e.response?.data?.error || e.message); }
   };
   const rebuildTodaySlots=()=> {
+    // Compute sport-filtered unit IDs inline (same logic as rebuildAppliedToday)
+    // When selectedSports is empty => "All Sports" mode => filteredUnitIds should be EMPTY (show only global rules)
+    // When selectedSports has MULTIPLE values => treat as "All Sports" mode (show only global rules)
+    // When selectedSports has ONE value => show only units matching that sport
+    let filteredUnitIds: string[] = [];
+    if(layoutEnabled && selectedUnitIds.length && selectedSports.length === 1) {
+      filteredUnitIds = selectedUnitIds.filter(unitId => {
+        const unit = layoutUnits.find(u => u._id === unitId);
+        if(!unit) return false;
+        const unitSport = (unit.sportId?.name || unit.metadata?.sport || 'football').toLowerCase();
+        const normalizedUnitSport = sportKey(unitSport);
+        return selectedSports.includes(normalizedUnitSport);
+      });
+    }
+    
     const affected = existingRules.filter(r=> {
       if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return false;
       const bit = 1 << (todayDowIndex-1);
       if((r.days_of_week & bit)===0) return false;
       if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return false;
+      
+      // SPORT FILTERING LOGIC (same as rebuildAppliedToday):
+      if(layoutEnabled) {
+        // Case 1: Sport-specific filter active (basketball, turf, etc.)
+        if(filteredUnitIds.length > 0) {
+          // If rule has a unit, it must be in our filtered units list
+          if(r.unit && !filteredUnitIds.includes(r.unit)) return false;
+          // If rule has NO unit (global rule), skip it when sport filter is active
+          if(!r.unit) return false;
+        }
+        // Case 2: "All Sports" selected (no sport filter)
+        else {
+          // Only show global rules (without unit IDs) in All Sports view
+          if(r.unit) return false;
+        }
+      }
+      
       return true;
     });
     const base:TodaySlot[] = Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'}));
@@ -759,12 +798,84 @@ const CreateSlotsScreen: React.FC = () => {
     const todayDate = new Date(todayISO);
     const toHalfIdx=(h:number,m:number)=> h*2 + (m>=30?1:0);
     const dedupMap: Record<string, StagedToday> = {};
+    
+    // Compute sport-filtered unit IDs inline (cannot use sportFilteredUnitIds as it's defined later)
+    // When selectedSports is empty => "All Sports" mode => filteredUnitIds should be EMPTY (show only global rules)
+    // When selectedSports has MULTIPLE values => treat as "All Sports" mode (show only global rules)
+    // When selectedSports has ONE value => show only units matching that sport
+    let filteredUnitIds: string[] = [];
+    if(layoutEnabled && selectedUnitIds.length && selectedSports.length === 1) {
+      filteredUnitIds = selectedUnitIds.filter(unitId => {
+        const unit = layoutUnits.find(u => u._id === unitId);
+        if(!unit) return false;
+        const unitSport = (unit.sportId?.name || unit.metadata?.sport || 'football').toLowerCase();
+        const normalizedUnitSport = sportKey(unitSport);
+        // Check if this unit's sport is in the selected sports array
+        return selectedSports.includes(normalizedUnitSport);
+      });
+    }
+    
+    console.log('🔄 rebuildAppliedToday:', {
+      selectedSports,
+      selectedUnitIds: selectedUnitIds.length,
+      filteredUnitIds: filteredUnitIds.length,
+      filteredUnitIdsList: filteredUnitIds,
+      layoutEnabled,
+      totalRules: existingRules.length,
+      isAllSportsMode: selectedSports.length === 0
+    });
+    
     existingRules.forEach(r=> {
       if(new Date(r.date_start) > todayDate || new Date(r.date_end) < todayDate) return;
       if((r.days_of_week & bit)===0) return;
       if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return;
-      // If layout enabled and user selected units, include only those units but merge duplicates across them
-      if(layoutEnabled && selectedUnitIds.length && r.unit && !selectedUnitIds.includes(r.unit)) return;
+      
+      console.log('📋 Processing rule:', {
+        ruleId: r._id,
+        action: r.action,
+        price: r.price,
+        unit: r.unit,
+        filteredUnitIds: filteredUnitIds,
+        isAllSportsMode: filteredUnitIds.length === 0,
+        layoutEnabled
+      });
+      
+      // SPORT FILTERING LOGIC:
+      if(layoutEnabled) {
+        console.log('🎯 Sport filtering check:', {
+          ruleId: r._id,
+          hasUnit: !!r.unit,
+          unitValue: r.unit,
+          filteredCount: filteredUnitIds.length,
+          isInFilteredList: r.unit ? filteredUnitIds.includes(r.unit) : 'N/A'
+        });
+        
+        // Case 1: Sport-specific filter active (basketball, turf, etc.)
+        if(filteredUnitIds.length > 0) {
+          console.log('✅ Case 1: Sport-specific filter (filteredUnitIds.length > 0)');
+          // If rule has a unit, it must be in our filtered units list
+          if(r.unit && !filteredUnitIds.includes(r.unit)) {
+            console.log('⏭️ Skipping rule (unit not in filtered list):', r._id, 'unit:', r.unit);
+            return;
+          }
+          // If rule has NO unit (global rule), skip it when sport filter is active
+          if(!r.unit) {
+            console.log('⏭️ Skipping global rule (sport filter active):', r._id);
+            return;
+          }
+        }
+        // Case 2: "All Sports" selected (no sport filter)
+        else {
+          console.log('✅ Case 2: All Sports mode (filteredUnitIds.length === 0)');
+          // Only show global rules (without unit IDs) in All Sports view
+          if(r.unit) {
+            console.log('⏭️ Skipping sport-specific rule (All Sports view):', r._id, 'unit:', r.unit);
+            return;
+          }
+        }
+      }
+      
+      console.log('✅ Including rule:', r._id, 'action:', r.action, 'unit:', r.unit);
       const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
       const hours:number[]=[];
       ranges.forEach((tr:any)=> {
@@ -787,13 +898,30 @@ const CreateSlotsScreen: React.FC = () => {
     const pseudoOpens = appliedToday.filter(a=> a.isPseudoOpen);
     setAppliedToday([...Object.values(dedupMap), ...pseudoOpens]);
   };
+  
   // Week helpers mirroring Today behaviour
   const weekToggleHour=(i:number)=> { setWeekSelected(prev=> prev.includes(i)? prev.filter(x=> x!==i): [...prev,i].sort((a,b)=>a-b)); };
   const weekSelectBlock=(from:number,to:number)=> { const range= from<=to? Array.from({length:(to-from+1)},(_,i)=> from+i): Array.from({length:(from-to+1)},(_,i)=> to+i); setWeekSelected(range); };
   const weekClearSelection=()=> { setWeekSelected([]); setWeekEditingId(undefined); };
   const addStagedWeek= async (action:'CLOSE'|'PRICE'|'OPEN')=> {
-    if(!activeRange || activeRange.locked) return;
+    if(!activeRange) return;
+    const currentSport = selectedSports.length === 1 ? selectedSports[0] : null;
+    // Check if current sport is locked
+    if(activeRange.lockedSports && currentSport && activeRange.lockedSports.includes(currentSport)) {
+      Alert.alert('Sport Locked', `This week range has already been saved for ${currentSport}. Please select a different week or sport.`);
+      return;
+    }
     if(weekSelected.length===0) return;
+    // Prevent adding staged changes in All Sports mode
+    if(selectedSports.length === 0) {
+      Alert.alert('All Sports Mode', 'Please select a specific sport to make changes. \"All Sports\" mode is for viewing only.');
+      return;
+    }
+    // Prevent adding when multiple sports selected
+    if(selectedSportTypes.length > 1) {
+      Alert.alert('Multiple Sports', 'Please select units from a single sport only.');
+      return;
+    }
     const id = weekEditingId || ('wk-'+(weekStaged.length+1));
     const hours=[...weekSelected];
     const groups = contiguousGroups(hours);
@@ -825,17 +953,19 @@ const CreateSlotsScreen: React.FC = () => {
         }
       }
     }
-    // Apply changes to activeRange hourStates
+    // Apply changes to activeRange hourStates with sport info
+    console.log('💾 STORING changes - selectedSports:', selectedSports, 'currentSport:', currentSport, 'action:', action, 'hours:', hours.length);
     setWeekRanges(prev => prev.map(r=> {
       if(r.id !== activeRange.id) return r;
       const hs = { ...r.hourStates };
       hours.forEach(h=> {
         if(action === 'CLOSE') {
-          hs[h] = { close: true };
+          hs[h] = { close: true, sport: currentSport };
         } else if(action === 'OPEN') {
           delete hs[h]; // Remove state = open
         } else if(action === 'PRICE' && priceVal) {
-          hs[h] = { prices: { '60': String(priceVal) } };
+          hs[h] = { prices: { '60': String(priceVal) }, sport: currentSport };
+          console.log('  💾 Storing hour', h, 'with sport:', currentSport, 'price:', priceVal);
         }
       });
       return { ...r, hourStates: hs };
@@ -848,11 +978,12 @@ const CreateSlotsScreen: React.FC = () => {
   const undoLastWeek=()=> setWeekStaged(p=> p.slice(0,-1));
   const quickCloseAllWeek=()=> { 
     if(!activeRange || activeRange.locked) return;
+    const currentSport = selectedSports.length === 1 ? selectedSports[0] : null;
     setWeekRanges(prev => prev.map(r=> {
       if(r.id !== activeRange.id) return r;
       const hs = { ...r.hourStates };
       for(let i=0; i<HALF_SEGMENTS; i++) {
-        hs[i] = { close: true };
+        hs[i] = { close: true, sport: currentSport };
       }
       return { ...r, hourStates: hs };
     }));
@@ -865,36 +996,131 @@ const CreateSlotsScreen: React.FC = () => {
     }));
   };
   const quickSetBasePriceWeek=()=> { 
-    if(!activeRange || activeRange.locked) return;
+    if(!activeRange) return;
+    const currentSport = selectedSports.length === 1 ? selectedSports[0] : null;
+    // Check if current sport is locked
+    if(activeRange.lockedSports && currentSport && activeRange.lockedSports.includes(currentSport)) {
+      Alert.alert('Sport Locked', `This week range has already been saved for ${currentSport}. Please select a different week or sport.`);
+      return;
+    }
+    // Prevent editing in All Sports mode
+    if(selectedSports.length === 0) {
+      Alert.alert('All Sports Mode', 'Please select a specific sport to set base price. "All Sports" mode is for viewing only.');
+      return;
+    }
+    // Prevent editing when multiple sports selected
+    if(selectedSportTypes.length > 1) {
+      Alert.alert('Multiple Sports', 'Please select units from a single sport only.');
+      return;
+    }
     if(!weekBasePrice.trim()) return; 
-    const openSegs = weekSlots.filter(s=> s.status!=='closed').map(s=> s.idx); 
+    const openSegs = weekSlots.filter(s=> s.status!=='closed').map(s=> s.idx);
     setWeekRanges(prev => prev.map(r=> {
       if(r.id !== activeRange.id) return r;
-      const hs = { ...r.hourStates };
+      // Deep copy hourStates to preserve other sports' data
+      const hs: { [hour: number]: HourState } = {};
+      // First, copy all existing hour states
+      Object.keys(r.hourStates || {}).forEach(hourKey => {
+        const hourNum = parseInt(hourKey, 10);
+        hs[hourNum] = { ...r.hourStates[hourNum] };
+      });
+      // Then, update only the current sport's hours
       openSegs.forEach(h=> {
-        hs[h] = { prices: { '60': weekBasePrice } };
+        const existing = hs[h] || {};
+        // Only update if this hour belongs to current sport or is unassigned
+        if (!existing.sport || existing.sport === currentSport) {
+          hs[h] = { prices: { '60': weekBasePrice }, sport: currentSport };
+        }
       });
       return { ...r, hourStates: hs };
     }));
+    
+    // 🔧 FIX: Add a staged entry so the Save button appears
+    // Without this, the Save button doesn't render because stagedToday.length === 0
+    const stagedId = `base_price_${Date.now()}`;
+    setWeekStaged(prev => [...prev, {
+      id: stagedId,
+      action: 'PRICE' as const,
+      contiguousGroups: [[openSegs[0], openSegs[openSegs.length - 1]]] as [number, number][],
+      hours: openSegs,
+      prices: { '60': weekBasePrice },
+      scopeLabel: `${currentSport} - All Open (₹${weekBasePrice})`
+    }]);
+    
     setWeekBasePrice(''); 
   };
   const buildWeekRanges=(indices:number[])=> { if(!indices.length) return []; const sorted=[...indices].sort((a,b)=>a-b); const ranges:any[]=[]; let rs=sorted[0]; let prev=sorted[0]; for(let i=1;i<sorted.length;i++){ if(sorted[i]===prev+1){ prev=sorted[i]; continue;} const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); rs=sorted[i]; prev=sorted[i]; } const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); return ranges; };
   const saveWeekChanges= async ()=> {
-    if(weekStaged.length===0){ toast.show('Nothing to save', { kind:'info' }); return; }
+    console.log('🚀 SAVE WEEK CHANGES CALLED!');
+    console.log('  startDate:', startDate);
+    console.log('  selectedSports:', selectedSports);
+    console.log('  weekStaged.length:', weekStaged.length);
+    console.log('  activeRange exists:', !!activeRange);
+    console.log('  activeRange.hourStates keys:', Object.keys(activeRange?.hourStates || {}).length);
     if(!isValidISODate(startDate)) { Alert.alert('Week','Set a valid Start Date (YYYY-MM-DD) before saving.'); return; }
+    // Prevent saving in All Sports mode
+    if(selectedSports.length === 0) {
+      Alert.alert('All Sports Mode', 'Please select a specific sport to save changes. "All Sports" mode is for viewing only.');
+      return;
+    }
+    // Prevent saving when multiple sports selected
+    if(selectedSportTypes.length > 1) {
+      Alert.alert('Multiple Sports', 'Please select units from a single sport only.');
+      return;
+    }
+    
+    // Compute sport-filtered unit IDs inline (cannot use sportFilteredUnitIds as it's defined later)
+    let filteredUnitIds = selectedUnitIds;
+    if(layoutEnabled && selectedUnitIds.length && selectedSports.length > 0) {
+      filteredUnitIds = selectedUnitIds.filter(unitId => {
+        const unit = layoutUnits.find(u => u._id === unitId);
+        if(!unit) return false;
+        const unitSport = (unit.sportId?.name || unit.metadata?.sport || 'football').toLowerCase();
+        const normalizedUnitSport = sportKey(unitSport);
+        return selectedSports.includes(normalizedUnitSport);
+      });
+    }
+    
+    // Convert activeRange.hourStates to weekStaged format if weekStaged is empty
+    let effectiveStaged = weekStaged;
+    console.log('🔍 SAVE DEBUG - weekStaged.length:', weekStaged.length, 'activeRange exists:', !!activeRange);
+    
+    // Since weekStaged now has our staged entry from quickSetBasePriceWeek, we can proceed with the normal flow
+    // No need to convert hourStates anymore since staging is populated
+    
+    if(effectiveStaged.length === 0) {
+      console.log('❌ No staged changes - returning early');
+      toast.show('Nothing to save', { kind:'info' });
+      return;
+    }
+    
+    console.log('✅ Proceeding with save - effectiveStaged:', effectiveStaged.length, 'items');
+    console.log('📋 effectiveStaged data:', JSON.stringify(effectiveStaged, null, 2));
     try {
-      const token = await AsyncStorage.getItem('authToken'); if(!token) return;
-      const weekEnd = computedWeekEnd; if(!weekEnd) return;
+      const token = await AsyncStorage.getItem('authToken'); 
+      if(!token) {
+        console.log('❌ No auth token found');
+        return;
+      }
+      console.log('✅ Auth token exists');
+      const weekEnd = computedWeekEnd; 
+      if(!weekEnd) {
+        console.log('❌ No weekEnd computed');
+        return;
+      }
+      console.log('✅ weekEnd:', weekEnd);
       const bitMaskAll = 127; // Mon..Sun
       // Build delete set and reconstructed close for OPEN or PRICE carve-outs similar to today
       const deleteIds = new Set<string>();
-      const openIdx = new Set<number>(); weekStaged.filter(s=> s.action==='OPEN').forEach(s=> s.hours.forEach(h=> openIdx.add(h)));
-      const priceIdx = new Set<number>(); weekStaged.filter(s=> s.action==='PRICE').forEach(s=> s.hours.forEach(h=> priceIdx.add(h)));
+      const openIdx = new Set<number>(); effectiveStaged.filter(s=> s.action==='OPEN').forEach(s=> s.hours.forEach(h=> openIdx.add(h)));
+      const priceIdx = new Set<number>(); effectiveStaged.filter(s=> s.action==='PRICE').forEach(s=> s.hours.forEach(h=> priceIdx.add(h)));
       const reconstructedClose:any[] = [];
       if(openIdx.size || priceIdx.size){
         existingRules.forEach(r=> {
           if(r.action!=='CLOSE') return;
           if(new Date(r.date_end) < new Date(startDate) || new Date(weekEnd) < new Date(r.date_start)) return; // no date overlap
+          // SPORT FILTERED: Only process rules for selected sport units
+          if(layoutEnabled && filteredUnitIds.length && r.unit && !filteredUnitIds.includes(r.unit)) return;
           // days overlap: any bit intersect with Mon..Sun (always true if r has any days). We'll still carve regardless.
           const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
           const covered:number[]=[]; ranges.forEach((tr:any)=> { const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number); const sIdx=sh*2 + (sm>=30?1:0); const eIdx=eh*2 + (em>0? (em>=30?1:0):0); for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++) covered.push(i); });
@@ -905,20 +1131,26 @@ const CreateSlotsScreen: React.FC = () => {
       }
       // Build base new rules list
       const baseRules:any[]=[];
-      weekStaged.forEach(st=> {
+      console.log('🏗️ Building base rules from effectiveStaged...');
+      effectiveStaged.forEach(st=> {
+        console.log('  Processing staged item:', st.id, 'action:', st.action, 'hours:', st.hours?.length || 0);
         if(st.action==='PRICE'){
           const ranges = buildWeekRanges(st.hours);
-          baseRules.push({ action:'PRICE', price: st.price, date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: ranges, exclusions: [] });
+          console.log('    Built time ranges:', ranges);
+          // Extract price from prices object (e.g., prices['60']) or use st.price directly
+          const price = st.prices ? parseFloat(st.prices['60'] || '0') : st.price;
+          baseRules.push({ action:'PRICE', price, date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: ranges, exclusions: [] });
         }
       });
+      console.log('📦 baseRules built:', baseRules.length, 'rules');
       // Aggregate CLOSE after excluding OPEN and PRICE overlaps
-      const stagedCloseIdx = new Set<number>(); weekStaged.filter(s=> s.action==='CLOSE').forEach(s=> s.hours.forEach(h=> stagedCloseIdx.add(h)));
+      const stagedCloseIdx = new Set<number>(); effectiveStaged.filter(s=> s.action==='CLOSE').forEach(s=> s.hours.forEach(h=> stagedCloseIdx.add(h)));
       const effectiveCloseIdx:number[] = Array.from(stagedCloseIdx).filter(i=> !openIdx.has(i) && !priceIdx.has(i)).sort((a,b)=> a-b);
       if(effectiveCloseIdx.length){ const closeRanges = buildWeekRanges(effectiveCloseIdx); baseRules.push({ action:'CLOSE', date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: closeRanges, exclusions: [] }); }
-      // Unit scoping (replicate to atomic units only)
+      // Unit scoping (replicate to atomic units only) - SPORT FILTERED
       let finalRules:any[] = baseRules;
-      if(layoutEnabled && selectedUnitIds.length){
-        const atomicIds: string[] = Array.from(new Set(selectedUnitIds.flatMap(uid=> {
+      if(layoutEnabled && filteredUnitIds.length){
+        const atomicIds: string[] = Array.from(new Set(filteredUnitIds.flatMap(uid=> {
           const u = layoutUnits.find(x=> x._id===uid);
           if(!u) return [] as string[];
           if(u.kind==='UNIT') return [uid];
@@ -931,8 +1163,8 @@ const CreateSlotsScreen: React.FC = () => {
       if(reconstructedClose.length){
         reconstructedClose.forEach(rc=> {
           if(rc.unit) { finalRules.push(rc); return; }
-          if(layoutEnabled && selectedUnitIds.length){
-            const atomicIds: string[] = Array.from(new Set(selectedUnitIds.flatMap(uid=> {
+          if(layoutEnabled && filteredUnitIds.length){
+            const atomicIds: string[] = Array.from(new Set(filteredUnitIds.flatMap(uid=> {
               const u = layoutUnits.find(x=> x._id===uid);
               if(!u) return [] as string[];
               if(u.kind==='UNIT') return [uid];
@@ -945,21 +1177,47 @@ const CreateSlotsScreen: React.FC = () => {
         });
       }
       // Perform deletes then creates
+      console.log('🗑️ deleteIds:', deleteIds.size, '| finalRules:', finalRules.length);
   await Promise.all(Array.from(deleteIds).map(id=> SlotsService.deleteRule(id).catch(()=> null)));
-  if(finalRules.length===0 && deleteIds.size===0){ toast.show('No effective changes', { kind:'info' }); return; }
-  if(finalRules.length){ await SlotsService.createRules(finalRules); }
-    const res = await SlotsService.listRules();
-      if(res.data?.rules) setExistingRules(res.data.rules);
-      // Reflect saved state in Week editor baseline just like Today
-      setWeekSlots(()=> {
-        const base:TodaySlot[] = Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'}));
-        // price first
-        const finalPriceIdx = new Set<number>(); weekStaged.filter(s=> s.action==='PRICE').forEach(s=> s.hours.forEach(h=> finalPriceIdx.add(h)));
-        finalPriceIdx.forEach(i=> { const slot=base[i]; if(slot){ slot.status='priced'; slot.price = weekStaged.find(s=> s.action==='PRICE' && s.hours.includes(i))?.price; } });
-        // close hours (excluding priced/open already handled in effectiveCloseIdx)
-        effectiveCloseIdx.forEach(i=> { const slot=base[i]; if(slot){ slot.status='closed'; delete slot.price; } });
-        return base;
-      });
+  if(finalRules.length===0 && deleteIds.size===0){ 
+        console.log('❌ EARLY RETURN: No effective changes');
+        toast.show('No effective changes', { kind:'info' }); 
+        return; 
+      }
+      console.log('✅ Changes detected, proceeding with save...');
+  if(finalRules.length){ 
+        console.log('📤 Creating rules:', finalRules.length, 'rules');
+        console.log('First rule sample:', finalRules[0]);
+        await SlotsService.createRules(finalRules); 
+      }
+      
+      // Reload rules from backend
+      console.log('📥 Reloading rules from backend...');
+      const res = await SlotsService.listRules();
+      console.log('📥 Loaded rules:', res.data?.rules?.length || 0);
+      if(res.data?.rules) {
+        console.log('First loaded rule:', res.data.rules[0]);
+        setExistingRules(res.data.rules);
+      }
+      
+      // Lock the current sport for this week range
+      const currentSport = selectedSports[0];
+      console.log('🔒 Locking sport:', currentSport, 'for range:', activeRange?.id);
+      if(currentSport && activeRange) {
+        setWeekRanges(prev => {
+          const updated = prev.map(r => {
+            if(r.id !== activeRange.id) return r;
+            const currentLockedSports = r.lockedSports || [];
+            const updatedLockedSports = !currentLockedSports.includes(currentSport)
+              ? [...currentLockedSports, currentSport]
+              : currentLockedSports;
+            console.log('  Range', r.id, 'lockedSports:', currentLockedSports, '→', updatedLockedSports);
+            return { ...r, lockedSports: updatedLockedSports };
+          });
+          return updated;
+        });
+      }
+      
       setWeekStaged([]); setWeekSelected([]);
       toast.show('Week changes saved', { kind:'success' });
     } catch(e:any){ Alert.alert('Week Save', e.response?.data?.error || e.message); }
@@ -991,6 +1249,13 @@ const CreateSlotsScreen: React.FC = () => {
   }, [stagedToday, mode]);
   const addStagedToday=async (action:'CLOSE'|'PRICE'|'OPEN')=> {
     if(todaySelected.length===0) return;
+    
+    // Prevent staging when "All Sports" is selected (view-only mode)
+    if(selectedSports.length === 0 && layoutEnabled && selectedUnitIds.length > 0) {
+      Alert.alert('All Sports Mode', 'Please select a specific sport (basketball, turf, etc.) to create or edit rules. "All Sports" mode is for viewing only.');
+      return;
+    }
+    
     const groups = contiguousGroups(todaySelected);
     // Previously we blocked single 30‑min blocks; now allow them.
     const hours=[...todaySelected];
@@ -1259,7 +1524,17 @@ const CreateSlotsScreen: React.FC = () => {
       return prev;
     });
   };
-  const quickSetBasePrice=()=> { if(!todayBasePrice.trim()) return; const openSegs = todaySlots.filter(s=> s.status!=='closed').map(s=> s.idx); setStagedToday(p=> [...p,{id:'td-'+(p.length+1), hours:openSegs, action:'PRICE', price:parseFloat(todayBasePrice), scopeLabel:`All Open Segments Price ₹${todayBasePrice}` }]); setTodayBasePrice(''); };
+  const quickSetBasePrice=()=> { 
+    if(!todayBasePrice.trim()) return; 
+    // Prevent setting base price when "All Sports" is selected
+    if(selectedSports.length === 0 && layoutEnabled && selectedUnitIds.length > 0) {
+      Alert.alert('All Sports Mode', 'Please select a specific sport to set base price. "All Sports" mode is for viewing only.');
+      return;
+    }
+    const openSegs = todaySlots.filter(s=> s.status!=='closed').map(s=> s.idx); 
+    setStagedToday(p=> [...p,{id:'td-'+(p.length+1), hours:openSegs, action:'PRICE', price:parseFloat(todayBasePrice), scopeLabel:`All Open Segments Price ₹${todayBasePrice}` }]); 
+    setTodayBasePrice(''); 
+  };
   const removeStagedToday=(id:string)=> { setStagedToday(p=> p.filter(x=> x.id!==id)); if(editingTodayId===id){ setEditingTodayId(undefined); setTodaySelected([]); setShowTodayEditor(false);} };
   const editStagedToday=(id:string)=> { const item=stagedToday.find(s=> s.id===id); if(!item) return; setTodaySelected([...item.hours]); setTodayEditorMode(item.action==='OPEN'? 'OPEN': (item.action==='CLOSE'? 'CLOSE':'PRICE')); const pStr = item.price? String(item.price):''; setTodayPriceInput(pStr); setTodayPriceHalfInput(pStr); setTodayPriceFullInput(''); setEditingTodayId(id); setShowTodayEditor(true); };
   const editAppliedToday=(id:string)=> {
@@ -1291,8 +1566,35 @@ const CreateSlotsScreen: React.FC = () => {
   // moved: buildTodayRanges to utils/slots
   const saveTodayChanges= async ()=> {
     if(stagedToday.length===0 && todayDeletingIds.length===0) return;
+    
+    // Prevent saving when "All Sports" is selected (view-only mode)
+    if(selectedSports.length === 0 && layoutEnabled && selectedUnitIds.length > 0) {
+      Alert.alert('All Sports Mode', 'Please select a specific sport to create or edit rules. "All Sports" mode is for viewing only.');
+      return;
+    }
+    
     try {
       const token = await AsyncStorage.getItem('authToken'); if(!token) return;
+      
+      // Compute sport-filtered unit IDs inline (the global sportFilteredUnitIds is defined later in the file)
+      let localSportFilteredUnitIds = selectedUnitIds;
+      if(layoutEnabled && selectedUnitIds.length && selectedSports.length > 0) {
+        localSportFilteredUnitIds = selectedUnitIds.filter(unitId => {
+          const unit = layoutUnits.find(u => u._id === unitId);
+          if(!unit) return false;
+          const unitSport = (unit.sportId?.name || unit.metadata?.sport || 'football').toLowerCase();
+          const normalizedUnitSport = sportKey(unitSport);
+          return selectedSports.includes(normalizedUnitSport);
+        });
+      }
+      
+      console.log('💾 Save prep:', {
+        selectedSports,
+        selectedUnitIds: selectedUnitIds.length,
+        localSportFilteredUnitIds: localSportFilteredUnitIds.length,
+        layoutEnabled
+      });
+      
       // Delete any selected CLOSE rules (for OPEN all scenario)
       const deleteIds = new Set<string>(todayDeletingIds);
       stagedToday.forEach(st=> { if(st.originalRuleId && st.action!=='OPEN') deleteIds.add(st.originalRuleId); });
@@ -1307,12 +1609,16 @@ const CreateSlotsScreen: React.FC = () => {
   // Also gather any staged CLOSE indices (we will subtract PRICE/OPEN from them later when creating final CLOSE rules)
   const stagedCloseIdx = new Set<number>();
   stagedToday.filter(s=> s.action==='CLOSE').forEach(s=> s.hours.forEach(h=> stagedCloseIdx.add(h)));
+      
+      // Process OPEN actions: carve out opened hours from existing CLOSE rules
       if(openIdx.size){
         existingRules.forEach(r=> {
           if(r.action!=='CLOSE') return;
           if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return;
           if((r.days_of_week & bitMask)===0) return;
           if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return;
+          // SPORT FILTERED: Only process rules for selected sport units
+          if(layoutEnabled && localSportFilteredUnitIds.length && r.unit && !localSportFilteredUnitIds.includes(r.unit)) return;
           const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
           const covered:number[]=[];
           ranges.forEach((tr:any)=> {
@@ -1330,13 +1636,43 @@ const CreateSlotsScreen: React.FC = () => {
           }
         });
       }
-      // Apply the same carve-out logic for PRICE vs existing CLOSE: priced hours must not remain closed
-      if(priceIdx.size){
+      
+      // Process staged CLOSE actions: delete overlapping existing PRICE rules
+      if(stagedCloseIdx.size){
         existingRules.forEach(r=> {
-          if(r.action!=='CLOSE') return;
+          if(r.action!=='PRICE') return;
           if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return;
           if((r.days_of_week & bitMask)===0) return;
           if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return;
+          // SPORT FILTERED: Only process rules for selected sport units
+          if(layoutEnabled && localSportFilteredUnitIds.length && r.unit && !localSportFilteredUnitIds.includes(r.unit)) return;
+          const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+          const covered:number[]=[];
+          ranges.forEach((tr:any)=> {
+            const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number);
+            const startIdx = sh*2 + (sm>=30?1:0); const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
+            for(let i=startIdx;i<endIdx && i<HALF_SEGMENTS;i++) covered.push(i);
+          });
+          const remaining = covered.filter(i=> !stagedCloseIdx.has(i));
+          if(remaining.length !== covered.length){
+            // Delete overlapped PRICE rule; reconstruct leftover (non-closed) part
+            deleteIds.add(r._id);
+            if(remaining.length){
+              reconstructedClose.push({ action:'PRICE', price: r.price, date_start: todayISO, date_end: todayISO, days_of_week: bitMask, time_ranges: buildTodayRanges(remaining), exclusions: [], ...(r.unit? {unit:r.unit}: {}) });
+            }
+          }
+        });
+      }
+      
+      // Process staged PRICE actions: delete overlapping existing PRICE and CLOSE rules
+      if(priceIdx.size){
+        existingRules.forEach(r=> {
+          if(r.action!=='PRICE' && r.action!=='CLOSE') return;
+          if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return;
+          if((r.days_of_week & bitMask)===0) return;
+          if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return;
+          // SPORT FILTERED: Only process rules for selected sport units
+          if(layoutEnabled && localSportFilteredUnitIds.length && r.unit && !localSportFilteredUnitIds.includes(r.unit)) return;
           const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
           const covered:number[]=[];
           ranges.forEach((tr:any)=> {
@@ -1346,10 +1682,14 @@ const CreateSlotsScreen: React.FC = () => {
           });
           const remaining = covered.filter(i=> !priceIdx.has(i));
           if(remaining.length !== covered.length){
-            // delete overlapped CLOSE rule; reconstruct leftover (non-priced) part
+            // Delete overlapped rule; reconstruct leftover (non-priced) part
             deleteIds.add(r._id);
             if(remaining.length){
-              reconstructedClose.push({ action:'CLOSE', date_start: todayISO, date_end: todayISO, days_of_week: bitMask, time_ranges: buildTodayRanges(remaining), exclusions: [], ...(r.unit? {unit:r.unit}: {}) });
+              if(r.action==='CLOSE'){
+                reconstructedClose.push({ action:'CLOSE', date_start: todayISO, date_end: todayISO, days_of_week: bitMask, time_ranges: buildTodayRanges(remaining), exclusions: [], ...(r.unit? {unit:r.unit}: {}) });
+              } else {
+                reconstructedClose.push({ action:'PRICE', price: r.price, date_start: todayISO, date_end: todayISO, days_of_week: bitMask, time_ranges: buildTodayRanges(remaining), exclusions: [], ...(r.unit? {unit:r.unit}: {}) });
+              }
             }
           }
         });
@@ -1369,12 +1709,12 @@ const CreateSlotsScreen: React.FC = () => {
         baseRules.push({ action:'CLOSE', date_start: todayISO, date_end: todayISO, days_of_week: bitMask, time_ranges: closeRanges, exclusions: [] });
       }
       let finalRules = baseRules;
-      if(layoutEnabled && selectedUnitIds.length){
-        if(selectedUnitIds.length===1){
-          finalRules = baseRules.map(r=> ({ ...r, unit: selectedUnitIds[0] }));
+      if(layoutEnabled && localSportFilteredUnitIds.length){
+        if(localSportFilteredUnitIds.length===1){
+          finalRules = baseRules.map(r=> ({ ...r, unit: localSportFilteredUnitIds[0] }));
         } else {
           finalRules = [];
-            selectedUnitIds.forEach(uid=> {
+            localSportFilteredUnitIds.forEach(uid=> {
               baseRules.forEach(r=> finalRules.push({ ...r, unit: uid }));
             });
         }
@@ -1382,11 +1722,19 @@ const CreateSlotsScreen: React.FC = () => {
       if(reconstructedClose.length){
         reconstructedClose.forEach(rc=> {
           if(rc.unit){ finalRules.push(rc); }
-          else if(layoutEnabled && selectedUnitIds.length){
-            if(selectedUnitIds.length===1) finalRules.push({ ...rc, unit: selectedUnitIds[0] }); else selectedUnitIds.forEach(uid=> finalRules.push({ ...rc, unit: uid }));
+          else if(layoutEnabled && localSportFilteredUnitIds.length){
+            if(localSportFilteredUnitIds.length===1) finalRules.push({ ...rc, unit: localSportFilteredUnitIds[0] }); else localSportFilteredUnitIds.forEach(uid=> finalRules.push({ ...rc, unit: uid }));
           } else finalRules.push(rc);
         });
       }
+      
+      console.log('💾 Saving rules:', {
+        totalRules: finalRules.length,
+        localSportFilteredUnitIds,
+        selectedSports,
+        sampleRules: finalRules.slice(0, 3).map(r => ({ action: r.action, price: r.price, unit: r.unit }))
+      });
+      
       if(finalRules.length){
   await SlotsService.createRules(finalRules as any);
       }
@@ -1418,8 +1766,8 @@ const CreateSlotsScreen: React.FC = () => {
   const [customStaged,setCustomStaged] = useState<CustomStagedRule[]>([]);
   const [customSlots,setCustomSlots] = useState<TodaySlot[]>(Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'})));
   const [existingRules,setExistingRules] = useState<any[]>([]); // fetched for conflict display
-  // rebuild today slots after existingRules declared
-  useEffect(()=> { if(mode==='today'){ rebuildTodaySlots(); rebuildAppliedToday(); } }, [existingRules, stagedToday, mode]);
+  // rebuild today slots after existingRules declared - refresh when sport filter or selected units change
+  useEffect(()=> { if(mode==='today'){ rebuildTodaySlots(); rebuildAppliedToday(); } }, [existingRules, stagedToday, mode, selectedSports, selectedUnitIds, layoutUnits]);
   // rebuild custom slots when staged rules change
   const rebuildCustomSlots = () => {
     console.log('🔄 Rebuilding custom slots from', customStaged.length, 'staged rules');
@@ -1674,11 +2022,11 @@ const CreateSlotsScreen: React.FC = () => {
     // Allow overlapping rules - last-write-wins in rebuildCustomSlots
     // Later rules in the array will override earlier rules for the same hours
     console.log('✅ No conflict check - staging rule directly (override allowed)');
-    // Determine focal unit (canvas selected or single selection) for base rule
+    // Determine focal unit (canvas selected or single selection) for base rule - SPORT FILTERED
     let baseUnit: string | undefined = undefined;
     if(layoutEnabled){
-      if(selectedCanvasUnit && selectedUnitIds.includes(selectedCanvasUnit)) baseUnit = selectedCanvasUnit;
-      else if(selectedUnitIds.length===1) baseUnit = selectedUnitIds[0];
+      if(selectedCanvasUnit && sportFilteredUnitIds.includes(selectedCanvasUnit)) baseUnit = selectedCanvasUnit;
+      else if(sportFilteredUnitIds.length===1) baseUnit = sportFilteredUnitIds[0];
     }
     // Handle split pricing or regular pricing
     let rulePrice: number | undefined;
@@ -1958,33 +2306,96 @@ const CreateSlotsScreen: React.FC = () => {
   // Rebuild Week baseline view from existing saved rules (PRICE overrides CLOSE), then overlay staged visuals
   useEffect(()=> {
     if(mode!=='week') return;
+    console.log('🔄 WEEK REBUILD - Starting');
+    console.log('  selectedSports:', selectedSports);
+    console.log('  selectedUnitIds:', selectedUnitIds);
+    console.log('  existingRules count:', existingRules.length);
+    
     const base:TodaySlot[] = Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'}));
+    
+    // If All Sports selected OR multiple sports selected, show clean timeline (no existing rules or hourStates)
+    if(selectedSports.length === 0 || selectedSports.length > 1) {
+      console.log('  ⚠️ All Sports or multiple sports selected - showing clean timeline (no overlay)');
+      setWeekSlots(base.map(s=> ({...s})));
+      return;
+    }
+    
     if(isValidISODate(startDate)){
       const s = new Date(startDate);
       const e = new Date(computedWeekEnd);
-      // Expand selected units into atomic unit set (for bundle selection)
+      console.log('  📅 Week range being checked:', s.toISOString(), 'to', e.toISOString());
+      
+      // Compute sport-filtered unit IDs inline
+      let filteredUnitIds = selectedUnitIds;
+      if(layoutEnabled && selectedUnitIds.length && selectedSports.length > 0) {
+        console.log('  🎯 Filtering units by sport:', selectedSports);
+        filteredUnitIds = selectedUnitIds.filter(unitId => {
+          const unit = layoutUnits.find(u => u._id === unitId);
+          if(!unit) return false;
+          const unitSport = (unit.sportId?.name || unit.metadata?.sport || 'football').toLowerCase();
+          const normalizedUnitSport = sportKey(unitSport);
+          console.log('    Unit:', unit.name, 'Sport:', unitSport, 'Normalized:', normalizedUnitSport, 'Match:', selectedSports.includes(normalizedUnitSport));
+          // Check if this unit's sport is in the selected sports array
+          return selectedSports.includes(normalizedUnitSport);
+        });
+        console.log('  ✅ Filtered unit IDs:', filteredUnitIds);
+      } else {
+        console.log('  ℹ️ No sport filtering (selectedSports empty or layout disabled)');
+      }
+      
+      // Expand selected units into atomic unit set (for bundle selection) - SPORT FILTERED
       const atomicSet = new Set<string>();
-      if(layoutEnabled && selectedUnitIds.length){
-        selectedUnitIds.forEach(id=> {
+      if(layoutEnabled && filteredUnitIds.length){
+        filteredUnitIds.forEach(id=> {
           const u = layoutUnits.find(x=> x._id===id);
           if(!u) return;
           if(u.kind==='UNIT') atomicSet.add(id);
           else if(u.kind==='BUNDLE') (u.childUnits||[]).forEach((cid:any)=> atomicSet.add(String(cid)));
         });
       }
+      console.log('  🎯 Atomic unit set:', Array.from(atomicSet));
+      
       const includeRule=(r:any)=> {
-        if(new Date(r.date_start) > e || new Date(r.date_end) < s) return false;
-        if(!(r.action==='CLOSE' || r.action==='PRICE')) return false;
-        if(!layoutEnabled || selectedUnitIds.length===0) return true; // accept global or unit-scoped
-        if(!r.unit) return true; // global rule
+        console.log('    🔍 Checking rule:', r._id, 'Action:', r.action, 'Unit:', r.unit, 'Start:', r.date_start, 'End:', r.date_end);
+        const ruleStart = new Date(r.date_start);
+        const ruleEnd = new Date(r.date_end);
+        if(ruleStart > e || ruleEnd < s) {
+          console.log('      ❌ Date out of range. Rule:', ruleStart.toISOString(), '-', ruleEnd.toISOString(), 'Week:', s.toISOString(), '-', e.toISOString());
+          return false;
+        }
+        if(!(r.action==='CLOSE' || r.action==='PRICE')) {
+          console.log('      ❌ Action not CLOSE or PRICE');
+          return false;
+        }
+        if(!layoutEnabled || filteredUnitIds.length===0) {
+          console.log('      ✅ Accepting (layout disabled or no filtered units)');
+          return true;
+        }
+        if(!r.unit) {
+          console.log('      ✅ Accepting (global rule)');
+          return true;
+        }
         const unit = layoutUnits.find(x=> x._id===r.unit);
-        if(!unit) return false;
-        if(unit.kind==='UNIT') return atomicSet.has(r.unit);
+        if(!unit) {
+          console.log('      ❌ Unit not found in layoutUnits');
+          return false;
+        }
+        if(unit.kind==='UNIT') {
+          const has = atomicSet.has(r.unit);
+          console.log('      Unit is UNIT, checking atomicSet:', has);
+          return has;
+        }
         // If rule is saved against a BUNDLE, include if any of its children are selected
         const childIds: string[] = (unit.childUnits||[]).map((c:any)=> String(c));
-        return childIds.some(cid=> atomicSet.has(cid));
+        const hasSome = childIds.some(cid=> atomicSet.has(cid));
+        console.log('      Unit is BUNDLE, checking children:', hasSome);
+        return hasSome;
       };
       const relevant = existingRules.filter(includeRule);
+      console.log('  📋 Relevant rules:', relevant.length);
+      relevant.forEach(r => {
+        console.log('    Rule:', r.action, 'Unit:', r.unit, 'Price:', r.price, 'Time ranges:', r.time_ranges?.length || 0);
+      });
       const toHalfIdx=(H:number,M:number)=> H*2 + (M>=30?1:0);
       relevant.forEach(r=> {
         const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
@@ -1999,18 +2410,38 @@ const CreateSlotsScreen: React.FC = () => {
         });
       });
     }
-    // Overlay staged (visual only)
-    weekStaged.forEach(st=> {
-      st.hours.forEach(i=> {
-        const slot=base[i]; if(!slot) return;
-        slot.pending=true; slot.pendingAction=st.action;
-        if(st.action==='PRICE'){ slot.status='priced'; slot.pendingPrice=st.price; slot.price=st.price; }
-        else if(st.action==='CLOSE'){ slot.status='closed'; delete slot.price; delete slot.pendingPrice; }
-        else if(st.action==='OPEN'){ slot.status='open'; delete slot.price; delete slot.pendingPrice; }
-      });
+    // Overlay active range hourStates (the actual staged changes)
+    const activeRangeData = weekRanges.find(r => r.id === activeRangeId);
+    const hourStates = activeRangeData?.hourStates || {};
+    const currentSport = selectedSports.length === 1 ? selectedSports[0] : null;
+    console.log('  🎨 Overlaying active range hourStates. Keys:', Object.keys(hourStates).length, 'Current sport:', currentSport);
+    Object.entries(hourStates).forEach(([hourStr, state]) => {
+      const hour = parseInt(hourStr);
+      const slot = base[hour];
+      if (!slot) return;
+      console.log('    🔍 Hour', hour, 'state.sport:', state.sport, 'currentSport:', currentSport);
+      // Only apply hourState if it matches current sport or has no sport
+      if (state.sport && currentSport && state.sport !== currentSport) {
+        console.log('    ⏭️ Skipping hour', hour, '- belongs to sport:', state.sport, '(viewing:', currentSport, ')');
+        return;
+      }
+      console.log('    ✅ Applying hour', hour);
+      slot.pending = true;
+      if (state.close) {
+        slot.status = 'closed';
+        slot.pendingAction = 'CLOSE';
+        delete slot.price;
+        delete slot.pendingPrice;
+      } else if (state.prices && state.prices['60']) {
+        const price = parseFloat(state.prices['60']);
+        slot.status = 'priced';
+        slot.price = price;
+        slot.pendingPrice = price;
+        slot.pendingAction = 'PRICE';
+      }
     });
     setWeekSlots(base);
-  }, [mode, startDate, computedWeekEnd, existingRules, layoutEnabled, selectedUnitIds.join(','), weekStaged, layoutUnits]);
+  }, [mode, startDate, computedWeekEnd, existingRules, layoutEnabled, selectedUnitIds.join(','), layoutUnits, selectedSports, sportKey, weekRanges, activeRangeId]);
 
   // Initialize / clamp week ranges whenever week start changes
   useEffect(()=> {
@@ -2086,7 +2517,7 @@ const CreateSlotsScreen: React.FC = () => {
         const start = cursor.toISOString().slice(0,10);
         const end = new Date(rs.getTime()-86400000);
         const endStr = end>=cursor? end.toISOString().slice(0,10): start;
-  setWeekRanges(prev=> [...prev,{ id, startDate:start, endDate:endStr, hourStates:{}, locked:false }]);
+  setWeekRanges(prev=> [...prev,{ id, startDate:start, endDate:endStr, hourStates:{}, lockedSports:[] }]);
         setActiveRangeId(id);
         // reset hour management UI
         setHourEditMode(undefined); setPendingHours([]); setCommitMessage('');
@@ -2096,7 +2527,7 @@ const CreateSlotsScreen: React.FC = () => {
     }
     if(cursor <= weekEnd){
       const id='wr'+(weekRanges.length+1);
-  setWeekRanges(prev=> [...prev,{ id, startDate:cursor.toISOString().slice(0,10), endDate: weekEnd.toISOString().slice(0,10), hourStates:{}, locked:false }]);
+  setWeekRanges(prev=> [...prev,{ id, startDate:cursor.toISOString().slice(0,10), endDate: weekEnd.toISOString().slice(0,10), hourStates:{}, lockedSports:[] }]);
       setActiveRangeId(id);
       setHourEditMode(undefined); setPendingHours([]); setCommitMessage('');
     }
@@ -2114,16 +2545,115 @@ const CreateSlotsScreen: React.FC = () => {
     setPendingHours([]); setCommitMessage(''); setHourEditMode(undefined);
   },[activeRangeId]);
 
-  // Rebuild weekSlots based on activeRange hourStates
+  // Rebuild weekSlots: Load from DB for locked sports, from hourStates for editing
   useEffect(()=> {
     if(mode !== 'week' || !activeRange) return;
     
+    // If All Sports selected OR multiple sports selected, show clean timeline
+    if(selectedSports.length === 0 || selectedSports.length > 1) {
+      console.log('  ⚠️ All Sports or multiple sports - skipping database load');
+      const base: TodaySlot[] = Array.from({length: HALF_SEGMENTS}, (_, i) => ({ idx: i, status: 'open' }));
+      setWeekSlots(base);
+      return;
+    }
+    
+    const currentSport = selectedSports[0];
+    // Use the memoized isCurrentSportLocked instead of checking activeRange directly
+    const isLocked = isCurrentSportLocked;
+    
+    console.log('🔄 useEffect weekSlots rebuild triggered');
+    console.log('  Current sport:', currentSport);
+    console.log('  Is locked:', isLocked);
+    console.log('  ActiveRange lockedSports:', activeRange?.lockedSports);
+    console.log('  ExistingRules count:', existingRules.length);
+    
     const base: TodaySlot[] = Array.from({length: HALF_SEGMENTS}, (_, i) => ({ idx: i, status: 'open' }));
     
-    // Apply hourStates from activeRange
-    Object.entries(activeRange.hourStates || {}).forEach(([hourStr, state]) => {
+    if (isLocked) {
+      console.log('  📚 Loading from DATABASE (sport is locked)');
+      // Load from database for locked sports
+      const currentSportKey = sportKey(currentSport);
+      let filteredUnitIds: string[] = [];
+      
+      if (layoutEnabled && layoutUnits.length > 0) {
+        // Filter selected units by current sport
+        filteredUnitIds = selectedUnitIds.filter(unitId => {
+          const unit = layoutUnits.find((u: any) => u._id === unitId);
+          if (!unit) return false;
+          const unitSport = unit.sportId?.name || unit.metadata?.sport || 'football';
+          const unitSportKey = sportKey(unitSport.toLowerCase());
+          return unitSportKey === currentSportKey;
+        });
+      } else {
+        filteredUnitIds = selectedUnitIds;
+      }
+      
+      console.log('  Filtered unit IDs:', filteredUnitIds);
+      
+      // Filter rules by date range and sport
+      const filteredRules = existingRules.filter((r: any) => {
+        const rStart = new Date(r.date_start);
+        const rEnd = new Date(r.date_end);
+        const wStart = new Date(activeRange.startDate);
+        const wEnd = new Date(activeRange.endDate);
+        const overlap = rStart <= wEnd && rEnd >= wStart;
+        if (!overlap) {
+          console.log('    ❌ Rule', r._id, 'no date overlap');
+          return false;
+        }
+        
+        // Check if rule applies to current sport's units
+        if (!r.unit) {
+          console.log('    ✅ Rule', r._id, 'is global');
+          return true; // Global rule
+        }
+        const matches = filteredUnitIds.includes(r.unit);
+        console.log('    ', matches ? '✅' : '❌', 'Rule', r._id, 'unit:', r.unit, matches ? 'matches' : 'does not match');
+        return matches;
+      });
+      
+      console.log('  📋 Filtered rules:', filteredRules.length);
+      
+      // Convert time_ranges to hour indices and apply rules
+      const toHalfIdx = (H: number, M: number) => H * 2 + (M >= 30 ? 1 : 0);
+      
+      filteredRules.forEach((r: any) => {
+        const ranges = (r.time_ranges && r.time_ranges.length) ? r.time_ranges : [{ start: '00:00', end: '24:00' }];
+        console.log('  🎯 Applying rule', r._id, 'action:', r.action, 'price:', r.price, 'ranges:', ranges.length);
+        ranges.forEach((tr: any) => {
+          const [sh, sm] = tr.start.split(':').map(Number);
+          const [eh, em] = tr.end.split(':').map(Number);
+          const sIdx = toHalfIdx(sh, sm);
+          const eIdx = toHalfIdx(eh, em > 0 ? em : 0);
+          console.log('    Range:', tr.start, '-', tr.end, '→ hours', sIdx, '-', eIdx);
+          
+          for (let i = sIdx; i < eIdx && i < HALF_SEGMENTS; i++) {
+            const slot = base[i];
+            if (!slot) continue;
+            
+            if (r.action === 'PRICE') {
+              slot.status = 'priced';
+              slot.price = r.price;
+            } else if (r.action === 'CLOSE' && slot.status !== 'priced') {
+              slot.status = 'closed';
+              delete slot.price;
+            }
+          }
+        });
+      });
+      console.log('  ✅ Applied', filteredRules.length, 'rules from database');
+    } else {
+      console.log('  📝 Loading from LOCAL hourStates (sport not locked)');
+      // Load from local hourStates for unlocked/editing sports
+      Object.entries(activeRange.hourStates || {}).forEach(([hourStr, state]) => {
       const hour = parseInt(hourStr);
       if (hour < 0 || hour >= HALF_SEGMENTS) return;
+      
+      // Only load hourStates that belong to the current sport
+      if (state.sport && state.sport !== currentSport) {
+        console.log(`    ⏭️ Skipping hour ${hour} - belongs to sport: ${state.sport} (current: ${currentSport})`);
+        return;
+      }
       
       const slot = base[hour];
       if (!slot) return;
@@ -2140,9 +2670,61 @@ const CreateSlotsScreen: React.FC = () => {
         else if (price120) slot.price = parseFloat(price120);
       }
     });
+    }
     
+    console.log('  📊 Final slot counts - Open:', base.filter(s => s.status === 'open').length, 'Priced:', base.filter(s => s.status === 'priced').length, 'Closed:', base.filter(s => s.status === 'closed').length);
+    const pricedSlots = base.filter(s => s.status === 'priced' && s.price !== undefined);
+    if (pricedSlots.length > 0) {
+      console.log('  💰 Sample priced slots:', pricedSlots.slice(0, 3).map(s => ({ idx: s.idx, price: s.price })));
+    }
     setWeekSlots(base);
-  }, [mode, activeRangeId, activeRange?.hourStates]);
+  }, [mode, activeRange, selectedSports, existingRules, selectedUnitIds, layoutUnits, layoutEnabled, sportDisplayCounts, sportKey]);
+
+  // Check if current sport is locked in active week range
+  const isCurrentSportLocked = React.useMemo(() => {
+    if (selectedSports.length !== 1) {
+      console.log('🔒 isCurrentSportLocked = false (multiple sports or none selected)');
+      return false;
+    }
+    
+    const currentSport = selectedSports[0];
+    
+    // First check activeRange if it exists
+    if (activeRange && activeRange.lockedSports?.includes(currentSport)) {
+      console.log('🔒 isCurrentSportLocked = true (from activeRange)');
+      return true;
+    }
+    
+    // Fallback: Check if rules exist for this sport in the current week range
+    // This handles the case when user reloads and hasn't explicitly selected a week range yet
+    if (mode === 'week' && startDate && computedWeekEnd && existingRules.length > 0) {
+      const sportRules = existingRules.filter(r => {
+        // Check if rule applies to current sport's units
+        const unitSport = layoutUnits.find(u => u._id === r.unit)?.sport?.toLowerCase() ||
+                         layoutUnits.find(u => u._id === r.unit)?.metadata?.sport?.toLowerCase();
+        return unitSport === currentSport.toLowerCase();
+      });
+      
+      if (sportRules.length > 0) {
+        console.log('🔒 isCurrentSportLocked = true (from existingRules)', {currentSport, rulesCount: sportRules.length});
+        return true;
+      }
+    }
+    
+    console.log('🔒 isCurrentSportLocked = false (no locks found)');
+    return false;
+  }, [activeRange, selectedSports, mode, startDate, computedWeekEnd, existingRules, layoutUnits]);
+  
+  // Unlock current sport for editing
+  const unlockWeekSport = () => {
+    if (!activeRange || selectedSports.length !== 1) return;
+    const currentSport = selectedSports[0];
+    setWeekRanges(prev => prev.map(r => 
+      r.id === activeRange.id 
+        ? { ...r, lockedSports: (r.lockedSports || []).filter(s => s !== currentSport) }
+        : r
+    ));
+  };
 
   // Toggle a pending hour selection (does not commit until OK confirmed)
   const togglePendingHour = (hour:number) => {
@@ -2220,8 +2802,27 @@ const CreateSlotsScreen: React.FC = () => {
 
   // Check if slot creation should be allowed (only single sport)
   const isMultipleSportsSelected = selectedSportTypes.length > 1;
+  const isAllSportsSelected = selectedSports.length === 0; // When "All Sports" button clicked
   const selectedSportType = selectedSportTypes.length === 1 ? selectedSportTypes[0] : 'football';
   console.log('Final selectedSportType for rendering:', selectedSportType);
+  console.log('isAllSportsSelected:', isAllSportsSelected, 'selectedSports:', selectedSports);
+
+  // CRITICAL: Filter selectedUnitIds to ONLY include units matching the selected sport
+  // This ensures slot actions (base price, open/close, presets) only affect the selected sport
+  const sportFilteredUnitIds = React.useMemo(() => {
+    if (!selectedSportType || selectedSportType === 'football') {
+      // For football or when no specific sport is selected, use all selected units
+      return selectedUnitIds;
+    }
+    
+    // Filter to only units of the selected sport
+    return selectedUnitIds.filter(unitId => {
+      const unit = layoutUnits.find(u => u._id === unitId);
+      if (!unit) return false;
+      const unitSport = (unit.sportId?.name || unit.metadata?.sport || 'football').toLowerCase();
+      return sportKey(unitSport) === selectedSportType;
+    });
+  }, [selectedUnitIds, selectedSportType, layoutUnits, sportKey]);
 
   const { submitting, submit } = useSlotGenerationForm({
     mode,
@@ -2231,6 +2832,7 @@ const CreateSlotsScreen: React.FC = () => {
     layout: { layoutEnabled, selectedUnitIds, includeBundles, bundlePricingStrategy, sumMultiplier },
     weekRanges,
     custom: { customStaged },
+    selectedSport: selectedSports.length === 1 ? selectedSports[0] : null,
     setters: { setWeekRanges, setCustomStaged, setCustomConflicts, setCustomSuccess },
     ui: { toast, nav },
   });
@@ -2565,6 +3167,8 @@ const CreateSlotsScreen: React.FC = () => {
                   splitOverrides={splitPriceOverrides}
                   theme="stadium"
                   sportType={selectedSportType}
+                  isLocked={isCurrentSportLocked}
+                  onUnlock={unlockWeekSport}
                 />
               </View>
             </View>
@@ -2756,11 +3360,11 @@ const CreateSlotsScreen: React.FC = () => {
                 </Text>
               )}
               <TouchableOpacity 
-                onPress={isMultipleSportsSelected ? () => Alert.alert('Multiple Sports', 'Please select units from a single sport only') : submit} 
-                disabled={submitting || isMultipleSportsSelected} 
-                style={([styles.stadiumGenerateBtn, (submitting || isMultipleSportsSelected) && {opacity:0.5}]).filter(Boolean)}
+                onPress={(isMultipleSportsSelected || isAllSportsSelected) ? () => Alert.alert('Sport Selection Required', isAllSportsSelected ? 'Please select a specific sport (turf, basketball, etc.) to create slots' : 'Please select units from a single sport only') : submit} 
+                disabled={submitting || isMultipleSportsSelected || isAllSportsSelected} 
+                style={([styles.stadiumGenerateBtn, (submitting || isMultipleSportsSelected || isAllSportsSelected) && {opacity:0.5}]).filter(Boolean)}
               >
-                <Text style={styles.stadiumGenerateText}>{submitting? 'Submitting...' : isMultipleSportsSelected ? 'Multiple Sports Selected' : 'Generate Slots'}</Text>
+                <Text style={styles.stadiumGenerateText}>{submitting? 'Submitting...' : (isMultipleSportsSelected || isAllSportsSelected) ? 'Select Single Sport' : 'Generate Slots'}</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -2840,6 +3444,7 @@ const CreateSlotsScreen: React.FC = () => {
                 deleteSingleRule={deleteSingleRule}
                 focusRuleId={focusRuleId}
                 customSuccess={customSuccess}
+                sportType={selectedSportType}
               />
             </View>
           )}
@@ -2916,14 +3521,14 @@ const CreateSlotsScreen: React.FC = () => {
         </View>
       )}
 
-      {!(mode==='today' && layoutEnabled) && (
+      {mode === 'custom' && (
         <SubmitBar 
           styles={styles} 
           mode={mode} 
-          submitting={submitting || isMultipleSportsSelected} 
+          submitting={submitting || isMultipleSportsSelected || isAllSportsSelected} 
           weekRanges={weekRanges as any} 
           customStagedLen={customStaged.length} 
-          onPress={isMultipleSportsSelected ? () => Alert.alert('Multiple Sports', 'Please select units from a single sport only') : submit} 
+          onPress={(isMultipleSportsSelected || isAllSportsSelected) ? () => Alert.alert('Sport Selection Required', isAllSportsSelected ? 'Please select a specific sport (turf, basketball, etc.) to create slots' : 'Please select units from a single sport only') : submit} 
         />
       )}
       {mode==='week' && weekRanges.length>0 && weekRanges.every(r=> r.locked) && (

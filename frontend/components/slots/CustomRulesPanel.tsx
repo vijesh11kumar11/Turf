@@ -33,6 +33,7 @@ export interface CustomRulesPanelProps {
   customSlots?:any[]; // Slot array with status, price, pending states
   customBasePriceFull?:string; setCustomBasePriceFull?:(v:string)=>void;
   quickSetCustomBasePrice?:()=>void;
+  sportType?:string; // 'football', 'basketball', 'golf', etc.
 }
 
 const CustomRulesPanel: React.FC<CustomRulesPanelProps> = (p) => {
@@ -284,7 +285,7 @@ const CustomRulesPanel: React.FC<CustomRulesPanelProps> = (p) => {
                   position:'relative'
                 }}
               >
-                <MiniPitch width={72} height={48} dim={!isSelected && slot?.status!=='priced'} overlayColor={overlay} />
+                <MiniPitch width={72} height={48} dim={!isSelected && slot?.status!=='priced'} overlayColor={overlay} sportType={p.sportType} />
                 <View style={{marginTop:4, backgroundColor:'#0d2233', paddingHorizontal:6, paddingVertical:2, borderRadius:6}}>
                   <Text style={{fontSize:10, fontWeight:'600', color:'#fff', textDecorationLine: isLocked ? 'line-through' : 'none'}}>{timeLabel}</Text>
                 </View>
