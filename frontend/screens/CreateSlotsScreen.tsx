@@ -74,7 +74,8 @@ const CreateSlotsScreen: React.FC = () => {
   const todayDowIndex = (()=> { const d=new Date(); const js=d.getDay(); return (js+6)%7 +1; })(); // 1..7
   // Switch to half-hour segments (48 segments). idx 0 = 00:00-00:30, 1 = 00:30-01:00, ... 47 = 23:30-24:00
   const HALF_SEGMENTS = 48;
-  type TodaySlot = { idx:number; status:'open'|'closed'|'priced'; price?:number; pending?:boolean; pendingAction?:'CLOSE'|'PRICE'|'OPEN'; pendingPrice?:number };
+  type SportSlotData = { status:'open'|'closed'|'priced'; price?:number; pending?:boolean; pendingAction?:'CLOSE'|'PRICE'|'OPEN'; pendingPrice?:number };
+  type TodaySlot = { idx:number; status:'open'|'closed'|'priced'; price?:number; pending?:boolean; pendingAction?:'CLOSE'|'PRICE'|'OPEN'; pendingPrice?:number; multiSportData?: Record<string, SportSlotData> };
   const [todaySlots,setTodaySlots] = useState<TodaySlot[]>(Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'})));
   const [todaySelected,setTodaySelected] = useState<number[]>([]); // segment indices
   const [todayEditorMode,setTodayEditorMode] = useState<'PRICE'|'CLOSE'|'OPEN'>('PRICE');
@@ -711,10 +712,8 @@ const CreateSlotsScreen: React.FC = () => {
     } catch(e:any){ Alert.alert('Football Split', e.response?.data?.error || e.message); }
   };
   const rebuildTodaySlots=()=> {
-    // Compute sport-filtered unit IDs inline (same logic as rebuildAppliedToday)
-    // When selectedSports is empty => "All Sports" mode => filteredUnitIds should be EMPTY (show only global rules)
-    // When selectedSports has MULTIPLE values => treat as "All Sports" mode (show only global rules)
-    // When selectedSports has ONE value => show only units matching that sport
+    // Compute sport-filtered unit IDs inline
+    const isAllSportsMode = selectedSports.length === 0 || selectedSports.length > 1;
     let filteredUnitIds: string[] = [];
     if(layoutEnabled && selectedUnitIds.length && selectedSports.length === 1) {
       filteredUnitIds = selectedUnitIds.filter(unitId => {
@@ -732,64 +731,100 @@ const CreateSlotsScreen: React.FC = () => {
       if((r.days_of_week & bit)===0) return false;
       if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return false;
       
-      // SPORT FILTERING LOGIC (same as rebuildAppliedToday):
+      // SPORT FILTERING LOGIC:
       if(layoutEnabled) {
-        // Case 1: Sport-specific filter active (basketball, turf, etc.)
+        // Case 1: Sport-specific filter active
         if(filteredUnitIds.length > 0) {
-          // If rule has a unit, it must be in our filtered units list
           if(r.unit && !filteredUnitIds.includes(r.unit)) return false;
-          // If rule has NO unit (global rule), skip it when sport filter is active
           if(!r.unit) return false;
         }
-        // Case 2: "All Sports" selected (no sport filter)
-        else {
-          // Only show global rules (without unit IDs) in All Sports view
-          if(r.unit) return false;
-        }
+        // Case 2: "All Sports" - show all rules
       }
       
       return true;
     });
+    
     const base:TodaySlot[] = Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'}));
-    affected.forEach(r=> {
-      const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
-      ranges.forEach((tr:any)=> {
-        const [sh,sm]=tr.start.split(':').map(Number);
-        const [eh,em]=tr.end.split(':').map(Number);
-        const startIdx = sh*2 + (sm>=30?1:0);
-        const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
-        for(let i=startIdx; i<endIdx && i<HALF_SEGMENTS; i++){
-          if(r.action==='CLOSE') base[i].status='closed';
-          else if(r.action==='PRICE' && base[i].status!=='closed'){ base[i].status='priced'; base[i].price=r.price; }
-        }
+    
+    // If All Sports mode, build multi-sport data
+    if(isAllSportsMode && layoutEnabled) {
+      // Initialize multiSportData for each slot
+      base.forEach(slot => {
+        slot.multiSportData = {};
       });
-    });
-    // Apply staged (pending) changes for immediate visual feedback (optimistic UI)
-  // Apply staged items (optimistic). Later staged actions override earlier ones.
-    // Apply staged actions (last-write-wins) but PRICE only overrides a closed slot when explicitly marked overrideClosed.
-    stagedToday.forEach(st=> {
-      st.hours.forEach(i=> {
-        const slot=base[i]; if(!slot) return;
-        slot.pending = true;
-        slot.pendingAction = st.action;
-        if(st.action==='CLOSE') {
-          slot.status='closed';
-          delete slot.price; delete slot.pendingPrice;
-        } else if(st.action==='OPEN') {
-          slot.status='open';
-          delete slot.price; delete slot.pendingPrice;
-        } else if(st.action==='PRICE') {
-          if(slot.status==='closed' && !st.overrideClosed){
-            // Keep closed; adjust pendingAction so UI shows Closed badge (not empty suppressed price)
-            slot.pendingAction='CLOSE';
-            return;
+      
+      // Group rules by sport
+      affected.forEach(r=> {
+        let sportName = 'turf';
+        if(r.unit) {
+          const unit = layoutUnits.find((u:any)=> u._id===r.unit);
+          if(unit) {
+            sportName = (unit.sportId?.name || unit.metadata?.sport || 'turf').toLowerCase();
           }
-          slot.status='priced';
-          slot.pendingPrice = st.price;
-          slot.price = st.price;
         }
+        
+        const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+        ranges.forEach((tr:any)=> {
+          const [sh,sm]=tr.start.split(':').map(Number);
+          const [eh,em]=tr.end.split(':').map(Number);
+          const startIdx = sh*2 + (sm>=30?1:0);
+          const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
+          for(let i=startIdx; i<endIdx && i<HALF_SEGMENTS; i++){
+            if(!base[i].multiSportData) base[i].multiSportData = {};
+            if(!base[i].multiSportData![sportName]) {
+              base[i].multiSportData![sportName] = { status: 'open' };
+            }
+            if(r.action==='CLOSE') {
+              base[i].multiSportData![sportName].status='closed';
+            } else if(r.action==='PRICE' && base[i].multiSportData![sportName].status!=='closed') {
+              base[i].multiSportData![sportName].status='priced';
+              base[i].multiSportData![sportName].price=r.price;
+            }
+          }
+        });
       });
-    });
+    } else {
+      // Single sport mode - use original logic
+      affected.forEach(r=> {
+        const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+        ranges.forEach((tr:any)=> {
+          const [sh,sm]=tr.start.split(':').map(Number);
+          const [eh,em]=tr.end.split(':').map(Number);
+          const startIdx = sh*2 + (sm>=30?1:0);
+          const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
+          for(let i=startIdx; i<endIdx && i<HALF_SEGMENTS; i++){
+            if(r.action==='CLOSE') base[i].status='closed';
+            else if(r.action==='PRICE' && base[i].status!=='closed'){ base[i].status='priced'; base[i].price=r.price; }
+          }
+        });
+      });
+    }
+    
+    // Apply staged changes (only in single sport mode, not All Sports)
+    if(!isAllSportsMode) {
+      stagedToday.forEach(st=> {
+        st.hours.forEach(i=> {
+          const slot=base[i]; if(!slot) return;
+          slot.pending = true;
+          slot.pendingAction = st.action;
+          if(st.action==='CLOSE') {
+            slot.status='closed';
+            delete slot.price; delete slot.pendingPrice;
+          } else if(st.action==='OPEN') {
+            slot.status='open';
+            delete slot.price; delete slot.pendingPrice;
+          } else if(st.action==='PRICE') {
+            if(slot.status==='closed' && !st.overrideClosed){
+              slot.pendingAction='CLOSE';
+              return;
+            }
+            slot.status='priced';
+            slot.pendingPrice = st.price;
+            slot.price = st.price;
+          }
+        });
+      });
+    }
     setTodaySlots(base);
   };
   // Build persistent applied list from existing saved rules for today
@@ -864,15 +899,8 @@ const CreateSlotsScreen: React.FC = () => {
             return;
           }
         }
-        // Case 2: "All Sports" selected (no sport filter)
-        else {
-          console.log('✅ Case 2: All Sports mode (filteredUnitIds.length === 0)');
-          // Only show global rules (without unit IDs) in All Sports view
-          if(r.unit) {
-            console.log('⏭️ Skipping sport-specific rule (All Sports view):', r._id, 'unit:', r.unit);
-            return;
-          }
-        }
+        // Case 2: "All Sports" selected - show ALL rules from all sports
+        // Don't filter out any rules - show everything
       }
       
       console.log('✅ Including rule:', r._id, 'action:', r.action, 'unit:', r.unit);
@@ -904,10 +932,13 @@ const CreateSlotsScreen: React.FC = () => {
   const weekSelectBlock=(from:number,to:number)=> { const range= from<=to? Array.from({length:(to-from+1)},(_,i)=> from+i): Array.from({length:(from-to+1)},(_,i)=> to+i); setWeekSelected(range); };
   const weekClearSelection=()=> { setWeekSelected([]); setWeekEditingId(undefined); };
   const addStagedWeek= async (action:'CLOSE'|'PRICE'|'OPEN')=> {
+    console.log('addStagedWeek called', { action, activeRangeId, activeRangeExists: !!activeRange, weekSelectedLen: weekSelected.length, selectedSports, selectedSportTypes, weekEditorMode });
     if(!activeRange) return;
     const currentSport = selectedSports.length === 1 ? selectedSports[0] : null;
     // Check if current sport is locked
-    if(activeRange.lockedSports && currentSport && activeRange.lockedSports.includes(currentSport)) {
+    // Allow staging PRICE and CLOSE even when the sport was previously saved/locked
+    // so users can override visual state before saving; only block explicit OPEN edits.
+    if(activeRange.lockedSports && currentSport && activeRange.lockedSports.includes(currentSport) && action === 'OPEN') {
       Alert.alert('Sport Locked', `This week range has already been saved for ${currentSport}. Please select a different week or sport.`);
       return;
     }
@@ -926,6 +957,7 @@ const CreateSlotsScreen: React.FC = () => {
     const hours=[...weekSelected];
     const groups = contiguousGroups(hours);
     const priceVal = action==='PRICE'? parseFloat((footballSplitActive? (weekPriceHalfInput||weekPriceFullInput||weekPriceInput) : weekPriceInput) || '0') : undefined;
+    console.log('addStagedWeek priceVal:', priceVal);
     // confirmation summary (similar to today)
     if(action && confirmWeekChanges){
       const changes: Record<string, number[]> = {};
@@ -953,25 +985,160 @@ const CreateSlotsScreen: React.FC = () => {
         }
       }
     }
-    // Apply changes to activeRange hourStates with sport info
-    console.log('💾 STORING changes - selectedSports:', selectedSports, 'currentSport:', currentSport, 'action:', action, 'hours:', hours.length);
-    setWeekRanges(prev => prev.map(r=> {
-      if(r.id !== activeRange.id) return r;
-      const hs = { ...r.hourStates };
-      hours.forEach(h=> {
-        if(action === 'CLOSE') {
-          hs[h] = { close: true, sport: currentSport };
-        } else if(action === 'OPEN') {
-          delete hs[h]; // Remove state = open
-        } else if(action === 'PRICE' && priceVal) {
-          hs[h] = { prices: { '60': String(priceVal) }, sport: currentSport };
-          console.log('  💾 Storing hour', h, 'with sport:', currentSport, 'price:', priceVal);
+    // Prepare a scope label for the staged entry so UI shows staged chips
+    const labelRanges = groups.map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`);
+    const scopeLabel = action==='CLOSE'? `${labelRanges.join(', ')} Closed` : action==='PRICE'? `${labelRanges.join(', ')} Price ₹${priceVal}` : `Open ${labelRanges.join(', ')}`;
+
+    // Compute and apply updated hourStates locally so UI updates immediately
+    const stagedId = weekEditingId || ('wk-'+(weekStaged.length+1));
+    const hourSet = new Set(hours);
+    // Update weekStaged with overlap cleanup
+    setWeekStaged(prev => {
+      const updated: StagedToday[] = [];
+      prev.forEach(entry => {
+        if(action === 'CLOSE' && entry.action === 'PRICE'){
+          const remaining = entry.hours.filter(h => !hourSet.has(h));
+          if(remaining.length){
+            const rg = contiguousGroups(remaining);
+            const label = rg.map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`).join(', ');
+            updated.push({ ...entry, hours: remaining, scopeLabel: `${label} Price ₹${entry.price ?? (entry.prices?.['60']||'')}` });
+          }
+        } else if(action === 'PRICE' && entry.action === 'CLOSE'){
+          const remaining = entry.hours.filter(h => !hourSet.has(h));
+          if(remaining.length){
+            const rg = contiguousGroups(remaining);
+            const label = rg.map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`).join(', ');
+            updated.push({ ...entry, hours: remaining, scopeLabel: `${label} Closed` });
+          }
+        } else {
+          updated.push(entry);
         }
       });
-      return { ...r, hourStates: hs };
-    }));
+      updated.push({ id: stagedId, hours, action, price: priceVal, scopeLabel });
+      return updated;
+    });
+    try { toast.show('Staged week changes', { kind:'success' }); } catch(e) { /* noop */ }
+
+    // Prepare a local copy of hourStates for the active range (apply changes locally)
+    const activeRangeCurrent = activeRange;
+    const localHs: { [hour:number]: any } = { ...(activeRangeCurrent?.hourStates || {}) };
+    hours.forEach(h => {
+      if(action === 'CLOSE') {
+        localHs[h] = { close: true, sport: currentSport };
+      } else if(action === 'OPEN') {
+        delete localHs[h];
+      } else if(action === 'PRICE' && priceVal !== undefined && priceVal !== null && !Number.isNaN(priceVal)) {
+        localHs[h] = { prices: { '60': String(priceVal) }, sport: currentSport };
+      }
+    });
+
+    // Persist localHs into the canonical weekRanges state
+    setWeekRanges(prev => prev.map(r => r.id === (activeRangeCurrent?.id) ? { ...r, hourStates: localHs } : r));
+
+    // Immediately update weekSlots using localHs so UI shows CLOSED/PRICE right away
+    setWeekSlots(prev => {
+      const next = prev.map(s => ({ ...s }));
+      Object.entries(localHs).forEach(([hourStr, state]) => {
+        const h = parseInt(hourStr, 10);
+        if(isNaN(h) || h<0 || h>= next.length) return;
+        const slot = next[h]; if(!slot) return;
+        slot.pending = true;
+        if(state.close){ slot.status = 'closed'; slot.pendingAction = 'CLOSE'; delete slot.price; delete slot.pendingPrice; }
+        else if(state.prices && state.prices['60']){ const p = parseFloat(state.prices['60']); slot.status = 'priced'; slot.pendingAction = 'PRICE'; slot.pendingPrice = p; slot.price = p; }
+      });
+      return next;
+    });
     // reset editor inputs
     setWeekSelected([]); setWeekPriceInput(''); setWeekPriceHalfInput(''); setWeekPriceFullInput('');
+  };
+  // Handler for per-sport edits from All-Sports popup in Week mode
+  const addStagedPerSport = async (sport: string, action: 'PRICE'|'CLOSE'|'OPEN', price?: number, idx?: number) => {
+    if(!activeRange) return;
+    try{
+      // If price not provided, prompt on web; otherwise use provided value
+      let priceVal = price;
+      if(action === 'PRICE' && (priceVal === undefined || priceVal === null)){
+        if(typeof window !== 'undefined' && (window as any).prompt){
+          const p = (window as any).prompt(`Set price for ${sport} (₹)`, '');
+          if(p === null) return; // cancelled
+          const n = parseFloat(p);
+          if(Number.isNaN(n)) { alert('Invalid price'); return; }
+          priceVal = n;
+        } else {
+          // fallback: use 0
+          priceVal = 0;
+        }
+      }
+
+      const hours = typeof idx === 'number' ? [idx] : (weekSelected.length? [...weekSelected] : []);
+      if(hours.length === 0) return;
+
+      // Build staged entry scoped to sport
+      const stagedId = 'wksp-'+Date.now();
+      const groups = contiguousGroups(hours);
+      const labelRanges = groups.map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`);
+      const scopeLabel = action==='CLOSE'? `${labelRanges.join(', ')} Closed` : action==='PRICE'? `${labelRanges.join(', ')} Price ₹${priceVal}` : `Open ${labelRanges.join(', ')}`;
+
+      // Update weekStaged with sport-scoped entries and overlap cleanup (only affect same sport)
+      setWeekStaged(prev => {
+        const updated: StagedToday[] = [];
+        prev.forEach(entry => {
+          // if existing entry is for different sport keep it
+          if((entry as any).sport && (entry as any).sport !== sport){ updated.push(entry); return; }
+          // handle overlap similar to global logic but per-sport
+          const remaining = entry.hours.filter(h => !hours.includes(h));
+          if(remaining.length){
+            const rg = contiguousGroups(remaining);
+            const label = rg.map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`).join(', ');
+            updated.push({ ...entry, hours: remaining, scopeLabel: entry.action==='PRICE'? `${label} Price ₹${entry.price ?? ''}` : `${label} Closed` });
+          }
+        });
+        updated.push({ id: stagedId, hours, action, price: priceVal, scopeLabel, sport });
+        return updated;
+      });
+
+      // Persist into activeRange.hourStates (sport-scoped)
+      setWeekRanges(prev => prev.map(r => {
+        if(r.id !== activeRange.id) return r;
+        const localHs: { [hour:number]: any } = { ...(r.hourStates||{}) };
+        hours.forEach(h => {
+          if(action === 'CLOSE') localHs[h] = { close: true, sport };
+          else if(action === 'OPEN') delete localHs[h];
+          else if(action === 'PRICE') localHs[h] = { prices: { '60': String(priceVal) }, sport };
+        });
+        return { ...r, hourStates: localHs };
+      }));
+
+      // Optimistically update weekSlots.multiSportData for provided hours
+      setWeekSlots(prev => {
+        const next = prev.map(s => ({ ...s, multiSportData: s.multiSportData ? { ...s.multiSportData } : {} }));
+        hours.forEach(h => {
+          if(h<0 || h>= next.length) return;
+          const slot = next[h];
+          if(!slot.multiSportData) slot.multiSportData = {};
+          if(action === 'CLOSE') {
+            slot.multiSportData[sport] = { status: 'closed' } as any;
+          } else if(action === 'OPEN') {
+            delete slot.multiSportData[sport];
+          } else if(action === 'PRICE') {
+            slot.multiSportData[sport] = { status: 'priced', price: priceVal } as any;
+          }
+          // also mark pending to show immediate change
+          slot.pending = true;
+          slot.pendingAction = action;
+        });
+        return next;
+      });
+
+      try{ toast.show('Staged per-sport week change', { kind:'success' }); }catch{}
+
+      // Clear ephemeral selection if we used it
+      if(!weekSelected.length && typeof idx === 'number'){
+        // nothing
+      } else {
+        setWeekSelected([]);
+      }
+    } catch(e){ console.warn('addStagedPerSport', e); }
   };
   const removeStagedWeek=(id:string)=> setWeekStaged(p=> p.filter(x=> x.id!==id));
   const editStagedWeek=(id:string)=> { const item=weekStaged.find(s=> s.id===id); if(!item) return; setWeekSelected([...item.hours]); setWeekEditorMode(item.action==='OPEN'? 'OPEN' : (item.action==='CLOSE'? 'CLOSE' : 'PRICE')); const pStr=item.price? String(item.price):''; setWeekPriceInput(pStr); setWeekPriceHalfInput(pStr); setWeekPriceFullInput(''); setWeekEditingId(id); };
@@ -1049,6 +1216,73 @@ const CreateSlotsScreen: React.FC = () => {
     
     setWeekBasePrice(''); 
   };
+  const deleteAllWeekRules = async () => {
+    if(!isValidISODate(startDate)) { Alert.alert('Week','Set a valid Start Date (YYYY-MM-DD) before resetting.'); return; }
+    try {
+      const weekStart = new Date(startDate);
+      const weekEnd = new Date(computedWeekEnd);
+      // Compute sport-filtered unit IDs inline (same logic as save)
+      let filteredUnitIds = selectedUnitIds;
+      if(layoutEnabled && selectedUnitIds.length && selectedSports.length > 0) {
+        filteredUnitIds = selectedUnitIds.filter(unitId => {
+          const unit = layoutUnits.find(u => u._id === unitId);
+          if(!unit) return false;
+          const unitSport = (unit.sportId?.name || unit.metadata?.sport || 'football').toLowerCase();
+          const normalizedUnitSport = sportKey(unitSport);
+          return selectedSports.includes(normalizedUnitSport);
+        });
+      }
+
+      const rulesToDelete = existingRules.filter(r=> {
+        const rs = new Date(r.date_start); const re = new Date(r.date_end);
+        if(re < weekStart || rs > weekEnd) return false; // no overlap
+        if(layoutEnabled && filteredUnitIds.length){
+          if(r.unit && !filteredUnitIds.includes(r.unit)) return false;
+          if(!r.unit) return false; // skip global rules when filtering by specific units
+        }
+        return true;
+      });
+
+      if(rulesToDelete.length === 0){
+        if(Platform.OS === 'web') (window as any).alert('No rules in this week to delete.');
+        else Alert.alert('No Rules', 'There are no rules for this week to delete.');
+        return;
+      }
+
+      const closeRules = rulesToDelete.filter(r=> r.action==='CLOSE');
+      const priceRules = rulesToDelete.filter(r=> r.action==='PRICE');
+      const uniquePrices = [...new Set(priceRules.map(r=> r.price).filter(Boolean))];
+      const priceList = uniquePrices.length > 0 ? uniquePrices.map(p=> `₹${p}`).join(', ') : 'None';
+
+      const message = `This will delete all rules for the week ${startDate} → ${computedWeekEnd}:\n\n` +
+        `• ${closeRules.length} Closed slot rule(s)\n` +
+        `• ${priceRules.length} Price slot rule(s)\n` +
+        `  Prices: ${priceList}\n\n` +
+        `Total: ${rulesToDelete.length} rule(s) will be deleted.\n\nThis action cannot be undone.`;
+
+      let confirmed = false;
+      if(Platform.OS === 'web'){
+        confirmed = (window as any).confirm(`Reset Week\n\n${message}\n\nClick OK to delete all, Cancel to abort.`);
+      } else {
+        await new Promise<void>((resolve)=>{
+          Alert.alert('Reset Week', message, [
+            { text:'Cancel', style:'cancel', onPress:()=> resolve() },
+            { text:'Delete All', style:'destructive', onPress: ()=> { confirmed = true; resolve(); } }
+          ]);
+        });
+      }
+
+      if(confirmed){
+        await Promise.all(rulesToDelete.map(r=> SlotsService.deleteRule(r._id).catch(()=> null)));
+        const res = await SlotsService.listRules(); if(res.data?.rules) setExistingRules(res.data.rules);
+        // reload concrete slots for the week
+        try { const slotsRes = await SlotsService.listSlots({ from: startDate, to: computedWeekEnd }); if(Array.isArray(slotsRes.data?.slots)){ const byUnit: Record<string, any[]> = {}; slotsRes.data.slots.forEach((s:any)=> { const u = s.unit || 'legacy'; if(!byUnit[u]) byUnit[u]=[]; byUnit[u].push(s); }); setSlotsMap(byUnit); } } catch(e){ console.warn('Failed to reload slots after reset', e); }
+        // clear staging and selection
+        setWeekStaged([]); setWeekSelected([]); setWeekPriceInput(''); setWeekPriceHalfInput(''); setWeekPriceFullInput('');
+        toast.show('Week rules reset', { kind:'success' });
+      }
+    } catch(e){ console.warn('deleteAllWeekRules', e); }
+  };
   const buildWeekRanges=(indices:number[])=> { if(!indices.length) return []; const sorted=[...indices].sort((a,b)=>a-b); const ranges:any[]=[]; let rs=sorted[0]; let prev=sorted[0]; for(let i=1;i<sorted.length;i++){ if(sorted[i]===prev+1){ prev=sorted[i]; continue;} const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); rs=sorted[i]; prev=sorted[i]; } const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); return ranges; };
   const saveWeekChanges= async ()=> {
     console.log('🚀 SAVE WEEK CHANGES CALLED!');
@@ -1058,8 +1292,8 @@ const CreateSlotsScreen: React.FC = () => {
     console.log('  activeRange exists:', !!activeRange);
     console.log('  activeRange.hourStates keys:', Object.keys(activeRange?.hourStates || {}).length);
     if(!isValidISODate(startDate)) { Alert.alert('Week','Set a valid Start Date (YYYY-MM-DD) before saving.'); return; }
-    // Prevent saving in All Sports mode
-    if(selectedSports.length === 0) {
+    // Prevent saving in All Sports mode unless there are sport-scoped staged entries
+    if(selectedSports.length === 0 && !weekStaged.some((s:any)=> !!s.sport)) {
       Alert.alert('All Sports Mode', 'Please select a specific sport to save changes. "All Sports" mode is for viewing only.');
       return;
     }
@@ -1114,6 +1348,8 @@ const CreateSlotsScreen: React.FC = () => {
       const deleteIds = new Set<string>();
       const openIdx = new Set<number>(); effectiveStaged.filter(s=> s.action==='OPEN').forEach(s=> s.hours.forEach(h=> openIdx.add(h)));
       const priceIdx = new Set<number>(); effectiveStaged.filter(s=> s.action==='PRICE').forEach(s=> s.hours.forEach(h=> priceIdx.add(h)));
+      // staged CLOSE indices (we need to remove overlapping PRICE rules)
+      const stagedCloseIdx = new Set<number>(); effectiveStaged.filter(s=> s.action==='CLOSE').forEach(s=> s.hours.forEach(h=> stagedCloseIdx.add(h)));
       const reconstructedClose:any[] = [];
       if(openIdx.size || priceIdx.size){
         existingRules.forEach(r=> {
@@ -1129,6 +1365,24 @@ const CreateSlotsScreen: React.FC = () => {
           }
         });
       }
+      // If user staged CLOSE hours, ensure we also remove overlapping existing PRICE rules (carve them)
+      if(stagedCloseIdx.size){
+        existingRules.forEach(r=> {
+          if(r.action!=='PRICE') return;
+          if(new Date(r.date_end) < new Date(startDate) || new Date(weekEnd) < new Date(r.date_start)) return; // no date overlap
+          if(layoutEnabled && filteredUnitIds.length && r.unit && !filteredUnitIds.includes(r.unit)) return;
+          const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+          const covered:number[] = [];
+          ranges.forEach((tr:any)=> { const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number); const sIdx=sh*2 + (sm>=30?1:0); const eIdx=eh*2 + (em>0? (em>=30?1:0):0); for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++) covered.push(i); });
+          const remaining = covered.filter(i=> !stagedCloseIdx.has(i));
+          if(remaining.length !== covered.length){
+            deleteIds.add(r._id);
+            if(remaining.length){
+              reconstructedClose.push({ action:'PRICE', price: r.price, date_start:startDate, date_end:weekEnd, days_of_week: r.days_of_week || bitMaskAll, time_ranges: buildWeekRanges(remaining), exclusions: r.exclusions||[], ...(r.unit? {unit:r.unit}: {}) });
+            }
+          }
+        });
+      }
       // Build base new rules list
       const baseRules:any[]=[];
       console.log('🏗️ Building base rules from effectiveStaged...');
@@ -1139,26 +1393,57 @@ const CreateSlotsScreen: React.FC = () => {
           console.log('    Built time ranges:', ranges);
           // Extract price from prices object (e.g., prices['60']) or use st.price directly
           const price = st.prices ? parseFloat(st.prices['60'] || '0') : st.price;
-          baseRules.push({ action:'PRICE', price, date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: ranges, exclusions: [] });
+          const rule:any = { action:'PRICE', price, date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: ranges, exclusions: [] };
+          if((st as any).sport) rule._sport = (st as any).sport;
+          baseRules.push(rule);
         }
       });
       console.log('📦 baseRules built:', baseRules.length, 'rules');
       // Aggregate CLOSE after excluding OPEN and PRICE overlaps
-      const stagedCloseIdx = new Set<number>(); effectiveStaged.filter(s=> s.action==='CLOSE').forEach(s=> s.hours.forEach(h=> stagedCloseIdx.add(h)));
       const effectiveCloseIdx:number[] = Array.from(stagedCloseIdx).filter(i=> !openIdx.has(i) && !priceIdx.has(i)).sort((a,b)=> a-b);
       if(effectiveCloseIdx.length){ const closeRanges = buildWeekRanges(effectiveCloseIdx); baseRules.push({ action:'CLOSE', date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: closeRanges, exclusions: [] }); }
-      // Unit scoping (replicate to atomic units only) - SPORT FILTERED
-      let finalRules:any[] = baseRules;
-      if(layoutEnabled && filteredUnitIds.length){
-        const atomicIds: string[] = Array.from(new Set(filteredUnitIds.flatMap(uid=> {
-          const u = layoutUnits.find(x=> x._id===uid);
-          if(!u) return [] as string[];
-          if(u.kind==='UNIT') return [uid];
-          return (u.childUnits||[]).map((c:any)=> String(c));
-        })));
-        finalRules = [];
-        atomicIds.forEach(uid=> baseRules.forEach(r=> finalRules.push({ ...r, unit: uid })));
-      }
+      // Also add sport-scoped CLOSE rules for any staged CLOSE items that specify a sport
+      effectiveStaged.filter(s=> s.action==='CLOSE' && (s as any).sport).forEach(s=> {
+        const ranges = buildWeekRanges(s.hours);
+        const r:any = { action:'CLOSE', date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: ranges, exclusions: [] };
+        r._sport = (s as any).sport;
+        baseRules.push(r);
+      });
+      // Unit scoping (replicate to atomic units). Support per-staged-item sport scoping.
+      let finalRules:any[] = [];
+      const pushRuleForUnit = (rule:any, uid:string) => {
+        finalRules.push({ ...rule, unit: uid });
+      };
+      const atomicFor = (ids:string[]) => Array.from(new Set(ids.flatMap(uid=> {
+        const u = layoutUnits.find(x=> x._id===uid);
+        if(!u) return [] as string[];
+        if(u.kind==='UNIT') return [uid];
+        return (u.childUnits||[]).map((c:any)=> String(c));
+      })));
+
+      baseRules.forEach(r=> {
+        if(r._sport){
+          // find units matching this sport (case-insensitive)
+          const sportLower = (r._sport||'').toString().toLowerCase();
+          const unitsForSport = layoutUnits.filter((u:any)=> {
+            const unitSport = (u.sportId?.name || u.metadata?.sport || 'football').toString().toLowerCase();
+            return unitSport === sportLower;
+          }).map(u=> u._id);
+          console.log('  ⚙️ Mapping sport', r._sport, '→ units found:', unitsForSport.length);
+          if(unitsForSport.length){
+            const atomic = atomicFor(unitsForSport);
+            atomic.forEach(uid=> pushRuleForUnit(r, uid));
+          } else {
+            // no units found - push as global (fallback)
+            finalRules.push(r);
+          }
+        } else if(layoutEnabled && filteredUnitIds.length){
+          const atomicIds: string[] = atomicFor(filteredUnitIds);
+          atomicIds.forEach(uid=> pushRuleForUnit(r, uid));
+        } else {
+          finalRules.push(r);
+        }
+      });
       // Append reconstructed CLOSE segments from carve-outs
       if(reconstructedClose.length){
         reconstructedClose.forEach(rc=> {
@@ -1199,6 +1484,15 @@ const CreateSlotsScreen: React.FC = () => {
         console.log('First loaded rule:', res.data.rules[0]);
         setExistingRules(res.data.rules);
       }
+      // Also reload concrete slots for the week so UI shows authoritative CLOSED/PRICE states
+      try {
+        const slotsRes = await SlotsService.listSlots({ from: startDate, to: weekEnd });
+        if(Array.isArray(slotsRes.data?.slots)){
+          const byUnit: Record<string, any[]> = {};
+          slotsRes.data.slots.forEach((s:any)=> { const u = s.unit || 'legacy'; if(!byUnit[u]) byUnit[u]=[]; byUnit[u].push(s); });
+          setSlotsMap(byUnit);
+        }
+      } catch(e){ console.warn('Failed to reload slots after save', e); }
       
       // Lock the current sport for this week range
       const currentSport = selectedSports[0];
@@ -1372,29 +1666,13 @@ const CreateSlotsScreen: React.FC = () => {
       }
     }
   const finalizeStage=()=> { setTodaySelected([]); setTodayPriceInput(''); setTodayPriceHalfInput(''); setTodayPriceFullInput(''); };
-    // Fast path: immediate persist ONLY for CLOSE (OPEN handled via staging to allow partial reopen)
-  if(!editingTodayId && action==='CLOSE'){
-      // Build a temp staged item and persist immediately
-      const temp:StagedToday={ id, hours, action, price:priceVal, scopeLabel };
-      try {
-        const token = await AsyncStorage.getItem('authToken'); if(!token) return finalizeStage();
-        const ranges = buildTodayRanges(hours);
-        const payload = { action:'CLOSE', date_start: todayISO, date_end: todayISO, days_of_week: (1 << (todayDowIndex-1)), time_ranges: ranges, exclusions: [] };
-  await SlotsService.createRules([{ ...(payload as any), action: 'CLOSE' }]);
-  // Refresh rules
-  const res = await SlotsService.listRules();
-        if(res.data?.rules) setExistingRules(res.data.rules);
-        rebuildAppliedToday();
-        rebuildTodaySlots();
-      } catch(e){ /* ignore */ }
-      finalizeStage();
-      return;
-    }
-    // Normal staging path (editing or PRICE)
+    
+    // Normal staging path (editing or PRICE or CLOSE)
     if(editingTodayId){
       setStagedToday(p=> p.map(item=> item.id===editingTodayId? { ...item, id, hours, action, price:priceVal, scopeLabel, overrideClosed: action==='PRICE'? overrideClosed : item.overrideClosed }: item));
       setEditingTodayId(undefined);
     } else {
+      console.log('🔵 Adding to stagedToday:', action, 'hours:', hours.length, 'first hour:', hours[0]);
       setStagedToday(p=> [...p,{id,hours,action,price:priceVal,scopeLabel, overrideClosed}]);
     }
     // Record split-mode per-slot overrides for info popup (optimistic): use editor dual inputs when present
@@ -1562,6 +1840,77 @@ const CreateSlotsScreen: React.FC = () => {
     } else {
       setAppliedToday(p=> p.filter(x=> x.id!==id));
     }
+  };
+  const deleteAllTodayRules= async ()=> {
+    try {
+      const bitMask = (1 << (todayDowIndex-1));
+      const rulesToDelete = existingRules.filter(r=> {
+        if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return false;
+        if((r.days_of_week & bitMask)===0) return false;
+        if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return false;
+        const layoutEnabled = selectedUnitIds.length > 0;
+        if(layoutEnabled){
+          const currentSportType = selectedSports.length === 1 ? selectedSports[0] : null;
+          if(currentSportType){
+            const rSport = r.sportType || (r.unit? layoutUnits.find((u:any)=> u._id===r.unit)?.metadata?.sport : null) || null;
+            if(rSport !== currentSportType) return false;
+          }
+        }
+        return true;
+      });
+      
+      if(rulesToDelete.length === 0) {
+        if(Platform.OS === 'web') {
+          (window as any).alert('No rules for today to delete.');
+        } else {
+          Alert.alert('No Rules', 'There are no rules for today to delete.');
+        }
+        return;
+      }
+      
+      const closeRules = rulesToDelete.filter(r=> r.action==='CLOSE');
+      const priceRules = rulesToDelete.filter(r=> r.action==='PRICE');
+      const uniquePrices = [...new Set(priceRules.map(r=> r.price).filter(Boolean))];
+      const priceList = uniquePrices.length > 0 ? uniquePrices.map(p=> `₹${p}`).join(', ') : 'None';
+      
+      const message = `This will delete all rules for today:\n\n` +
+        `• ${closeRules.length} Closed slot rule(s)\n` +
+        `• ${priceRules.length} Price slot rule(s)\n` +
+        `  Prices: ${priceList}\n\n` +
+        `Total: ${rulesToDelete.length} rule(s) will be deleted.\n\n` +
+        `This action cannot be undone.`;
+      
+      let confirmed = false;
+      if(Platform.OS === 'web') {
+        confirmed = (window as any).confirm(`Reset Today\n\n${message}\n\nClick OK to delete all, Cancel to abort.`);
+      } else {
+        await new Promise<void>((resolve) => {
+          Alert.alert(
+            'Reset Today',
+            message,
+            [
+              { text: 'Cancel', style: 'cancel', onPress: () => resolve() },
+              { 
+                text: 'Delete All', 
+                style: 'destructive',
+                onPress: () => { confirmed = true; resolve(); }
+              }
+            ]
+          );
+        });
+      }
+      
+      if(confirmed) {
+        await Promise.all(rulesToDelete.map(r=> SlotsService.deleteRule(r._id).catch(()=> null)));
+        const res = await SlotsService.listRules();
+        if(res.data?.rules) setExistingRules(res.data.rules);
+        rebuildAppliedToday();
+        setAppliedToday([]);
+        setStagedToday([]);
+        setTodaySelected([]);
+        setShowTodayEditor(false);
+      }
+    } catch(e) { /* ignore */ }
   };
   // moved: buildTodayRanges to utils/slots
   const saveTodayChanges= async ()=> {
@@ -2259,6 +2608,28 @@ const CreateSlotsScreen: React.FC = () => {
       { text:'Delete', style:'destructive', onPress: perform }
     ]);
   };
+  const resetCustomRules = async ()=> {
+    const perform = async ()=> {
+      try {
+        const token = await AsyncStorage.getItem('authToken');
+        if(token){
+          const ids = existingRules.map((r:any)=> r._id).filter(Boolean);
+          await Promise.all(ids.map((id:string)=> SlotsService.deleteRule(id).catch(err=> { console.warn('reset delete fail', id, err?.response?.status); return null; })));
+        }
+      } catch(e){ console.warn('reset custom rules error', e); }
+      finally {
+        setExistingRules([]);
+        setCustomStaged([]);
+        if(editingRuleId) cancelEdit();
+        setLockOverride(true);
+      }
+    };
+    if(Platform.OS==='web'){ await perform(); return; }
+    Alert.alert('Reset Custom Rules','Delete all custom rules for this range and clear staged rules?',[
+      { text:'Cancel', style:'cancel' },
+      { text:'Reset', style:'destructive', onPress: perform }
+    ]);
+  };
   // moved: maskFromDays, timeOverlap to utils/slots
   const computeConflicts=(staged:CustomStagedRule[])=> {
     // naive compare staged rules with existing rules fetched from backend
@@ -2549,10 +2920,44 @@ const CreateSlotsScreen: React.FC = () => {
   useEffect(()=> {
     if(mode !== 'week' || !activeRange) return;
     
-    // If All Sports selected OR multiple sports selected, show clean timeline
+    // If All Sports selected OR multiple sports selected, build multi-sport timeline
     if(selectedSports.length === 0 || selectedSports.length > 1) {
-      console.log('  ⚠️ All Sports or multiple sports - skipping database load');
-      const base: TodaySlot[] = Array.from({length: HALF_SEGMENTS}, (_, i) => ({ idx: i, status: 'open' }));
+      console.log('  ⚠️ All Sports or multiple sports - building multi-sport week timeline');
+      const base: TodaySlot[] = Array.from({length: HALF_SEGMENTS}, (_, i) => ({ idx: i, status: 'open', multiSportData: {} }));
+
+      // Group rules by sport similar to Today view
+      const toHalfIdx = (H: number, M: number) => H * 2 + (M >= 30 ? 1 : 0);
+      // Consider all existing rules that overlap the week range
+      const wStart = new Date(activeRange.startDate);
+      const wEnd = new Date(activeRange.endDate);
+      const applicable = existingRules.filter((r:any)=> {
+        const rs = new Date(r.date_start); const re = new Date(r.date_end);
+        if(re < wStart || rs > wEnd) return false;
+        // Exclusions handling skipped for week summary
+        return true;
+      });
+
+      applicable.forEach((r:any)=> {
+        let sportName = 'turf';
+        if(r.unit) {
+          const unit = layoutUnits.find((u:any)=> u._id===r.unit);
+          if(unit) sportName = (unit.sportId?.name || unit.metadata?.sport || 'turf').toString().toLowerCase();
+        }
+        const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+        ranges.forEach((tr:any)=> {
+          const [sh,sm]=tr.start.split(':').map(Number);
+          const [eh,em]=tr.end.split(':').map(Number);
+          const sIdx = toHalfIdx(sh, sm);
+          const eIdx = toHalfIdx(eh, em>0?em:0);
+          for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++){
+            if(!base[i].multiSportData) base[i].multiSportData = {};
+            if(!base[i].multiSportData![sportName]) base[i].multiSportData![sportName] = { status: 'open' } as any;
+            if(r.action==='CLOSE') base[i].multiSportData![sportName].status='closed';
+            else if(r.action==='PRICE' && base[i].multiSportData![sportName].status!=='closed') { base[i].multiSportData![sportName].status='priced'; base[i].multiSportData![sportName].price = r.price; }
+          }
+        });
+      });
+
       setWeekSlots(base);
       return;
     }
@@ -3162,6 +3567,8 @@ const CreateSlotsScreen: React.FC = () => {
                   removeStagedToday={removeStagedWeek}
                   undoLastToday={undoLastWeek}
                   saveTodayChanges={saveWeekChanges}
+                  deleteAllToday={deleteAllWeekRules}
+                  resetLabel={'Reset Week'}
                   contiguousGroups={contiguousGroups}
                   idxToLabel={idxToLabel}
                   splitOverrides={splitPriceOverrides}
@@ -3169,7 +3576,14 @@ const CreateSlotsScreen: React.FC = () => {
                   sportType={selectedSportType}
                   isLocked={isCurrentSportLocked}
                   onUnlock={unlockWeekSport}
+                  slotsMap={slotsMap}
+                  layoutUnits={layoutUnits}
+                  isAllSportsMode={selectedSports.length === 0 || selectedSports.length > 1}
+                  // enable week-mode per-sport edits
+                  isWeekMode={true}
+                  addStagedPerSport={addStagedPerSport}
                 />
+                
               </View>
             </View>
           )}
@@ -3225,6 +3639,7 @@ const CreateSlotsScreen: React.FC = () => {
                 removeStagedToday={removeStagedToday}
                 editAppliedToday={editAppliedToday}
                 deleteAppliedToday={deleteAppliedToday}
+                deleteAllToday={deleteAllTodayRules}
                 undoLastToday={undoLastToday}
                 saveTodayChanges={saveTodayChanges}
                 contiguousGroups={contiguousGroups}
@@ -3232,6 +3647,10 @@ const CreateSlotsScreen: React.FC = () => {
                 splitOverrides={splitPriceOverrides}
                 theme="stadium"
                 sportType={selectedSportType}
+                isAllSportsMode={selectedSports.length === 0 || selectedSports.length > 1}
+                availableSports={Object.keys(sportDisplayCounts)}
+                slotsMap={slotsMap}
+                layoutUnits={layoutUnits}
               />
             </View>
           )}
@@ -3445,6 +3864,7 @@ const CreateSlotsScreen: React.FC = () => {
                 focusRuleId={focusRuleId}
                 customSuccess={customSuccess}
                 sportType={selectedSportType}
+                resetCustomRules={resetCustomRules}
               />
             </View>
           )}

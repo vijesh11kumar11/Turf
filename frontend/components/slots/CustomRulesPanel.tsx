@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TextInput, Platform } from 'react-native';
+import { View, Text, TextInput, Platform, Alert } from 'react-native';
 import TouchableOpacity from '../../components/common/TouchableOpacity';
 import MiniPitch from './MiniPitch';
 import { formatRulePreview } from '../../utils/slots';
@@ -34,6 +34,9 @@ export interface CustomRulesPanelProps {
   customBasePriceFull?:string; setCustomBasePriceFull?:(v:string)=>void;
   quickSetCustomBasePrice?:()=>void;
   sportType?:string; // 'football', 'basketball', 'golf', etc.
+  // Optional: handler to reset ALL custom rules (staged + existing).
+  // If provided, this will be called after user confirms reset.
+  resetCustomRules?: ()=>void;
 }
 
 const CustomRulesPanel: React.FC<CustomRulesPanelProps> = (p) => {
@@ -446,6 +449,28 @@ const CustomRulesPanel: React.FC<CustomRulesPanelProps> = (p) => {
           <Text style={{fontSize:12, fontWeight:'600', color:'#e1f5fe'}}>
             {p.showCustomRules? 'Hide Rules':'Show Rules'} ({p.customStaged.length + p.existingRules.length})
           </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={{paddingHorizontal:14, paddingVertical:10, borderRadius:6, borderWidth:1, alignItems:'center', backgroundColor:'#c62828', borderColor:'#b71c1c', justifyContent:'center'}}
+          onPress={()=> {
+            Alert.alert(
+              'Reset custom rules',
+              'This will clear all staged rules and reset custom rules. Do you want to continue?',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Reset', style: 'destructive', onPress: ()=> {
+                    try {
+                      p.setCustomStaged([]);
+                      if(p.setSelectedExisting) p.setSelectedExisting([]);
+                      if(p.setSelectMode) p.setSelectMode(false);
+                      if(p.resetCustomRules) p.resetCustomRules();
+                    } catch(err) { console.error('Reset custom rules error', err); }
+                } }
+              ]
+            );
+          }}
+        >
+          <Text style={{fontSize:12, fontWeight:'600', color:'#fff'}}>Reset</Text>
         </TouchableOpacity>
       </View>
       
