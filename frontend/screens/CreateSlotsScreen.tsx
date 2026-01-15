@@ -2115,15 +2115,25 @@ const CreateSlotsScreen: React.FC = () => {
   const [customStaged,setCustomStaged] = useState<CustomStagedRule[]>([]);
   const [customSlots,setCustomSlots] = useState<TodaySlot[]>(Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'})));
   const [existingRules,setExistingRules] = useState<any[]>([]); // fetched for conflict display
+  // Point 3: Track last applied weekday and weekend prices
+  const [lastWeekdayPrice,setLastWeekdayPrice] = useState<string>('');
+  const [lastWeekendPrice,setLastWeekendPrice] = useState<string>('');
   // rebuild today slots after existingRules declared - refresh when sport filter or selected units change
   useEffect(()=> { if(mode==='today'){ rebuildTodaySlots(); rebuildAppliedToday(); } }, [existingRules, stagedToday, mode, selectedSports, selectedUnitIds, layoutUnits]);
   // rebuild custom slots when staged rules change
   const rebuildCustomSlots = () => {
     console.log('🔄 Rebuilding custom slots from', customStaged.length, 'staged rules');
     const base:TodaySlot[] = Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'}));
-    // Apply staged rules (later rules override earlier - this is key!)
-    customStaged.forEach(rule=> {
+    // Apply staged rules - only those with showInTimeline: true
+    const visibleRules = customStaged.filter((rule: any) => rule.showInTimeline === true);
+    console.log('  📊 Visible rules (showInTimeline=true):', visibleRules.length, '/', customStaged.length);
+    
+    visibleRules.forEach(rule=> {
       console.log('  Applying rule:', rule.action, 'to', rule.hours.length, 'hours');
+      // Point 6: Determine if this rule applies to weekdays (Mon-Fri) or weekend (Sat-Sun)
+      const isWeekdayRule = rule.days.some(d => d >= 1 && d <= 5);
+      const isWeekendRule = rule.days.some(d => d === 0 || d === 6);
+      
       rule.hours.forEach(idx=> {
         const slot = base[idx];
         if(!slot) return;
@@ -2143,6 +2153,13 @@ const CreateSlotsScreen: React.FC = () => {
           // But later rules override earlier, so if OPEN came after CLOSE, slot is already open
           if(slot.status==='closed') return;
           slot.status='priced';
+          // Point 6: Track weekday and weekend prices separately
+          if(isWeekdayRule){
+            (slot as any).weekdayPrice = rule.price;
+          }
+          if(isWeekendRule){
+            (slot as any).weekendPrice = rule.price;
+          }
           if(footballSplitActive){
             slot.pendingPrice = rule.priceHalf || rule.priceFull; // Use first available for badge
             slot.price = rule.priceHalf || rule.priceFull;
@@ -2170,6 +2187,8 @@ const CreateSlotsScreen: React.FC = () => {
   const [bulkDeleting,setBulkDeleting] = useState(false);
   const [selectMode,setSelectMode] = useState(false); // existing rules multi-select delete mode
   const [selectedExisting,setSelectedExisting] = useState<string[]>([]);
+  const [deletedBackup,setDeletedBackup] = useState<any[] | null>(null);
+  const undoTimerRef = React.useRef<any>(null);
   const loadExistingRule = (er:any) => {
   if(selectMode) return; // ignore edit while selecting
     const days:number[] = []; for(let i=0;i<7;i++){ if(er.days_of_week & (1<<i)) days.push(i+1); }
@@ -2341,6 +2360,11 @@ const CreateSlotsScreen: React.FC = () => {
   // moved: buildRangesFromHours to utils/slots
   const stageCustomRule = async () => {
     console.log('🔵 stageCustomRule called', { customAction, customHours: customHours.length, customDays });
+    // Point 2: If specific sport selected (not All Sports), date range is mandatory
+    if(!isAllSportsSelected && (!startDate || !endDate)){
+      Alert.alert('Date Range Required','Please select Start and End date when a specific sport is selected');
+      return;
+    }
     if(!startDate||!endDate){ Alert.alert('Dates','Provide start & end date'); return; }
     if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||!/^\d{4}-\d{2}-\d{2}$/.test(endDate)){ Alert.alert('Dates','Invalid date format'); return; }
     if(new Date(startDate) > new Date(endDate)){ Alert.alert('Dates','Start cannot be after End'); return; }
@@ -2427,6 +2451,66 @@ const CreateSlotsScreen: React.FC = () => {
       setCustomPriceHalf('');
       setCustomPriceFull('');
     } 
+  };
+
+  // Apply a pricing rule for a group (weekdays/weekend) or a single day within the current start/end range.
+  const applyGroupPricing = async (opts: { type: 'group' | 'day'; group?: 'weekdays' | 'weekend'; day?: number; price: string }) => {
+    try {
+      console.log('🎯 applyGroupPricing called:', opts);
+      console.log('  customHours.length:', customHours.length);
+      console.log('  startDate:', startDate, 'endDate:', endDate);
+      
+      // Point 2: If specific sport selected, date range is mandatory
+      if(!isAllSportsSelected && (!startDate || !endDate)){
+        Alert.alert('Date Range Required','Please select Start and End date when a specific sport is selected');
+        return;
+      }
+      // Require dates
+      if(!startDate || !endDate){ 
+        Alert.alert('Dates Required','Please set start and end date first'); 
+        return; 
+      }
+      // Require hours selected
+      if(customHours.length === 0){ 
+        Alert.alert('Hours Required','Please select hours from the timeline below before applying price'); 
+        return; 
+      }
+
+      // Determine days array
+      let days: number[] = [];
+      if(opts.type === 'group'){
+        if(opts.group === 'weekdays') days = [1,2,3,4,5];
+        else days = [6,7];
+      } else if(opts.type === 'day' && opts.day){
+        days = [opts.day];
+      }
+
+      console.log('  ✅ Validation passed. Days:', days);
+
+      // Remove existing staged rules that overlap the same date range and intersect days
+      setCustomStaged(prev => prev.filter(r => {
+        const sameRange = r.date_start === startDate && r.date_end === endDate;
+        if(!sameRange) return true;
+        // if no intersection, keep
+        const intersect = r.days.some((d:number)=> days.includes(d));
+        return !intersect; // remove ones that intersect
+      }));
+
+      // Prepare rule payload in local inputs then call stageCustomRule
+      setCustomDays(days);
+      setCustomAction('PRICE');
+      setCustomPrice(opts.price);
+      // Track weekday and weekend prices for convenience links
+      if(opts.type === 'group' && opts.group === 'weekdays'){
+        setLastWeekdayPrice(opts.price);
+      }
+      if(opts.type === 'group' && opts.group === 'weekend'){
+        setLastWeekendPrice(opts.price);
+      }
+      console.log('  📝 Calling stageCustomRule...');
+      // Call stageCustomRule immediately - no delay needed
+      stageCustomRule();
+    } catch(err){ console.error('❌ applyGroupPricing error', err); }
   };
   const removeStaged=(id:string)=> { const next = customStaged.filter(r=> r.id!==id); setCustomStaged(next); computeConflicts(next); };
   const editStaged=(id:string)=> {
@@ -2610,6 +2694,8 @@ const CreateSlotsScreen: React.FC = () => {
   };
   const resetCustomRules = async ()=> {
     const perform = async ()=> {
+      // Backup existing rules to allow undo
+      const backup = existingRules.map((r:any)=> ({ ...r }));
       try {
         const token = await AsyncStorage.getItem('authToken');
         if(token){
@@ -2618,10 +2704,17 @@ const CreateSlotsScreen: React.FC = () => {
         }
       } catch(e){ console.warn('reset custom rules error', e); }
       finally {
+        // Clear UI and set backup for undo window
         setExistingRules([]);
         setCustomStaged([]);
         if(editingRuleId) cancelEdit();
         setLockOverride(true);
+        setDeletedBackup(backup.length? backup : null);
+        // show toast with undo hint
+        toast?.show?.(`Deleted ${backup.length} rule(s). Undo available for 5s`, { kind: 'warning', duration: 5000 });
+        // start 5s timer to drop backup
+        if(undoTimerRef.current) { clearTimeout(undoTimerRef.current); undoTimerRef.current = null; }
+        undoTimerRef.current = setTimeout(()=> { setDeletedBackup(null); undoTimerRef.current = null; }, 5000);
       }
     };
     if(Platform.OS==='web'){ await perform(); return; }
@@ -2629,6 +2722,41 @@ const CreateSlotsScreen: React.FC = () => {
       { text:'Cancel', style:'cancel' },
       { text:'Reset', style:'destructive', onPress: perform }
     ]);
+  };
+
+  const undoResetCustom = async ()=> {
+    if(!deletedBackup || deletedBackup.length===0) return;
+    // cancel timer
+    if(undoTimerRef.current){ clearTimeout(undoTimerRef.current); undoTimerRef.current = null; }
+    const toCreate = deletedBackup.map((r:any)=> ({
+      action: r.action,
+      price: r.price,
+      priceHalf: (r as any).priceHalf,
+      priceFull: (r as any).priceFull,
+      date_start: r.date_start,
+      date_end: r.date_end,
+      days_of_week: r.days_of_week || r.days_of_week,
+      time_ranges: r.time_ranges || r.time_ranges,
+      exclusions: r.exclusions || [],
+      unit: r.unit
+    }));
+    try {
+      const resp = await SlotsService.createRules(toCreate as any);
+      if(resp.data?.rules && Array.isArray(resp.data.rules)){
+        setExistingRules(resp.data.rules);
+        toast?.show?.('Restore successful', { kind: 'success' });
+      } else {
+        // fallback: restore local backup
+        setExistingRules(deletedBackup);
+        toast?.show?.('Restore applied locally', { kind: 'success' });
+      }
+    } catch(e){
+      console.warn('undo restore failed', e);
+      setExistingRules(deletedBackup);
+      toast?.show?.('Restore failed - see console', { kind: 'error' });
+    } finally {
+      setDeletedBackup(null);
+    }
   };
   // moved: maskFromDays, timeOverlap to utils/slots
   const computeConflicts=(staged:CustomStagedRule[])=> {
@@ -3799,7 +3927,15 @@ const CreateSlotsScreen: React.FC = () => {
           {/* Removed per request: unit status green badges */}
           {mode==='custom' && (
             <View style={{marginTop:16}}>
-              <DateInputs styles={styles} startDate={startDate} endDate={endDate} setStartDate={setStartDate} setEndDate={setEndDate} />
+              {/* DateInputs moved inside CustomRulesPanel for better control */}
+              {deletedBackup && (
+                <View style={{marginTop:8, marginBottom:8, padding:10, borderRadius:8, backgroundColor:'#fff3e0', borderWidth:1, borderColor:'#ffe0b2', flexDirection:'row', alignItems:'center', justifyContent:'space-between'}}>
+                  <Text style={{color:'#6d4c41', fontSize:12}}>Deleted {deletedBackup.length} rule(s).</Text>
+                  <View style={{flexDirection:'row', gap:8}}>
+                    <TouchableOpacity onPress={undoResetCustom} style={{paddingHorizontal:10,paddingVertical:6, backgroundColor:'#2e7d32', borderRadius:6}}><Text style={{color:'#fff', fontWeight:'700'}}>Undo</Text></TouchableOpacity>
+                  </View>
+                </View>
+              )}
               <CustomRulesPanel
                 styles={styles}
                 HOURS={HOURS}
@@ -3836,6 +3972,9 @@ const CreateSlotsScreen: React.FC = () => {
                 customBasePriceFull={customBasePriceFull}
                 setCustomBasePriceFull={setCustomBasePriceFull}
                 customSlots={customSlots}
+                isAllSportsSelected={isAllSportsSelected}
+                slotsMap={slotsMap}
+                layoutUnits={layoutUnits}
                 quickSetCustomBasePrice={quickSetCustomBasePrice}
                 editingRuleId={editingRuleId}
                 cancelEdit={cancelEdit}
@@ -3844,6 +3983,7 @@ const CreateSlotsScreen: React.FC = () => {
                 showCustomRules={showCustomRules}
                 setShowCustomRules={setShowCustomRules as any}
                 customStaged={customStaged}
+                setCustomStaged={setCustomStaged}
                 removeStaged={removeStaged}
                 editStaged={editStaged}
                 formatRulePreview={formatRulePreview as any}
@@ -3865,6 +4005,9 @@ const CreateSlotsScreen: React.FC = () => {
                 customSuccess={customSuccess}
                 sportType={selectedSportType}
                 resetCustomRules={resetCustomRules}
+                applyGroupPricing={applyGroupPricing}
+                lastWeekdayPrice={lastWeekdayPrice}
+                lastWeekendPrice={lastWeekendPrice}
               />
             </View>
           )}
