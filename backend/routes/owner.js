@@ -27,6 +27,7 @@ router.get('/search', ownerController.searchVerifiedOwners);
 
 // Slot management (owner)
 router.post('/slots/generate', authenticate, slotController.generateSlots);
+router.get('/slots/check-today-cleanup', authenticate, slotController.checkTodayRulesCleanup);
 router.patch('/slots/:id/status', authenticate, slotController.setSlotStatus);
 router.get('/slots', authenticate, slotController.listOwnerSlots); // owner private list
 router.delete('/slots', authenticate, slotController.deleteOwnerSlots); // bulk delete

@@ -42,13 +42,16 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
   const [submitting, setSubmitting] = useState(false);
 
   const submit = useCallback(async () => {
+    console.log('🚀 GENERATE SLOTS CALLED - Mode:', mode, 'Selected Sport:', selectedSport);
     try {
       setSubmitting(true);
       const token = await AsyncStorage.getItem('authToken');
       if (!token) {
+        console.error('❌ Auth token missing');
         alert('Auth: Missing token');
         return;
       }
+      console.log('✅ Auth token found, proceeding...');
 
       // Custom rules branch mirrors screen behavior
       if (mode === 'custom') {
@@ -77,6 +80,7 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
             time_ranges: r.timeRanges || [],
             exclusions: r.exclusions || [],
             priority: 20,
+            metadata: r.metadata || {}, // Include metadata (sport info)
           };
           if (r.unit) payload.unit = r.unit;
           // Treat temp- and csr prefixes as new rules, otherwise update existing
@@ -187,8 +191,27 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
         body.manageRanges = mr;
       }
 
+      console.log('📤 Sending generate request to backend...');
+      console.log('📦 Request body:', JSON.stringify(body, null, 2));
+      console.log('🎯 Selected sport for metadata:', selectedSport);
       await SlotsService.generate(body);
-      if (mode === 'week') {
+      console.log('✅ Backend responded successfully');
+      
+      // Auto-send to dashboard for Today mode
+      if (mode === 'today') {
+        try {
+          const sportName = selectedSport || 'football';
+          console.log(`📊 Auto-sending ${sportName} to dashboard...`);
+          await AsyncStorage.setItem('dashboardSentSport', sportName);
+          await AsyncStorage.setItem('dashboardSentDate', new Date().toISOString());
+          const sportDisplayName = sportName.charAt(0).toUpperCase() + sportName.slice(1);
+          toast?.show?.(`${sportDisplayName} slots generated and sent to Dashboard!`, { kind: 'success' });
+          console.log(`✅ ${sportDisplayName} slots sent to dashboard successfully`);
+        } catch (dashboardErr) {
+          console.warn('⚠️ Failed to auto-send to dashboard:', dashboardErr);
+          toast?.show?.('Slots generated', { kind: 'success' });
+        }
+      } else if (mode === 'week') {
         // Lock only the current sport for this week range, not the entire range
         setWeekRanges?.((prev: any[]) => prev.map((r) => {
           const currentLockedSports = r.lockedSports || [];
@@ -200,13 +223,19 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
         toast?.show?.('Week management saved', { kind: 'success' });
       } else {
         toast?.show?.('Slots generated', { kind: 'success' });
-        nav?.goBack?.();
       }
+      
+      // Don't navigate back - stay on page to see results
     } catch (e: any) {
+      console.error('❌ ERROR in generate slots:', e);
+      console.error('Error response:', e?.response?.data);
+      console.error('Error message:', e?.message);
       const msg = e?.response?.data?.error || e?.message || 'Error submitting';
+      console.error('Final error message:', msg);
       if (typeof alert !== 'undefined') alert(msg);
       else toast?.show?.(msg, { kind: 'error' });
     } finally {
+      console.log('🏁 Generate slots finished, resetting submitting state');
       setSubmitting(false);
     }
   }, [

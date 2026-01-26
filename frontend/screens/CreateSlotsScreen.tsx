@@ -274,6 +274,19 @@ const CreateSlotsScreen: React.FC = () => {
           const atomic = res.data.units.filter((u:any)=> u.kind==='UNIT').map((u:any)=> u._id);
           setSelectedUnitIds(atomic);
           setInitialLoadComplete(true);
+          
+          // Check and cleanup old Today mode rules
+          if (mode === 'today') {
+            try {
+              const cleanupRes = await SlotsService.checkTodayCleanup();
+              console.log('📅 Today cleanup check:', cleanupRes.data);
+              if (cleanupRes.data?.archivedCount > 0) {
+                toast?.show(`Archived ${cleanupRes.data.archivedCount} old rules`, { kind: 'info' });
+              }
+            } catch (cleanupErr) {
+              console.warn('Today cleanup check failed:', cleanupErr);
+            }
+          }
         } else {
           setLayoutError('No units data returned');
         }
@@ -1432,14 +1445,26 @@ const CreateSlotsScreen: React.FC = () => {
           console.log('  ⚙️ Mapping sport', r._sport, '→ units found:', unitsForSport.length);
           if(unitsForSport.length){
             const atomic = atomicFor(unitsForSport);
-            atomic.forEach(uid=> pushRuleForUnit(r, uid));
+            atomic.forEach(uid=> {
+              const ruleWithMetadata = { ...r, metadata: { sport: r._sport } };
+              delete ruleWithMetadata._sport;
+              pushRuleForUnit(ruleWithMetadata, uid);
+            });
           } else {
             // no units found - push as global (fallback)
-            finalRules.push(r);
+            const ruleWithMetadata = { ...r, metadata: { sport: r._sport } };
+            delete ruleWithMetadata._sport;
+            finalRules.push(ruleWithMetadata);
           }
         } else if(layoutEnabled && filteredUnitIds.length){
           const atomicIds: string[] = atomicFor(filteredUnitIds);
-          atomicIds.forEach(uid=> pushRuleForUnit(r, uid));
+          // Get sport from first unit to add metadata
+          const firstUnit = layoutUnits.find((u:any)=> atomicIds.includes(u._id));
+          const sportFromUnit = firstUnit ? (firstUnit.sportId?.name || firstUnit.metadata?.sport || 'football') : 'football';
+          atomicIds.forEach(uid=> {
+            const ruleWithMetadata = { ...r, metadata: { sport: sportFromUnit } };
+            pushRuleForUnit(ruleWithMetadata, uid);
+          });
         } else {
           finalRules.push(r);
         }
@@ -1447,7 +1472,13 @@ const CreateSlotsScreen: React.FC = () => {
       // Append reconstructed CLOSE segments from carve-outs
       if(reconstructedClose.length){
         reconstructedClose.forEach(rc=> {
-          if(rc.unit) { finalRules.push(rc); return; }
+          if(rc.unit) { 
+            // Get sport from unit
+            const rcUnit = layoutUnits.find((u:any)=> u._id === rc.unit);
+            const rcSport = rcUnit ? (rcUnit.sportId?.name || rcUnit.metadata?.sport || 'football') : 'football';
+            finalRules.push({ ...rc, metadata: { sport: rcSport } }); 
+            return; 
+          }
           if(layoutEnabled && filteredUnitIds.length){
             const atomicIds: string[] = Array.from(new Set(filteredUnitIds.flatMap(uid=> {
               const u = layoutUnits.find(x=> x._id===uid);
@@ -1455,9 +1486,11 @@ const CreateSlotsScreen: React.FC = () => {
               if(u.kind==='UNIT') return [uid];
               return (u.childUnits||[]).map((c:any)=> String(c));
             })));
-            atomicIds.forEach(uid=> finalRules.push({ ...rc, unit: uid }));
+            const firstUnit = layoutUnits.find((u:any)=> atomicIds.includes(u._id));
+            const sportFromUnit = firstUnit ? (firstUnit.sportId?.name || firstUnit.metadata?.sport || 'football') : 'football';
+            atomicIds.forEach(uid=> finalRules.push({ ...rc, unit: uid, metadata: { sport: sportFromUnit } }));
           } else {
-            finalRules.push(rc);
+            finalRules.push({ ...rc, metadata: { sport: 'football' } });
           }
         });
       }
@@ -1909,6 +1942,14 @@ const CreateSlotsScreen: React.FC = () => {
         setStagedToday([]);
         setTodaySelected([]);
         setShowTodayEditor(false);
+        
+        // Clear dashboard sent sport since we're resetting
+        try {
+          await AsyncStorage.removeItem('dashboardSentSport');
+          console.log('Cleared dashboard sent sport after reset');
+        } catch (err) {
+          console.error('Failed to clear dashboard sent sport:', err);
+        }
       }
     } catch(e) { /* ignore */ }
   };
@@ -2058,22 +2099,32 @@ const CreateSlotsScreen: React.FC = () => {
         baseRules.push({ action:'CLOSE', date_start: todayISO, date_end: todayISO, days_of_week: bitMask, time_ranges: closeRanges, exclusions: [] });
       }
       let finalRules = baseRules;
+      // Get sport from first unit to add metadata
+      const firstUnit = layoutEnabled && localSportFilteredUnitIds.length 
+        ? layoutUnits.find((u:any)=> localSportFilteredUnitIds.includes(u._id))
+        : null;
+      const sportFromUnit = firstUnit ? (firstUnit.sportId?.name || firstUnit.metadata?.sport || 'football') : 'football';
+      
       if(layoutEnabled && localSportFilteredUnitIds.length){
         if(localSportFilteredUnitIds.length===1){
-          finalRules = baseRules.map(r=> ({ ...r, unit: localSportFilteredUnitIds[0] }));
+          finalRules = baseRules.map(r=> ({ ...r, unit: localSportFilteredUnitIds[0], metadata: { sport: sportFromUnit } }));
         } else {
           finalRules = [];
             localSportFilteredUnitIds.forEach(uid=> {
-              baseRules.forEach(r=> finalRules.push({ ...r, unit: uid }));
+              baseRules.forEach(r=> finalRules.push({ ...r, unit: uid, metadata: { sport: sportFromUnit } }));
             });
         }
+      } else {
+        // No units selected - add metadata to base rules
+        finalRules = baseRules.map(r=> ({ ...r, metadata: { sport: sportFromUnit } }));
       }
       if(reconstructedClose.length){
         reconstructedClose.forEach(rc=> {
-          if(rc.unit){ finalRules.push(rc); }
+          if(rc.unit){ finalRules.push({ ...rc, metadata: { sport: sportFromUnit } }); }
           else if(layoutEnabled && localSportFilteredUnitIds.length){
-            if(localSportFilteredUnitIds.length===1) finalRules.push({ ...rc, unit: localSportFilteredUnitIds[0] }); else localSportFilteredUnitIds.forEach(uid=> finalRules.push({ ...rc, unit: uid }));
-          } else finalRules.push(rc);
+            if(localSportFilteredUnitIds.length===1) finalRules.push({ ...rc, unit: localSportFilteredUnitIds[0], metadata: { sport: sportFromUnit } }); 
+            else localSportFilteredUnitIds.forEach(uid=> finalRules.push({ ...rc, unit: uid, metadata: { sport: sportFromUnit } }));
+          } else finalRules.push({ ...rc, metadata: { sport: sportFromUnit } });
         });
       }
       
@@ -2738,7 +2789,8 @@ const CreateSlotsScreen: React.FC = () => {
       days_of_week: r.days_of_week || r.days_of_week,
       time_ranges: r.time_ranges || r.time_ranges,
       exclusions: r.exclusions || [],
-      unit: r.unit
+      unit: r.unit,
+      metadata: r.metadata || {} // Preserve metadata on undo
     }));
     try {
       const resp = await SlotsService.createRules(toCreate as any);
@@ -3337,9 +3389,7 @@ const CreateSlotsScreen: React.FC = () => {
   const isMultipleSportsSelected = selectedSportTypes.length > 1;
   const isAllSportsSelected = selectedSports.length === 0; // When "All Sports" button clicked
   const selectedSportType = selectedSportTypes.length === 1 ? selectedSportTypes[0] : 'football';
-  console.log('Final selectedSportType for rendering:', selectedSportType);
-  console.log('isAllSportsSelected:', isAllSportsSelected, 'selectedSports:', selectedSports);
-
+  
   // CRITICAL: Filter selectedUnitIds to ONLY include units matching the selected sport
   // This ensures slot actions (base price, open/close, presets) only affect the selected sport
   const sportFilteredUnitIds = React.useMemo(() => {
@@ -3365,10 +3415,15 @@ const CreateSlotsScreen: React.FC = () => {
     layout: { layoutEnabled, selectedUnitIds, includeBundles, bundlePricingStrategy, sumMultiplier },
     weekRanges,
     custom: { customStaged },
-    selectedSport: selectedSports.length === 1 ? selectedSports[0] : null,
+    selectedSport: selectedSportTypes.length === 1 ? selectedSportTypes[0] : null, // Use selectedSportTypes (names) not selectedSports (IDs)
     setters: { setWeekRanges, setCustomStaged, setCustomConflicts, setCustomSuccess },
     ui: { toast, nav },
   });
+  
+  console.log('Final selectedSportType for rendering:', selectedSportType);
+  console.log('isAllSportsSelected:', isAllSportsSelected, 'selectedSports:', selectedSports);
+  console.log('isMultipleSportsSelected:', isMultipleSportsSelected, 'selectedSportTypes:', selectedSportTypes);
+  console.log('Button disabled?:', (submitting || isMultipleSportsSelected || isAllSportsSelected));
 
   const discountInfo = () => {
     const p30 = parseFloat(singleDayPricing['30']||'0');
@@ -3900,19 +3955,36 @@ const CreateSlotsScreen: React.FC = () => {
           />
           {/* Quick action buttons removed */}
           {mode==='today' && (
-            <View style={{marginTop:14, marginBottom:4}}>
+            <View style={{marginTop:14, marginBottom:4, gap:8}}>
               {isMultipleSportsSelected && (
                 <Text style={{fontSize:11, color:'#ffc107', marginBottom:8, textAlign:'center'}}>
                   ⚠️ Select single sport only to create slots
                 </Text>
               )}
               <TouchableOpacity 
-                onPress={(isMultipleSportsSelected || isAllSportsSelected) ? () => Alert.alert('Sport Selection Required', isAllSportsSelected ? 'Please select a specific sport (turf, basketball, etc.) to create slots' : 'Please select units from a single sport only') : submit} 
+                onPress={() => {
+                  console.log('🔘 Generate Slots button clicked!');
+                  console.log('Conditions:', { isMultipleSportsSelected, isAllSportsSelected, submitting });
+                  if (isMultipleSportsSelected || isAllSportsSelected) {
+                    console.log('⚠️ Showing alert instead of submitting');
+                    Alert.alert(
+                      'Sport Selection Required', 
+                      isAllSportsSelected 
+                        ? 'Please select a specific sport (turf, basketball, etc.) to create slots' 
+                        : 'Please select units from a single sport only'
+                    );
+                  } else {
+                    console.log('✅ Calling submit function...');
+                    submit();
+                  }
+                }} 
                 disabled={submitting || isMultipleSportsSelected || isAllSportsSelected} 
                 style={([styles.stadiumGenerateBtn, (submitting || isMultipleSportsSelected || isAllSportsSelected) && {opacity:0.5}]).filter(Boolean)}
               >
                 <Text style={styles.stadiumGenerateText}>{submitting? 'Submitting...' : (isMultipleSportsSelected || isAllSportsSelected) ? 'Select Single Sport' : 'Generate Slots'}</Text>
               </TouchableOpacity>
+              
+              {/* Removed manual "Send to Dashboard" button - now auto-sends after Generate Slots */}
             </View>
           )}
           <MultiDayTimeline
@@ -4279,6 +4351,8 @@ const styles = StyleSheet.create({
   ,calendarCellStart:{ backgroundColor:'#1976d2' }
   ,stadiumGenerateBtn:{ backgroundColor:'#1976d2', borderRadius:16, paddingVertical:14, alignItems:'center', justifyContent:'center', shadowColor:'#000', shadowOpacity:0.25, shadowRadius:6, elevation:3 }
   ,stadiumGenerateText:{ color:'#fff', fontSize:16, fontWeight:'700', letterSpacing:0.5 }
+  ,sendToDashboardBtn:{ backgroundColor:'#9b59b6', borderRadius:16, paddingVertical:14, alignItems:'center', justifyContent:'center', shadowColor:'#000', shadowOpacity:0.25, shadowRadius:6, elevation:3 }
+  ,sendToDashboardText:{ color:'#fff', fontSize:15, fontWeight:'600', letterSpacing:0.3 }
   ,calendarCellEnd:{ backgroundColor:'#1976d2' }
   ,calendarCellInRange:{ backgroundColor:'#1b4a6d' }
   ,calendarAction:{ color:'#64b5f6', fontSize:13, fontWeight:'700' }

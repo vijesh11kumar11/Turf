@@ -426,6 +426,15 @@ const OwnerWelcomeScreen = () => {
           </TouchableOpacity>
 
           <TouchableOpacity
+            style={[styles.actionCard, styles.highlightAction]}
+            onPress={() => navigation.navigate('SlotDashboard')}
+          >
+            <Text style={styles.actionIcon}>📊</Text>
+            <Text style={styles.actionTitle}>Slot Dashboard</Text>
+            <Text style={styles.actionSubtitle}>View pricing & availability</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
             style={[styles.actionCard, styles.primaryAction]}
             onPress={() => navigation.navigate('OwnerSlots')}
           >
@@ -669,6 +678,10 @@ const styles = StyleSheet.create({
   quaternaryAction: {
     borderLeftWidth: 4,
     borderLeftColor: "#27ae60",
+  },
+  highlightAction: {
+    borderLeftWidth: 4,
+    borderLeftColor: "#9b59b6",
   },
   actionIcon: {
     fontSize: 30,

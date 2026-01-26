@@ -29,6 +29,9 @@ export const SlotsService = {
 
   // Generation
   generate: (body: any) => api.post('/owner/slots/generate', body),
+  
+  // Today mode cleanup check
+  checkTodayCleanup: () => api.get('/owner/slots/check-today-cleanup'),
 };
 
 export default SlotsService;

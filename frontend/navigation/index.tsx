@@ -28,6 +28,7 @@ import PostViewScreen from "../screens/PostViewScreen"
 import SearchScreen from "../screens/SearchScreen"
 import OwnerSearchScreen from "../screens/OwnerSearchScreen"
 import CreateSlotsScreen from "../screens/CreateSlotsScreen"
+import SlotDashboardScreen from "../screens/SlotDashboardScreen"
 import OwnerSlotsScreen from "../screens/OwnerSlotsScreen"
 import ManageSportsScreen from "../screens/ManageSportsScreen"
 import BookingPolicyScreen from "../screens/BookingPolicyScreen"
@@ -189,6 +190,7 @@ const AppNavigator = () => {
         <Stack.Screen name="PostView" component={PostViewScreen} />
   {/* Owner Slot Creation */}
   <Stack.Screen name="CreateSlots" component={CreateSlotsScreen} />
+  <Stack.Screen name="SlotDashboard" component={SlotDashboardScreen} />
   <Stack.Screen name="OwnerSlots" component={OwnerSlotsScreen} />
   
   {/* Sports & Policy Management */}

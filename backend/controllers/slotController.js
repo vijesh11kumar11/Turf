@@ -4,6 +4,7 @@ const User = require('../models/User');
 
 // Rule-based management additions
 const SlotRule = require('../models/SlotRule');
+const TodaySlotHistory = require('../models/TodaySlotHistory');
 
 // Helper to floor date to midnight local
 function startOfDay(d){ const dt = new Date(d); dt.setHours(0,0,0,0); return dt; }
@@ -321,6 +322,7 @@ exports.createRules = async (req,res)=> {
         owner: ownerModel._id,
         turf: ownerModel.turf||null,
         unit: r.unit || null, // Include unit for sport-isolated rules
+        metadata: r.metadata || {}, // Store sport info
         action: r.action,
         price: r.price,
         date_start: new Date(r.date_start),
@@ -376,7 +378,7 @@ exports.updateRule = async (req,res)=> {
     const rule = await SlotRule.findOne({ _id:id, owner: ownerModel._id });
     if(!rule) return res.status(404).json({ error:'Rule not found'});
     if(rule.locked) return res.status(400).json({ error:'Rule locked'});
-    const { action, price, date_start, date_end, days_of_week, time_ranges, exclusions, priority } = req.body || {};
+    const { action, price, date_start, date_end, days_of_week, time_ranges, exclusions, priority, metadata } = req.body || {};
     if(action){ rule.action = action; if(action==='PRICE'){ if(price==null) return res.status(400).json({ error:'Price required'}); rule.price = price; } else { rule.price = undefined; } }
     if(date_start) rule.date_start = new Date(date_start);
     if(date_end) rule.date_end = new Date(date_end);
@@ -385,6 +387,7 @@ exports.updateRule = async (req,res)=> {
     if(Array.isArray(time_ranges)) rule.time_ranges = time_ranges;
     if(Array.isArray(exclusions)) rule.exclusions = exclusions.map(d=> new Date(d));
     if(priority!=null) rule.priority = priority;
+    if(metadata) rule.metadata = metadata; // Update metadata if provided
     await rule.save();
     res.json({ success:true, rule });
   } catch(e){ console.error('updateRule', e); res.status(500).json({ error: e.message }); }
@@ -423,4 +426,91 @@ exports.evaluate = async (req,res)=> {
     res.json({ success:true, action:'DEFAULT' });
   } catch(e){ console.error('evaluate', e); res.status(500).json({ error: e.message }); }
 };
+
+// Check and cleanup old Today mode rules (called on app load)
+exports.checkTodayRulesCleanup = async (req, res) => {
+  try {
+    const ownerJwt = req.user;
+    if(ownerJwt?.role !== 'owner') return res.status(403).json({ error:'Owner role required'});
+    const ownerModel = await Owner.findOne({ ownerId: ownerJwt.ownerId });
+    if(!ownerModel) return res.status(404).json({ error:'Owner model not found'});
+
+    const todayISO = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+    const todayDate = startOfDay(new Date());
+
+    // Find all rules that are ONLY for today (date_start === date_end === today)
+    const todayRules = await SlotRule.find({
+      owner: ownerModel._id,
+      date_start: { $lte: todayDate },
+      date_end: { $gte: todayDate }
+    });
+
+    // Separate rules: today-only vs. multi-day
+    const todayOnlyRules = todayRules.filter(r => {
+      const start = new Date(r.date_start).toISOString().slice(0, 10);
+      const end = new Date(r.date_end).toISOString().slice(0, 10);
+      return start === end && start === todayISO;
+    });
+
+    const oldTodayRules = todayRules.filter(r => {
+      const start = new Date(r.date_start).toISOString().slice(0, 10);
+      const end = new Date(r.date_end).toISOString().slice(0, 10);
+      return start === end && start < todayISO; // From yesterday or earlier
+    });
+
+    // Archive old today rules to history
+    if (oldTodayRules.length > 0) {
+      const historyEntries = [];
+      const rulesByDate = {};
+
+      // Group by date and sport
+      oldTodayRules.forEach(rule => {
+        const dateKey = new Date(rule.date_start).toISOString().slice(0, 10);
+        const sport = rule.metadata?.sport || 'football';
+        const key = `${dateKey}-${sport}`;
+        
+        if (!rulesByDate[key]) {
+          rulesByDate[key] = {
+            date: new Date(rule.date_start),
+            sportType: sport,
+            rules: []
+          };
+        }
+        rulesByDate[key].rules.push(rule.toObject());
+      });
+
+      // Create history entries
+      for (const key in rulesByDate) {
+        const entry = rulesByDate[key];
+        historyEntries.push({
+          owner: ownerModel._id,
+          turf: ownerModel.turf,
+          date: entry.date,
+          sportType: entry.sportType,
+          rules: entry.rules,
+          slotCount: entry.rules.length,
+          archived_at: new Date()
+        });
+      }
+
+      // Save to history
+      await TodaySlotHistory.insertMany(historyEntries);
+      console.log(`📦 Archived ${oldTodayRules.length} old today rules to history`);
+
+      // Delete old rules
+      const deleteIds = oldTodayRules.map(r => r._id);
+      await SlotRule.deleteMany({ _id: { $in: deleteIds } });
+      console.log(`🗑️  Deleted ${deleteIds.length} old today rules`);
+    }
+
+    res.json({
+      success: true,
+      archivedCount: oldTodayRules.length,
+      currentTodayRules: todayOnlyRules.length,
+      message: oldTodayRules.length > 0 ? 'Old rules archived and cleaned' : 'No cleanup needed'
+    });
+
+  } catch(e){ console.error('checkTodayRulesCleanup', e); res.status(500).json({ error: e.message }); }
+};
+
 // Deprecated duplicated block removed for clarity.
