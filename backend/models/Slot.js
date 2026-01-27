@@ -13,6 +13,8 @@ const SlotSchema = new mongoose.Schema({
   durationMinutes: { type: Number, required: true, enum: [30,60,120] },
   price: { type: Number, required: true },
   baseComparisonPrice: { type: Number }, // used for discount display
+  // Time category for pricing/discount purposes (offpeak, morning, afternoon, evening)
+  category: { type: String, enum: ['offpeak','morning','afternoon','evening'] },
   // Booking lifecycle: available -> reserved (pending payment) -> booked (or closed by owner)
   status: { type: String, enum: ['available','reserved','booked','closed'], default: 'available', index: true },
   reservedByUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

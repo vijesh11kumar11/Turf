@@ -32,6 +32,12 @@ export const SlotsService = {
   
   // Today mode cleanup check
   checkTodayCleanup: () => api.get('/owner/slots/check-today-cleanup'),
+  
+  // Get category prices from existing slots
+  getCategoryPrices: (sport?: string) => api.get('/owner/slots/category-prices', { params: { sport } }),
+  
+  // Save category discounts (multi-hour pricing)
+  saveCategoryDiscounts: (discountConfig: any) => api.post('/owner/slots/category-discounts', { discountConfig }),
 };
 
 export default SlotsService;

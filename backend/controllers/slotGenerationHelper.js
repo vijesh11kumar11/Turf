@@ -2,7 +2,7 @@
 // Original logic retained (commented) in slotController.js; this module encapsulates
 // the batch construction & insertion so future maintenance can update in one place.
 const Slot = require('../models/Slot');
-const { startOfDay } = require('./slotGenerationHelper_utils');
+const { startOfDay, getTimeCategory } = require('./slotGenerationHelper_utils');
 
 /**
  * performSlotGeneration
@@ -84,6 +84,9 @@ async function performSlotGeneration(params){
               }
             }
             
+            // Determine time category based on hour and minute
+            const category = getTimeCategory(hour, minute);
+            
             docsBuffer.push({
               owner: owner._id,
               turf: owner.turf || null,
@@ -95,6 +98,7 @@ async function performSlotGeneration(params){
               durationMinutes: dur,
               price,
               baseComparisonPrice,
+              category,
               pricingMeta: { dayType, timeBand: band, durationGroup: String(dur), managedTag: appliedTag },
               status
             });

@@ -205,11 +205,22 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
           await AsyncStorage.setItem('dashboardSentSport', sportName);
           await AsyncStorage.setItem('dashboardSentDate', new Date().toISOString());
           const sportDisplayName = sportName.charAt(0).toUpperCase() + sportName.slice(1);
-          toast?.show?.(`${sportDisplayName} slots generated and sent to Dashboard!`, { kind: 'success' });
+          
+          // Show success toast
+          const toastMessage = `${sportDisplayName} slots generated and sent to Dashboard!`;
+          console.log('🔔 Showing toast:', toastMessage);
+          if (toast && toast.show) {
+            toast.show(toastMessage, { kind: 'success' });
+            console.log('✅ Toast.show called successfully');
+          } else {
+            console.warn('⚠️ Toast object missing or invalid:', toast);
+          }
           console.log(`✅ ${sportDisplayName} slots sent to dashboard successfully`);
         } catch (dashboardErr) {
           console.warn('⚠️ Failed to auto-send to dashboard:', dashboardErr);
-          toast?.show?.('Slots generated', { kind: 'success' });
+          if (toast && toast.show) {
+            toast.show('Slots generated', { kind: 'success' });
+          }
         }
       } else if (mode === 'week') {
         // Lock only the current sport for this week range, not the entire range
@@ -254,6 +265,7 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
     sumMultiplier,
     weekRanges,
     customStaged,
+    selectedSport, // Add selectedSport to dependencies so it updates
     setWeekRanges,
     setCustomStaged,
     setCustomConflicts,

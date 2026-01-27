@@ -9,6 +9,9 @@ const { decodeAndAttach } = require('./middleware/authCore'); // Import decodeAn
 const logger = require('./utils/logger');
 
 dotenv.config();
+
+console.log("🔥🔥 BACKEND BUILD:", new Date().toISOString(), "🔥🔥");
+console.log("DB NAME:", process.env.MONGODB_URI);
 const app = express(); 
 // Fail fast if JWT secret absent
 if(!process.env.JWT_SECRET){
@@ -55,6 +58,11 @@ app.use('/uploads', (req, res, next) => {
 
 // Logging middleware
 app.use((req, res, next) => {
+  if (req.path.includes('category-prices')) {
+    console.log('🔥🔥🔥 CATEGORY PRICES REQUEST INCOMING! 🔥🔥🔥');
+    console.log('Path:', req.path);
+    console.log('Query:', req.query);
+  }
   logger.info(`${req.method} ${req.path}`, req.body);
   next();
 });

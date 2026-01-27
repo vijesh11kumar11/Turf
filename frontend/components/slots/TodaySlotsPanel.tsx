@@ -46,6 +46,9 @@ export interface TodaySlotsPanelProps {
   quickOpenAll: ()=> void;
   quickSetBasePrice: ()=> void;
   quickSetBasePriceValue?: (v: string)=> void;
+  // Category-based pricing quick actions
+  applyCategoryPricing?: (category: 'offpeak' | 'morning' | 'afternoon' | 'evening') => void;
+  categoryPricing?: any; // Category pricing configuration from Dashboard
   selectBlock: (from:number,to:number)=> void;
   toggleTodayHour: (idx:number)=> void;
   clearTodaySelection: ()=> void;
@@ -111,6 +114,8 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
     quickOpenAll,
     quickSetBasePrice,
   quickSetBasePriceValue,
+    applyCategoryPricing,
+    categoryPricing,
     selectBlock,
     toggleTodayHour,
     clearTodaySelection,
@@ -247,22 +252,34 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
           </View>
         )}
         {/* Off Peak: 1 AM - 5 AM => half-hour indices 2 .. 11 */}
-        <TouchableOpacity onPress={()=> selectBlock(2,11)} style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}>
+        <TouchableOpacity 
+          onPress={() => selectBlock(2,11)} 
+          style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}
+        >
           <OffPeakIcon size={14} color={isStadium? '#90caf9':'#64b5f6'} />
           <Text style={[styles.presetText, isStadium && darkChipText]}>Off Peak</Text>
         </TouchableOpacity>
         {/* Morning: 6 AM - 11 AM => indices 12 .. 23 */}
-        <TouchableOpacity onPress={()=> selectBlock(12,23)} style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}>
+        <TouchableOpacity 
+          onPress={() => selectBlock(12,23)} 
+          style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}
+        >
           <SunriseIcon size={14} color={isStadium? '#ffa726':'#ff9800'} />
           <Text style={[styles.presetText, isStadium && darkChipText]}>Morning</Text>
         </TouchableOpacity>
         {/* Afternoon: 12 PM - 5 PM => indices 24 .. 35 */}
-        <TouchableOpacity onPress={()=> selectBlock(24,35)} style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}>
+        <TouchableOpacity 
+          onPress={() => selectBlock(24,35)} 
+          style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}
+        >
           <PeakIcon size={14} color={isStadium? '#ef5350':'#e53935'} />
           <Text style={[styles.presetText, isStadium && darkChipText]}>Afternoon</Text>
         </TouchableOpacity>
         {/* Evening: 6 PM - 12 AM => indices 36 .. 47 */}
-        <TouchableOpacity onPress={()=> selectBlock(36,47)} style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}>
+        <TouchableOpacity 
+          onPress={() => selectBlock(36,47)} 
+          style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}
+        >
           <EveningIcon size={14} color={isStadium? '#ffb300':'#ffa000'} />
           <Text style={[styles.presetText, isStadium && darkChipText]}>Evening</Text>
         </TouchableOpacity>

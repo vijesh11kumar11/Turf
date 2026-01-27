@@ -96,6 +96,8 @@ const CreateSlotsScreen: React.FC = () => {
   const [fullBasePrice,setFullBasePrice] = useState('');
   // Split-mode staged price overrides per half-hour index (optimistic UI)
   const [splitPriceOverrides,setSplitPriceOverrides] = useState<Record<number,{half?:number; full?:number}>>({});
+  // Category pricing loaded from Dashboard
+  const [categoryPricing, setCategoryPricing] = useState<any>(null);
   // Global confirmation toggle for Today mode (per-day)
   const [confirmTodayChanges, setConfirmTodayChanges] = useState<boolean>(true);
   useEffect(()=> {
@@ -108,6 +110,20 @@ const CreateSlotsScreen: React.FC = () => {
     })();
   },[todayISO]);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  // Load category pricing from AsyncStorage
+  useEffect(() => {
+    (async () => {
+      try {
+        const savedPricing = await AsyncStorage.getItem('categoryPricing');
+        if (savedPricing) {
+          setCategoryPricing(JSON.parse(savedPricing));
+        }
+      } catch (error) {
+        console.error('Error loading category pricing:', error);
+      }
+    })();
+  }, [mode]); // Reload when mode changes
 
   // ===== Week mode editor state (reusing Today UI) =====
   const [weekSlots,setWeekSlots] = useState<TodaySlot[]>(Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'})));
@@ -1846,6 +1862,71 @@ const CreateSlotsScreen: React.FC = () => {
     setStagedToday(p=> [...p,{id:'td-'+(p.length+1), hours:openSegs, action:'PRICE', price:parseFloat(todayBasePrice), scopeLabel:`All Open Segments Price ₹${todayBasePrice}` }]); 
     setTodayBasePrice(''); 
   };
+  
+  // Category-based pricing quick actions
+  const applyCategoryPricing = (category: 'offpeak' | 'morning' | 'afternoon' | 'evening') => {
+    if (!categoryPricing) {
+      Alert.alert('No Pricing Configured', 'Please configure category pricing in the Slot Dashboard first.');
+      return;
+    }
+    
+    // Prevent when "All Sports" is selected
+    if(selectedSports.length === 0 && layoutEnabled && selectedUnitIds.length > 0) {
+      Alert.alert('All Sports Mode', 'Please select a specific sport to apply pricing. "All Sports" mode is for viewing only.');
+      return;
+    }
+    
+    const categoryData = categoryPricing[category];
+    if (!categoryData || !categoryData.finalPrice) {
+      Alert.alert('Invalid Category', `No pricing configured for ${category}`);
+      return;
+    }
+    
+    // Define time ranges for each category (half-hour indices)
+    let hours: number[] = [];
+    let label = '';
+    
+    switch (category) {
+      case 'offpeak': // 1 AM - 6 AM = indices 2-11 (1:00 to 5:30)
+        hours = Array.from({length:10}, (_, i) => 2 + i);
+        label = '🌙 Off Peak (1-6 AM)';
+        break;
+      case 'morning': // 6 AM - 12 PM = indices 12-23
+        hours = Array.from({length:12}, (_, i) => 12 + i);
+        label = '☀️ Morning (6 AM-12 PM)';
+        break;
+      case 'afternoon': // 12 PM - 6 PM = indices 24-35
+        hours = Array.from({length:12}, (_, i) => 24 + i);
+        label = '🌤️ Afternoon (12-6 PM)';
+        break;
+      case 'evening': // 6 PM - 12 AM = indices 36-47
+        hours = Array.from({length:12}, (_, i) => 36 + i);
+        label = '🌆 Evening (6 PM-12 AM)';
+        break;
+    }
+    
+    // Filter only open slots in this time range
+    const openHours = hours.filter(h => {
+      const slot = todaySlots.find(s => s.idx === h);
+      return slot && slot.status !== 'closed';
+    });
+    
+    if (openHours.length === 0) {
+      Alert.alert('No Open Slots', `All slots in ${label} are already closed.`);
+      return;
+    }
+    
+    setStagedToday(p => [...p, {
+      id: 'td-' + (p.length + 1),
+      hours: openHours,
+      action: 'PRICE',
+      price: categoryData.finalPrice,
+      scopeLabel: `${label} Price ₹${categoryData.finalPrice}`
+    }]);
+    
+    toast.show(`✅ Applied ${label} pricing: ₹${categoryData.finalPrice}/hr`, { kind: 'success' });
+  };
+  
   const removeStagedToday=(id:string)=> { setStagedToday(p=> p.filter(x=> x.id!==id)); if(editingTodayId===id){ setEditingTodayId(undefined); setTodaySelected([]); setShowTodayEditor(false);} };
   const editStagedToday=(id:string)=> { const item=stagedToday.find(s=> s.id===id); if(!item) return; setTodaySelected([...item.hours]); setTodayEditorMode(item.action==='OPEN'? 'OPEN': (item.action==='CLOSE'? 'CLOSE':'PRICE')); const pStr = item.price? String(item.price):''; setTodayPriceInput(pStr); setTodayPriceHalfInput(pStr); setTodayPriceFullInput(''); setEditingTodayId(id); setShowTodayEditor(true); };
   const editAppliedToday=(id:string)=> {
@@ -3407,6 +3488,13 @@ const CreateSlotsScreen: React.FC = () => {
     });
   }, [selectedUnitIds, selectedSportType, layoutUnits, sportKey]);
 
+  // Debug: Check selectedSportTypes content
+  console.log('🔍 selectedSportTypes array:', selectedSportTypes);
+  console.log('🔍 selectedSportTypes.length:', selectedSportTypes.length);
+  console.log('🔍 selectedSportTypes[0]:', selectedSportTypes[0]);
+  const derivedSport = selectedSportTypes.length === 1 ? selectedSportTypes[0] : null;
+  console.log('🔍 Derived sport for hook:', derivedSport);
+
   const { submitting, submit } = useSlotGenerationForm({
     mode,
     dates: { startDate, endDate },
@@ -3415,7 +3503,7 @@ const CreateSlotsScreen: React.FC = () => {
     layout: { layoutEnabled, selectedUnitIds, includeBundles, bundlePricingStrategy, sumMultiplier },
     weekRanges,
     custom: { customStaged },
-    selectedSport: selectedSportTypes.length === 1 ? selectedSportTypes[0] : null, // Use selectedSportTypes (names) not selectedSports (IDs)
+    selectedSport: derivedSport, // Use selectedSportTypes (names) not selectedSports (IDs)
     setters: { setWeekRanges, setCustomStaged, setCustomConflicts, setCustomSuccess },
     ui: { toast, nav },
   });
@@ -3814,6 +3902,8 @@ const CreateSlotsScreen: React.FC = () => {
                 quickCloseAll={quickCloseAll}
                 quickOpenAll={quickOpenAll}
                 quickSetBasePrice={quickSetBasePrice}
+                applyCategoryPricing={applyCategoryPricing}
+                categoryPricing={categoryPricing}
                 selectBlock={selectBlock}
                 toggleTodayHour={toggleTodayHour}
                 clearTodaySelection={clearTodaySelection}

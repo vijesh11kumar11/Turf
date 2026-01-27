@@ -513,4 +513,188 @@ exports.checkTodayRulesCleanup = async (req, res) => {
   } catch(e){ console.error('checkTodayRulesCleanup', e); res.status(500).json({ error: e.message }); }
 };
 
+// Get category prices (1-hour prices from SlotRules for Today mode)
+exports.getCategoryPrices = async (req, res) => {
+  console.log('========================================');
+  console.log('[getCategoryPrices] ENDPOINT HIT!');
+  console.log('[getCategoryPrices] Query params:', req.query);
+  console.log('[getCategoryPrices] User from token:', req.user);
+  console.log('========================================');
+  
+  try {
+    const ownerJwt = req.user;
+    if (ownerJwt?.role !== 'owner') {
+      console.log('[getCategoryPrices] REJECTED: Not an owner role');
+      return res.status(403).json({ error: 'Owner role required' });
+    }
+    const ownerModel = await Owner.findOne({ ownerId: ownerJwt.ownerId });
+    if (!ownerModel) {
+      console.log('[getCategoryPrices] REJECTED: Owner model not found for ownerId:', ownerJwt.ownerId);
+      return res.status(404).json({ error: 'Owner model not found' });
+    }
+
+    const { sport } = req.query;
+    const todayISO = new Date().toISOString().slice(0, 10);
+    const todayDate = startOfDay(new Date());
+
+    console.log(`[getCategoryPrices] Fetching prices for sport: ${sport || 'all'}, date: ${todayISO}`);
+
+    // Find today's SlotRules with PRICE action
+    const ruleQuery = {
+      owner: ownerModel._id,
+      action: 'PRICE',
+      date_start: { $lte: todayDate },
+      date_end: { $gte: todayDate }
+    };
+
+    // Filter by sport if specified (skip if 'all')
+    if (sport && sport !== 'all') {
+      ruleQuery['metadata.sport'] = sport;
+    }
+
+    console.log('[getCategoryPrices] 📝 Exact query:', JSON.stringify(ruleQuery, null, 2));
+    console.log('[getCategoryPrices] 🗄️  DB Name:', mongoose.connection.name);
+    console.log('[getCategoryPrices] 🗄️  DB Host:', mongoose.connection.host);
+    
+    // Test 1: Query with all filters
+    const priceRules = await SlotRule.find(ruleQuery).select('price time_ranges');
+    console.log(`[getCategoryPrices] ✅ Found ${priceRules.length} price rules WITH filters`);
+    
+    // Test 2: Query with just owner filter (no date, no sport)
+    const testRulesOwnerOnly = await SlotRule.find({ owner: ownerModel._id });
+    console.log(`[getCategoryPrices] 🧪 Test: Found ${testRulesOwnerOnly.length} rules for this owner (any date, any sport)`);
+    
+    // Test 3: Query with no filters at all
+    const testRulesAll = await SlotRule.find({ action: 'PRICE' });
+    console.log(`[getCategoryPrices] 🧪 Test: Found ${testRulesAll.length} PRICE rules in entire database`);
+
+    // Helper to convert time string to minutes (e.g., "06:00" -> 360)
+    const timeToMinutes = (timeStr) => {
+      const [hours, mins] = timeStr.split(':').map(Number);
+      return hours * 60 + mins;
+    };
+
+    // Helper to check if time range overlaps with category
+    const rangeOverlapsCategory = (startMins, endMins, catStart, catEnd) => {
+      // Handle wrap-around for evening (6 PM to 1 AM)
+      if (catEnd < catStart) {
+        // Category wraps midnight
+        return (startMins >= catStart || startMins < catEnd) || (endMins >= catStart || endMins < catEnd) || (startMins < catStart && endMins > catEnd);
+      }
+      // Normal case: check overlap
+      return !(endMins <= catStart || startMins >= catEnd);
+    };
+
+    // Initialize category prices
+    const categoryPrices = {
+      offpeak: null,
+      morning: null,
+      afternoon: null,
+      evening: null
+    };
+
+    // Parse rules and assign prices to ALL overlapping categories
+    priceRules.forEach(rule => {
+      if (!rule.time_ranges || rule.time_ranges.length === 0) return;
+      
+      rule.time_ranges.forEach(range => {
+        const startMins = timeToMinutes(range.start);
+        const endMins = timeToMinutes(range.end);
+        
+        // Check overlap with each category
+        if (rangeOverlapsCategory(startMins, endMins, 60, 360) && categoryPrices.offpeak === null) {
+          categoryPrices.offpeak = rule.price;
+          console.log(`[getCategoryPrices] Assigned offpeak: ₹${rule.price} from rule range ${range.start}-${range.end}`);
+        }
+        if (rangeOverlapsCategory(startMins, endMins, 360, 720) && categoryPrices.morning === null) {
+          categoryPrices.morning = rule.price;
+          console.log(`[getCategoryPrices] Assigned morning: ₹${rule.price} from rule range ${range.start}-${range.end}`);
+        }
+        if (rangeOverlapsCategory(startMins, endMins, 720, 1080) && categoryPrices.afternoon === null) {
+          categoryPrices.afternoon = rule.price;
+          console.log(`[getCategoryPrices] Assigned afternoon: ₹${rule.price} from rule range ${range.start}-${range.end}`);
+        }
+        if ((rangeOverlapsCategory(startMins, endMins, 1080, 1440) || rangeOverlapsCategory(startMins, endMins, 0, 60)) && categoryPrices.evening === null) {
+          categoryPrices.evening = rule.price;
+          console.log(`[getCategoryPrices] Assigned evening: ₹${rule.price} from rule range ${range.start}-${range.end}`);
+        }
+      });
+    });
+
+    console.log('[getCategoryPrices] Final prices from rules:', categoryPrices);
+
+    // 🚨 SMOKING GUN TEST - If frontend doesn't show this, it's not hitting this backend!
+    res.json({ 
+      success: true, 
+      categoryPrices,
+      TEST_BACKEND_HIT: "🔥 HIT_BACKEND_123 🔥",
+      timestamp: new Date().toISOString()
+    });
+  } catch (e) {
+    console.error('getCategoryPrices error:', e);
+    res.status(500).json({ error: e.message });
+  }
+};
+
+// Save category discounts (multi-hour pricing)
+exports.saveCategoryDiscounts = async (req, res) => {
+  try {
+    const ownerJwt = req.user;
+    if (ownerJwt?.role !== 'owner') return res.status(403).json({ error: 'Owner role required' });
+    const ownerModel = await Owner.findOne({ ownerId: ownerJwt.ownerId });
+    if (!ownerModel) return res.status(404).json({ error: 'Owner model not found' });
+
+    const { discountConfig } = req.body;
+    if (!discountConfig) return res.status(400).json({ error: 'discountConfig required' });
+
+    const todayISO = new Date().toISOString().slice(0, 10);
+    const todayDate = startOfDay(new Date());
+
+    // For each category, update 1-hour slots if discount is set
+    const updates = [];
+    
+    for (const [category, config] of Object.entries(discountConfig)) {
+      const oneHourDiscount = config.discounts?.['1.0'];
+      const oneHourFinalPrice = config.finalPrices?.['1.0'];
+      
+      // If 1-hour discount exists and is different from base price, update Today mode slots
+      if (oneHourDiscount && parseFloat(oneHourDiscount) > 0 && oneHourFinalPrice) {
+        const updateResult = await Slot.updateMany(
+          {
+            owner: ownerModel._id,
+            date: todayDate,
+            durationMinutes: 60,
+            category: category,
+            status: { $ne: 'closed' }
+          },
+          {
+            $set: { price: oneHourFinalPrice }
+          }
+        );
+        
+        updates.push({
+          category,
+          duration: 1,
+          slotsUpdated: updateResult.modifiedCount,
+          newPrice: oneHourFinalPrice
+        });
+      }
+      
+      // For 2+ hour durations, store in database for booking policy (future enhancement)
+      // This would go to a CategoryPricing collection or BookingPolicy
+    }
+
+    res.json({
+      success: true,
+      message: 'Category discounts saved',
+      updates,
+      totalSlotsUpdated: updates.reduce((sum, u) => sum + u.slotsUpdated, 0)
+    });
+
+  } catch (e) {
+    console.error('saveCategoryDiscounts', e);
+    res.status(500).json({ error: e.message });
+  }
+};
+
 // Deprecated duplicated block removed for clarity.

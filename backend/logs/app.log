@@ -8455,3 +8455,771 @@
 2026-01-26T11:34:33.773Z [INFO]: GET /turf/feed
 2026-01-26T11:34:33.777Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
 2026-01-26T11:34:36.972Z [INFO]: GET /owner/sports
+2026-01-26T11:46:15.393Z [INFO]: ✅ DB Connected
+2026-01-26T11:46:15.409Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T11:46:15.410Z [INFO]: Server running on port 5000
+2026-01-26T11:46:17.838Z [INFO]: GET /turf/feed
+2026-01-26T11:46:17.869Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T11:46:20.867Z [INFO]: GET /turf/feed
+2026-01-26T11:46:20.871Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T11:46:20.881Z [INFO]: GET /turf/feed
+2026-01-26T11:46:20.889Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T11:46:22.969Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T11:46:22.984Z [INFO]: GET /owner/slot-rules
+2026-01-26T11:46:23.004Z [INFO]: GET /owner/layout/units
+2026-01-26T11:46:26.294Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T11:46:26.307Z [INFO]: GET /owner/slot-rules
+2026-01-26T11:46:26.321Z [INFO]: GET /owner/layout/units
+2026-01-26T11:46:27.118Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T11:46:27.127Z [INFO]: GET /owner/slot-rules
+2026-01-26T11:46:27.140Z [INFO]: GET /owner/layout/units
+2026-01-26T11:46:27.679Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T11:46:27.692Z [INFO]: GET /owner/slot-rules
+2026-01-26T11:46:27.703Z [INFO]: GET /owner/layout/units
+2026-01-26T11:48:32.172Z [INFO]: GET /turf/feed
+2026-01-26T11:48:32.176Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T11:48:32.191Z [INFO]: GET /turf/feed
+2026-01-26T11:48:32.206Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T11:48:37.517Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T11:48:37.530Z [INFO]: GET /owner/slot-rules
+2026-01-26T11:48:37.542Z [INFO]: GET /owner/layout/units
+2026-01-26T12:22:59.668Z [INFO]: ✅ DB Connected
+2026-01-26T12:22:59.674Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T12:22:59.675Z [INFO]: Server running on port 5000
+2026-01-26T12:23:03.769Z [INFO]: GET /turf/feed
+2026-01-26T12:23:03.802Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:23:03.814Z [INFO]: GET /turf/feed
+2026-01-26T12:23:03.835Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:23:07.735Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:23:07.749Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:23:07.773Z [INFO]: GET /owner/layout/units
+2026-01-26T12:23:31.198Z [INFO]: GET /turf/feed
+2026-01-26T12:23:31.201Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:23:32.804Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:23:32.807Z [INFO]: GET /owner/layout/units
+2026-01-26T12:23:32.850Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:23:32.953Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T12:23:32.956Z [INFO]: GET /owner/slots
+2026-01-26T12:23:37.280Z [INFO]: POST /owner/slots/generate
+2026-01-26T12:24:17.751Z [INFO]: GET /turf/feed
+2026-01-26T12:24:17.756Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:24:17.768Z [INFO]: GET /turf/feed
+2026-01-26T12:24:17.774Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:24:18.747Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:24:18.757Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:24:18.770Z [INFO]: GET /owner/layout/units
+2026-01-26T12:26:41.932Z [INFO]: GET /turf/feed
+2026-01-26T12:26:41.935Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:26:41.944Z [INFO]: GET /turf/feed
+2026-01-26T12:26:41.949Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:26:43.072Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:26:43.075Z [INFO]: GET /owner/layout/units
+2026-01-26T12:26:43.118Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:26:43.190Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T12:26:43.193Z [INFO]: GET /owner/slots
+2026-01-26T12:26:50.305Z [INFO]: POST /owner/slots/generate
+2026-01-26T12:27:52.912Z [INFO]: GET /turf/feed
+2026-01-26T12:27:52.917Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:27:52.936Z [INFO]: GET /turf/feed
+2026-01-26T12:27:52.943Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:27:54.661Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:27:54.664Z [INFO]: GET /owner/layout/units
+2026-01-26T12:27:54.710Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:27:54.784Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T12:27:54.787Z [INFO]: GET /owner/slots
+2026-01-26T12:27:58.036Z [INFO]: POST /owner/slots/generate
+2026-01-26T12:29:51.419Z [INFO]: GET /turf/feed
+2026-01-26T12:29:51.423Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:29:51.434Z [INFO]: GET /turf/feed
+2026-01-26T12:29:51.439Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:29:53.815Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:29:53.818Z [INFO]: GET /owner/layout/units
+2026-01-26T12:29:53.866Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:29:53.944Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T12:29:53.947Z [INFO]: GET /owner/slots
+2026-01-26T12:29:58.824Z [INFO]: POST /owner/slots/generate
+2026-01-26T12:32:28.078Z [INFO]: GET /turf/feed
+2026-01-26T12:32:28.084Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:32:28.103Z [INFO]: GET /turf/feed
+2026-01-26T12:32:28.109Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:32:29.957Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:32:29.959Z [INFO]: GET /owner/layout/units
+2026-01-26T12:32:29.998Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:32:30.082Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T12:32:30.086Z [INFO]: GET /owner/slots
+2026-01-26T12:32:34.899Z [INFO]: POST /owner/slots/generate
+2026-01-26T12:32:47.672Z [INFO]: GET /turf/feed
+2026-01-26T12:32:47.677Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:32:47.690Z [INFO]: GET /turf/feed
+2026-01-26T12:32:47.701Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:32:48.658Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:32:48.667Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:32:48.678Z [INFO]: GET /owner/layout/units
+2026-01-26T12:40:12.543Z [INFO]: GET /turf/feed
+2026-01-26T12:40:12.547Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:40:13.763Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:40:13.765Z [INFO]: GET /owner/layout/units
+2026-01-26T12:40:13.807Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:40:13.873Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T12:40:13.875Z [INFO]: GET /owner/slots
+2026-01-26T12:40:17.043Z [INFO]: DELETE /owner/slot-rules/69774b685a905536dfa66717
+2026-01-26T12:40:17.051Z [INFO]: DELETE /owner/slot-rules/69774b685a905536dfa66718
+2026-01-26T12:40:17.067Z [INFO]: DELETE /owner/slot-rules/69774b685a905536dfa66716
+2026-01-26T12:40:17.089Z [INFO]: DELETE /owner/slot-rules/69774b685a905536dfa66714
+2026-01-26T12:40:17.121Z [INFO]: DELETE /owner/slot-rules/69774b685a905536dfa66715
+2026-01-26T12:40:17.136Z [INFO]: DELETE /owner/slot-rules/69774b685a905536dfa66713
+2026-01-26T12:40:17.159Z [INFO]: DELETE /owner/slot-rules/69774b5c5a905536dfa666fd
+2026-01-26T12:40:17.164Z [INFO]: DELETE /owner/slot-rules/69774b5c5a905536dfa666fc
+2026-01-26T12:40:17.166Z [INFO]: DELETE /owner/slot-rules/69774b5c5a905536dfa666fb
+2026-01-26T12:40:17.223Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:40:24.407Z [INFO]: GET /turf/feed
+2026-01-26T12:40:24.411Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:40:24.419Z [INFO]: GET /turf/feed
+2026-01-26T12:40:24.425Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:40:25.403Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:40:25.415Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:40:25.425Z [INFO]: GET /owner/layout/units
+2026-01-26T12:40:32.697Z [INFO]: GET /turf/feed
+2026-01-26T12:40:32.700Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:41:52.479Z [INFO]: GET /turf/feed
+2026-01-26T12:41:52.481Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:41:52.490Z [INFO]: GET /turf/feed
+2026-01-26T12:41:52.495Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:41:54.780Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:41:54.795Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:41:54.809Z [INFO]: GET /owner/layout/units
+2026-01-26T12:41:56.749Z [INFO]: GET /turf/feed
+2026-01-26T12:41:56.752Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:41:57.748Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:41:57.750Z [INFO]: GET /owner/layout/units
+2026-01-26T12:41:57.785Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:41:57.834Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T12:41:57.837Z [INFO]: GET /owner/slots
+2026-01-26T12:42:06.360Z [INFO]: POST /owner/slot-rules
+2026-01-26T12:42:06.377Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:42:13.655Z [INFO]: DELETE /owner/slot-rules/6977611eae48268b217a6603
+2026-01-26T12:42:13.657Z [INFO]: DELETE /owner/slot-rules/6977611eae48268b217a6602
+2026-01-26T12:42:13.669Z [INFO]: POST /owner/slot-rules
+2026-01-26T12:42:13.682Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:42:20.729Z [INFO]: DELETE /owner/slot-rules/69776125ae48268b217a6615
+2026-01-26T12:42:20.731Z [INFO]: DELETE /owner/slot-rules/69776125ae48268b217a6614
+2026-01-26T12:42:20.741Z [INFO]: POST /owner/slot-rules
+2026-01-26T12:42:20.753Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:42:26.578Z [INFO]: POST /owner/slots/generate
+2026-01-26T12:42:30.202Z [INFO]: GET /turf/feed
+2026-01-26T12:42:30.207Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:42:30.215Z [INFO]: GET /turf/feed
+2026-01-26T12:42:30.219Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:42:31.775Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:42:31.785Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:42:31.795Z [INFO]: GET /owner/layout/units
+2026-01-26T12:43:39.842Z [INFO]: GET /booking/policies
+2026-01-26T12:43:50.335Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:43:50.344Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:43:50.353Z [INFO]: GET /owner/layout/units
+2026-01-26T12:48:17.179Z [INFO]: GET /booking/policies
+2026-01-26T12:48:30.340Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:48:30.351Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:48:30.360Z [INFO]: GET /owner/layout/units
+2026-01-26T12:55:06.078Z [INFO]: GET /turf/feed
+2026-01-26T12:55:06.081Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T12:55:07.678Z [INFO]: GET /owner/slot-rules
+2026-01-26T12:55:07.680Z [INFO]: GET /owner/layout/units
+2026-01-26T12:55:07.722Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T12:55:07.796Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T12:55:07.798Z [INFO]: GET /owner/slots
+2026-01-26T13:30:48.691Z [INFO]: ✅ DB Connected
+2026-01-26T13:30:48.699Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T13:30:48.700Z [INFO]: Server running on port 5000
+2026-01-26T13:30:53.392Z [INFO]: GET /turf/feed
+2026-01-26T13:30:53.416Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T13:30:53.482Z [INFO]: GET /turf/feed
+2026-01-26T13:30:53.487Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T13:30:54.573Z [INFO]: GET /owner/slot-rules
+2026-01-26T13:30:54.576Z [INFO]: GET /owner/layout/units
+2026-01-26T13:30:54.643Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T13:30:54.734Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T13:30:54.737Z [INFO]: GET /owner/slots
+2026-01-26T13:31:00.601Z [INFO]: DELETE /owner/slot-rules/6977612cae48268b217a6627
+2026-01-26T13:31:00.605Z [INFO]: DELETE /owner/slot-rules/6977612cae48268b217a6625
+2026-01-26T13:31:00.608Z [INFO]: DELETE /owner/slot-rules/6977612cae48268b217a6626
+2026-01-26T13:31:00.614Z [INFO]: DELETE /owner/slot-rules/6977612cae48268b217a6624
+2026-01-26T13:31:00.622Z [INFO]: DELETE /owner/slot-rules/69776125ae48268b217a6612
+2026-01-26T13:31:00.631Z [INFO]: DELETE /owner/slot-rules/69776125ae48268b217a6613
+2026-01-26T13:31:00.672Z [INFO]: GET /owner/slot-rules
+2026-01-26T13:31:04.433Z [INFO]: GET /turf/feed
+2026-01-26T13:31:04.440Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T13:31:04.456Z [INFO]: GET /turf/feed
+2026-01-26T13:31:04.469Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T13:31:05.467Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T13:31:05.471Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T13:31:05.482Z [INFO]: GET /owner/slot-rules
+2026-01-26T13:31:05.493Z [INFO]: GET /owner/layout/units
+2026-01-26T13:31:08.066Z [INFO]: GET /turf/feed
+2026-01-26T13:31:08.069Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T13:31:09.598Z [INFO]: GET /owner/layout/units
+2026-01-26T13:31:09.601Z [INFO]: GET /owner/slot-rules
+2026-01-26T13:31:09.630Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T13:31:09.672Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T13:31:09.677Z [INFO]: GET /owner/slots
+2026-01-26T13:31:21.559Z [INFO]: POST /owner/slot-rules
+2026-01-26T13:31:21.585Z [INFO]: GET /owner/slot-rules
+2026-01-26T13:59:07.304Z [INFO]: GET /turf/feed
+2026-01-26T13:59:07.365Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T13:59:07.676Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T13:59:07.763Z [INFO]: GET /turf/feed
+2026-01-26T13:59:08.906Z [INFO]: GET /owner/slot-rules
+2026-01-26T13:59:08.907Z [INFO]: GET /owner/layout/units
+2026-01-26T13:59:09.007Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T13:59:09.074Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T13:59:09.076Z [INFO]: GET /owner/slots
+2026-01-26T13:59:19.381Z [INFO]: DELETE /owner/slot-rules/69776ca9840c993517f937a6
+2026-01-26T13:59:19.388Z [INFO]: DELETE /owner/slot-rules/69776ca9840c993517f937a5
+2026-01-26T13:59:19.394Z [INFO]: DELETE /owner/slot-rules/69776ca9840c993517f937a4
+2026-01-26T13:59:19.410Z [INFO]: GET /owner/slot-rules
+2026-01-26T13:59:32.873Z [INFO]: POST /owner/slot-rules
+2026-01-26T13:59:32.894Z [INFO]: GET /owner/slot-rules
+2026-01-26T13:59:37.968Z [INFO]: DELETE /owner/slot-rules/69777344840c993517f937da
+2026-01-26T13:59:37.970Z [INFO]: DELETE /owner/slot-rules/69777344840c993517f937d8
+2026-01-26T13:59:37.972Z [INFO]: DELETE /owner/slot-rules/69777344840c993517f937d9
+2026-01-26T13:59:37.986Z [INFO]: POST /owner/slot-rules
+2026-01-26T13:59:38.000Z [INFO]: GET /owner/slot-rules
+2026-01-26T13:59:47.497Z [INFO]: DELETE /owner/slot-rules/69777349840c993517f937f1
+2026-01-26T13:59:47.500Z [INFO]: DELETE /owner/slot-rules/69777349840c993517f937f2
+2026-01-26T13:59:47.502Z [INFO]: DELETE /owner/slot-rules/69777349840c993517f937f0
+2026-01-26T13:59:47.516Z [INFO]: POST /owner/slot-rules
+2026-01-26T13:59:47.530Z [INFO]: GET /owner/slot-rules
+2026-01-26T13:59:49.248Z [INFO]: POST /owner/slots/generate
+2026-01-26T13:59:53.847Z [INFO]: GET /turf/feed
+2026-01-26T13:59:53.854Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T13:59:53.867Z [INFO]: GET /turf/feed
+2026-01-26T13:59:53.882Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T13:59:55.111Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T13:59:55.114Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T13:59:55.124Z [INFO]: GET /owner/slot-rules
+2026-01-26T13:59:55.136Z [INFO]: GET /owner/layout/units
+2026-01-26T14:01:03.856Z [INFO]: GET /turf/feed
+2026-01-26T14:01:03.860Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T14:01:04.968Z [INFO]: GET /owner/slot-rules
+2026-01-26T14:01:04.970Z [INFO]: GET /owner/layout/units
+2026-01-26T14:01:05.010Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T14:01:05.069Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T14:01:05.072Z [INFO]: GET /owner/slots
+2026-01-26T14:34:37.323Z [INFO]: ✅ DB Connected
+2026-01-26T14:34:37.329Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T14:34:37.330Z [INFO]: Server running on port 5000
+2026-01-26T14:34:40.975Z [INFO]: ✅ DB Connected
+2026-01-26T14:37:49.533Z [INFO]: ✅ DB Connected
+2026-01-26T14:38:33.534Z [INFO]: ✅ DB Connected
+2026-01-26T14:38:33.541Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T14:38:33.542Z [INFO]: Server running on port 5000
+2026-01-26T14:38:50.379Z [INFO]: ✅ DB Connected
+2026-01-26T14:38:50.385Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T14:38:50.386Z [INFO]: Server running on port 5000
+2026-01-26T14:39:01.564Z [INFO]: GET /turf/feed
+2026-01-26T14:39:01.589Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T14:39:01.686Z [INFO]: GET /turf/feed
+2026-01-26T14:39:01.695Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T14:39:02.715Z [INFO]: GET /owner/slot-rules
+2026-01-26T14:39:02.718Z [INFO]: GET /owner/layout/units
+2026-01-26T14:39:02.764Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T14:39:02.851Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T14:39:02.855Z [INFO]: GET /owner/slots
+2026-01-26T14:39:16.214Z [INFO]: DELETE /owner/slot-rules/69777353840c993517f9380a
+2026-01-26T14:39:16.220Z [INFO]: DELETE /owner/slot-rules/69777353840c993517f93808
+2026-01-26T14:39:16.229Z [INFO]: DELETE /owner/slot-rules/69777353840c993517f93805
+2026-01-26T14:39:16.232Z [INFO]: DELETE /owner/slot-rules/69777353840c993517f93809
+2026-01-26T14:39:16.237Z [INFO]: DELETE /owner/slot-rules/69777353840c993517f93806
+2026-01-26T14:39:16.241Z [INFO]: DELETE /owner/slot-rules/69777353840c993517f93807
+2026-01-26T14:39:16.265Z [INFO]: DELETE /owner/slot-rules/69777349840c993517f937ee
+2026-01-26T14:39:16.269Z [INFO]: DELETE /owner/slot-rules/69777349840c993517f937ef
+2026-01-26T14:39:16.285Z [INFO]: DELETE /owner/slot-rules/69777349840c993517f937ed
+2026-01-26T14:39:16.312Z [INFO]: GET /owner/slot-rules
+2026-01-26T14:39:18.298Z [INFO]: GET /turf/feed
+2026-01-26T14:39:18.303Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T14:39:18.319Z [INFO]: GET /turf/feed
+2026-01-26T14:39:18.334Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T14:39:19.487Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T14:39:19.489Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T14:39:19.504Z [INFO]: GET /owner/slot-rules
+2026-01-26T14:39:19.515Z [INFO]: GET /owner/layout/units
+2026-01-26T14:39:21.755Z [INFO]: GET /turf/feed
+2026-01-26T14:39:21.758Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T14:39:22.907Z [INFO]: GET /owner/layout/units
+2026-01-26T14:39:22.909Z [INFO]: GET /owner/slot-rules
+2026-01-26T14:39:22.947Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T14:39:22.989Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T14:39:22.993Z [INFO]: GET /owner/slots
+2026-01-26T14:39:29.455Z [INFO]: POST /owner/slot-rules
+2026-01-26T14:39:29.477Z [INFO]: GET /owner/slot-rules
+2026-01-26T14:39:34.321Z [INFO]: DELETE /owner/slot-rules/69777ca1fb07d201bcdf776b
+2026-01-26T14:39:34.324Z [INFO]: DELETE /owner/slot-rules/69777ca1fb07d201bcdf776a
+2026-01-26T14:39:34.325Z [INFO]: DELETE /owner/slot-rules/69777ca1fb07d201bcdf7769
+2026-01-26T14:39:34.340Z [INFO]: POST /owner/slot-rules
+2026-01-26T14:39:34.355Z [INFO]: GET /owner/slot-rules
+2026-01-26T14:39:43.537Z [INFO]: DELETE /owner/slot-rules/69777ca6fb07d201bcdf7782
+2026-01-26T14:39:43.539Z [INFO]: DELETE /owner/slot-rules/69777ca6fb07d201bcdf7783
+2026-01-26T14:39:43.540Z [INFO]: DELETE /owner/slot-rules/69777ca6fb07d201bcdf7781
+2026-01-26T14:39:43.555Z [INFO]: POST /owner/slot-rules
+2026-01-26T14:39:43.573Z [INFO]: GET /owner/slot-rules
+2026-01-26T14:39:45.393Z [INFO]: POST /owner/slots/generate
+2026-01-26T14:39:48.305Z [INFO]: GET /turf/feed
+2026-01-26T14:39:48.309Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T14:39:48.323Z [INFO]: GET /turf/feed
+2026-01-26T14:39:48.331Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T14:39:49.293Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T14:39:49.296Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T14:39:49.306Z [INFO]: GET /owner/slot-rules
+2026-01-26T14:39:49.319Z [INFO]: GET /owner/layout/units
+2026-01-26T16:03:23.110Z [INFO]: GET /turf/feed
+2026-01-26T16:03:23.127Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:03:24.612Z [INFO]: GET /owner/slot-rules
+2026-01-26T16:03:24.616Z [INFO]: GET /owner/layout/units
+2026-01-26T16:03:24.696Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T16:03:24.793Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T16:03:24.797Z [INFO]: GET /owner/slots
+2026-01-26T16:04:55.061Z [INFO]: GET /turf/feed
+2026-01-26T16:04:55.065Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:04:55.081Z [INFO]: GET /turf/feed
+2026-01-26T16:04:55.089Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:04:56.100Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T16:04:56.105Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T16:04:56.126Z [INFO]: GET /owner/slot-rules
+2026-01-26T16:04:56.148Z [INFO]: GET /owner/layout/units
+2026-01-26T16:12:00.562Z [INFO]: GET /turf/feed
+2026-01-26T16:12:00.572Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:12:00.586Z [INFO]: GET /turf/feed
+2026-01-26T16:12:00.597Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:12:02.930Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T16:12:02.936Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T16:12:02.963Z [INFO]: GET /owner/slot-rules
+2026-01-26T16:12:02.993Z [INFO]: GET /owner/layout/units
+2026-01-26T16:13:04.213Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T16:15:46.098Z [INFO]: ✅ DB Connected
+2026-01-26T16:15:46.109Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T16:15:46.110Z [INFO]: Server running on port 5000
+2026-01-26T16:15:55.943Z [INFO]: GET /turf/feed
+2026-01-26T16:15:55.979Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:15:58.170Z [INFO]: GET /turf/feed
+2026-01-26T16:15:58.174Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:15:58.186Z [INFO]: GET /turf/feed
+2026-01-26T16:15:58.195Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:16:25.012Z [INFO]: GET /owner/slot-rules
+2026-01-26T16:16:25.017Z [INFO]: GET /owner/layout/units
+2026-01-26T16:16:25.098Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T16:16:25.246Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T16:16:25.252Z [INFO]: GET /owner/slots
+2026-01-26T16:16:30.525Z [INFO]: GET /turf/feed
+2026-01-26T16:16:30.536Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:16:30.558Z [INFO]: GET /turf/feed
+2026-01-26T16:16:30.579Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:16:31.831Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T16:16:31.839Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T16:16:31.861Z [INFO]: GET /owner/slot-rules
+2026-01-26T16:16:31.896Z [INFO]: GET /owner/layout/units
+2026-01-26T16:26:17.767Z [INFO]: ✅ DB Connected
+2026-01-26T16:26:17.781Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T16:26:17.783Z [INFO]: Server running on port 5000
+2026-01-26T16:26:24.309Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:26:24.347Z [INFO]: GET /turf/feed
+2026-01-26T16:26:24.397Z [INFO]: GET /turf/feed
+2026-01-26T16:26:24.417Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:26:34.711Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T16:26:34.719Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T16:26:34.763Z [INFO]: GET /owner/slot-rules
+2026-01-26T16:26:34.794Z [INFO]: GET /owner/layout/units
+2026-01-26T16:29:43.428Z [INFO]: GET /turf/feed
+2026-01-26T16:29:43.463Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:29:43.513Z [INFO]: GET /turf/feed
+2026-01-26T16:29:43.525Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:29:48.367Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T16:29:48.373Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T16:29:48.433Z [INFO]: GET /owner/slot-rules
+2026-01-26T16:29:48.612Z [INFO]: GET /owner/layout/units
+2026-01-26T16:31:42.887Z [INFO]: GET /turf/feed
+2026-01-26T16:31:42.895Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:31:42.910Z [INFO]: GET /turf/feed
+2026-01-26T16:31:42.920Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:31:45.443Z [INFO]: GET /owner/slot-rules
+2026-01-26T16:31:45.448Z [INFO]: GET /owner/layout/units
+2026-01-26T16:31:45.552Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T16:31:45.825Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T16:31:45.836Z [INFO]: GET /owner/slots
+2026-01-26T16:35:52.246Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:35:52.265Z [INFO]: GET /turf/feed
+2026-01-26T16:35:52.294Z [INFO]: GET /turf/feed
+2026-01-26T16:35:52.306Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T16:35:53.339Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T16:35:53.344Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T16:35:53.378Z [INFO]: GET /owner/slot-rules
+2026-01-26T16:35:53.461Z [INFO]: GET /owner/layout/units
+2026-01-26T17:24:53.388Z [INFO]: ✅ DB Connected
+2026-01-26T17:24:53.414Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T17:24:53.415Z [INFO]: Server running on port 5000
+2026-01-26T17:24:59.263Z [INFO]: GET /turf/feed
+2026-01-26T17:24:59.293Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:24:59.377Z [INFO]: GET /turf/feed
+2026-01-26T17:24:59.395Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:25:01.160Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T17:25:01.164Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T17:25:01.223Z [INFO]: GET /owner/slot-rules
+2026-01-26T17:25:01.256Z [INFO]: GET /owner/layout/units
+2026-01-26T17:27:18.808Z [INFO]: GET /turf/feed
+2026-01-26T17:27:18.853Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:27:18.886Z [INFO]: GET /turf/feed
+2026-01-26T17:27:18.900Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:27:23.664Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T17:27:23.674Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T17:27:23.705Z [INFO]: GET /owner/slot-rules
+2026-01-26T17:27:23.752Z [INFO]: GET /owner/layout/units
+2026-01-26T17:36:01.256Z [INFO]: GET /turf/feed
+2026-01-26T17:36:01.309Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:36:01.391Z [INFO]: GET /turf/feed
+2026-01-26T17:36:01.406Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:36:10.780Z [INFO]: ✅ DB Connected
+2026-01-26T17:36:10.809Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T17:36:10.811Z [INFO]: Server running on port 5000
+2026-01-26T17:36:15.219Z [INFO]: GET /turf/feed
+2026-01-26T17:36:15.272Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:36:15.286Z [INFO]: GET /turf/feed
+2026-01-26T17:36:15.311Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:36:18.261Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T17:36:18.276Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T17:36:18.413Z [INFO]: GET /owner/slot-rules
+2026-01-26T17:36:18.499Z [INFO]: GET /owner/layout/units
+2026-01-26T17:42:24.125Z [INFO]: ✅ DB Connected
+2026-01-26T17:43:30.628Z [INFO]: ✅ DB Connected
+2026-01-26T17:43:30.639Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T17:43:30.640Z [INFO]: Server running on port 5000
+2026-01-26T17:45:06.673Z [INFO]: GET /turf/feed
+2026-01-26T17:45:06.704Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:45:06.792Z [INFO]: GET /turf/feed
+2026-01-26T17:45:06.810Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:45:27.512Z [INFO]: POST /auth/owner-login
+2026-01-26T17:45:27.687Z [INFO]: GET /turf/feed
+2026-01-26T17:45:27.694Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:45:27.723Z [INFO]: GET /turf/feed
+2026-01-26T17:45:27.738Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:45:32.099Z [INFO]: GET /owner/slot-rules
+2026-01-26T17:45:32.104Z [INFO]: GET /owner/layout/units
+2026-01-26T17:45:32.207Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T17:45:32.357Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T17:45:32.361Z [INFO]: GET /owner/slots
+2026-01-26T17:45:42.024Z [INFO]: GET /turf/feed
+2026-01-26T17:45:42.034Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:45:42.055Z [INFO]: GET /turf/feed
+2026-01-26T17:45:42.081Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:45:43.014Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T17:45:43.023Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T17:45:43.056Z [INFO]: GET /owner/slot-rules
+2026-01-26T17:45:43.087Z [INFO]: GET /owner/layout/units
+2026-01-26T17:47:42.696Z [INFO]: ✅ DB Connected
+2026-01-26T17:47:42.711Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T17:47:42.712Z [INFO]: Server running on port 5000
+2026-01-26T17:48:08.455Z [INFO]: ✅ DB Connected
+2026-01-26T17:48:08.465Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T17:48:08.466Z [INFO]: Server running on port 5000
+2026-01-26T17:48:55.512Z [INFO]: GET /turf/feed
+2026-01-26T17:48:55.534Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:48:55.595Z [INFO]: GET /turf/feed
+2026-01-26T17:48:55.611Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:48:59.233Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T17:48:59.237Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T17:48:59.267Z [INFO]: GET /owner/slot-rules
+2026-01-26T17:48:59.295Z [INFO]: GET /owner/layout/units
+2026-01-26T17:50:55.008Z [INFO]: GET /turf/feed
+2026-01-26T17:50:55.014Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:50:55.051Z [INFO]: GET /turf/feed
+2026-01-26T17:50:55.063Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:50:58.105Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T17:50:58.112Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T17:50:58.140Z [INFO]: GET /owner/slot-rules
+2026-01-26T17:50:58.167Z [INFO]: GET /owner/layout/units
+2026-01-26T17:52:19.200Z [INFO]: ✅ DB Connected
+2026-01-26T17:52:19.212Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T17:52:19.214Z [INFO]: Server running on port 5000
+2026-01-26T17:52:48.574Z [INFO]: ✅ DB Connected
+2026-01-26T17:52:48.586Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T17:52:48.587Z [INFO]: Server running on port 5000
+2026-01-26T17:52:59.233Z [INFO]: GET /turf/feed
+2026-01-26T17:52:59.320Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:52:59.338Z [INFO]: GET /turf/feed
+2026-01-26T17:52:59.369Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:53:02.297Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T17:53:02.306Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T17:53:02.347Z [INFO]: GET /owner/slot-rules
+2026-01-26T17:53:02.380Z [INFO]: GET /owner/layout/units
+2026-01-26T17:54:42.433Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T17:55:43.697Z [INFO]: ✅ DB Connected
+2026-01-26T17:55:43.707Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T17:55:43.708Z [INFO]: Server running on port 5000
+2026-01-26T17:56:17.930Z [INFO]: ✅ DB Connected
+2026-01-26T17:56:17.949Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T17:56:17.950Z [INFO]: Server running on port 5000
+2026-01-26T17:56:46.354Z [INFO]: ✅ DB Connected
+2026-01-26T17:57:30.439Z [INFO]: ✅ DB Connected
+2026-01-26T17:57:30.450Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T17:57:30.451Z [INFO]: Server running on port 5000
+2026-01-26T17:57:39.797Z [INFO]: ✅ DB Connected
+2026-01-26T17:57:39.808Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T17:57:39.809Z [INFO]: Server running on port 5000
+2026-01-26T17:58:43.308Z [INFO]: GET /turf/feed
+2026-01-26T17:58:43.349Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:58:43.411Z [INFO]: GET /turf/feed
+2026-01-26T17:58:43.430Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:59:03.109Z [INFO]: POST /auth/owner-login
+2026-01-26T17:59:03.299Z [INFO]: GET /turf/feed
+2026-01-26T17:59:03.308Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:59:03.343Z [INFO]: GET /turf/feed
+2026-01-26T17:59:03.358Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:59:07.106Z [INFO]: GET /turf/feed
+2026-01-26T17:59:07.113Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:59:07.133Z [INFO]: GET /turf/feed
+2026-01-26T17:59:07.147Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T17:59:08.197Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T17:59:08.204Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T17:59:08.246Z [INFO]: GET /owner/slot-rules
+2026-01-26T17:59:08.280Z [INFO]: GET /owner/layout/units
+2026-01-26T18:08:03.689Z [INFO]: ✅ DB Connected
+2026-01-26T18:08:03.703Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T18:08:03.704Z [INFO]: Server running on port 5000
+2026-01-26T18:08:27.896Z [INFO]: ✅ DB Connected
+2026-01-26T18:08:27.906Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T18:08:27.907Z [INFO]: Server running on port 5000
+2026-01-26T18:09:32.372Z [INFO]: ✅ DB Connected
+2026-01-26T18:09:32.382Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T18:09:32.383Z [INFO]: Server running on port 5000
+2026-01-26T18:09:40.291Z [INFO]: GET /turf/feed
+2026-01-26T18:09:40.322Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T18:09:40.387Z [INFO]: GET /turf/feed
+2026-01-26T18:09:40.401Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T18:09:45.520Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T18:09:45.529Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T18:09:45.583Z [INFO]: GET /owner/slot-rules
+2026-01-26T18:09:45.635Z [INFO]: GET /owner/layout/units
+2026-01-26T18:10:50.443Z [INFO]: GET /health
+2026-01-26T18:12:23.876Z [INFO]: ✅ DB Connected
+2026-01-26T18:12:23.884Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T18:12:23.885Z [INFO]: Server running on port 5000
+2026-01-26T18:13:30.390Z [INFO]: ✅ DB Connected
+2026-01-26T18:14:46.206Z [INFO]: GET /health
+2026-01-26T18:15:25.556Z [INFO]: ✅ DB Connected
+2026-01-26T18:15:25.563Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T18:15:25.564Z [INFO]: Server running on port 5000
+2026-01-26T18:15:33.644Z [INFO]: ✅ DB Connected
+2026-01-26T18:15:33.654Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T18:15:33.655Z [INFO]: Server running on port 5000
+2026-01-26T18:16:51.561Z [INFO]: GET /turf/feed
+2026-01-26T18:16:51.600Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T18:16:51.679Z [INFO]: GET /turf/feed
+2026-01-26T18:16:51.698Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T18:16:53.986Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T18:16:53.993Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T18:16:54.032Z [INFO]: GET /owner/slot-rules
+2026-01-26T18:16:54.074Z [INFO]: GET /owner/layout/units
+2026-01-26T18:25:54.281Z [INFO]: ✅ DB Connected
+2026-01-26T18:25:54.315Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T18:25:54.317Z [INFO]: Server running on port 5000
+2026-01-26T18:26:43.567Z [INFO]: GET /turf/feed
+2026-01-26T18:26:43.594Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T18:26:43.683Z [INFO]: GET /turf/feed
+2026-01-26T18:26:43.709Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T18:26:45.912Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T18:26:45.918Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T18:26:45.969Z [INFO]: GET /owner/slot-rules
+2026-01-26T18:26:46.005Z [INFO]: GET /owner/layout/units
+2026-01-26T18:34:36.618Z [INFO]: ✅ DB Connected
+2026-01-26T18:34:36.659Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T18:34:36.661Z [INFO]: Server running on port 5000
+2026-01-26T18:34:59.653Z [INFO]: ✅ DB Connected
+2026-01-26T18:34:59.663Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T18:34:59.665Z [INFO]: Server running on port 5000
+2026-01-26T18:35:51.615Z [INFO]: ✅ DB Connected
+2026-01-26T18:35:51.626Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T18:35:51.628Z [INFO]: Server running on port 5000
+2026-01-26T19:21:11.178Z [INFO]: GET /turf/feed
+2026-01-26T19:21:11.239Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T19:21:11.372Z [INFO]: GET /turf/feed
+2026-01-26T19:21:11.391Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T19:21:26.595Z [INFO]: ✅ DB Connected
+2026-01-26T19:21:26.607Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T19:21:26.609Z [INFO]: Server running on port 5000
+2026-01-26T19:21:29.051Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T19:21:29.105Z [INFO]: GET /owner/slots/category-prices
+2026-01-26T19:21:29.145Z [INFO]: GET /owner/slot-rules
+2026-01-26T19:21:29.186Z [INFO]: GET /owner/layout/units
+2026-01-26T19:21:58.463Z [INFO]: ✅ DB Connected
+2026-01-26T19:21:58.475Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T19:21:58.477Z [INFO]: Server running on port 5000
+2026-01-26T19:22:07.419Z [INFO]: GET /turf/feed
+2026-01-26T19:22:07.488Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T19:22:07.524Z [INFO]: GET /turf/feed
+2026-01-26T19:22:07.562Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-26T19:22:10.310Z [INFO]: GET /owner/slot-rules
+2026-01-26T19:22:10.317Z [INFO]: GET /owner/layout/units
+2026-01-26T19:22:10.421Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-26T19:22:10.586Z [INFO]: POST /owner/layout/sport-counts
+2026-01-26T19:22:10.593Z [INFO]: GET /owner/slots
+2026-01-26T19:25:49.072Z [INFO]: ✅ DB Connected
+2026-01-26T19:26:21.634Z [INFO]: ✅ DB Connected
+2026-01-26T19:26:21.646Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T19:26:21.648Z [INFO]: Server running on port 5000
+2026-01-26T19:27:43.667Z [INFO]: ✅ DB Connected
+2026-01-26T19:27:43.679Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-26T19:27:43.682Z [INFO]: Server running on port 5000
+2026-01-27T08:46:50.990Z [INFO]: ✅ DB Connected
+2026-01-27T08:46:50.999Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-27T08:46:51.000Z [INFO]: Server running on port 5000
+2026-01-27T08:48:12.460Z [INFO]: GET /turf/feed
+2026-01-27T08:48:12.472Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T08:48:12.574Z [INFO]: GET /turf/feed
+2026-01-27T08:48:12.592Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T08:48:27.039Z [INFO]: POST /auth/owner-login
+2026-01-27T08:48:27.143Z [INFO]: GET /turf/feed
+2026-01-27T08:48:27.147Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T08:48:27.161Z [INFO]: GET /turf/feed
+2026-01-27T08:48:27.167Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T08:48:46.131Z [INFO]: GET /owner/slot-rules
+2026-01-27T08:48:46.134Z [INFO]: GET /owner/layout/units
+2026-01-27T08:48:46.244Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-27T08:48:46.299Z [INFO]: POST /owner/layout/sport-counts
+2026-01-27T08:48:46.307Z [INFO]: GET /owner/slots
+2026-01-27T08:49:35.807Z [INFO]: POST /owner/slot-rules
+2026-01-27T08:49:35.857Z [INFO]: GET /owner/slot-rules
+2026-01-27T08:51:30.369Z [INFO]: DELETE /owner/slot-rules/69787c1fe82ced8d4281170d
+2026-01-27T08:51:30.372Z [INFO]: DELETE /owner/slot-rules/69787c1fe82ced8d4281170c
+2026-01-27T08:51:30.374Z [INFO]: DELETE /owner/slot-rules/69787c1fe82ced8d4281170b
+2026-01-27T08:51:30.397Z [INFO]: POST /owner/slot-rules
+2026-01-27T08:51:30.416Z [INFO]: GET /owner/slot-rules
+2026-01-27T08:52:45.289Z [INFO]: DELETE /owner/slot-rules/69787c92e82ced8d42811725
+2026-01-27T08:52:45.292Z [INFO]: DELETE /owner/slot-rules/69787c92e82ced8d42811723
+2026-01-27T08:52:45.295Z [INFO]: DELETE /owner/slot-rules/69787c92e82ced8d42811724
+2026-01-27T08:52:45.309Z [INFO]: POST /owner/slot-rules
+2026-01-27T08:52:45.325Z [INFO]: GET /owner/slot-rules
+2026-01-27T08:52:56.861Z [INFO]: POST /owner/slots/generate
+2026-01-27T08:53:55.304Z [INFO]: GET /turf/feed
+2026-01-27T08:53:55.308Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T08:53:55.320Z [INFO]: GET /turf/feed
+2026-01-27T08:53:55.327Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T08:53:56.411Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-27T08:53:56.414Z [INFO]: GET /owner/slots/category-prices
+2026-01-27T08:53:56.428Z [INFO]: GET /owner/slot-rules
+2026-01-27T08:53:56.440Z [INFO]: GET /owner/layout/units
+2026-01-27T09:44:10.355Z [INFO]: ✅ DB Connected
+2026-01-27T09:44:11.749Z [INFO]: POST /auth/login
+2026-01-27T09:44:11.926Z [INFO]: POST /auth/login
+2026-01-27T09:44:12.220Z [INFO]: POST /auth/login
+2026-01-27T09:44:12.287Z [INFO]: POST /auth/login
+2026-01-27T09:44:12.355Z [INFO]: POST /auth/login
+2026-01-27T09:44:12.423Z [INFO]: POST /auth/login
+2026-01-27T09:44:12.491Z [INFO]: POST /auth/login
+2026-01-27T09:44:12.559Z [INFO]: POST /auth/login
+2026-01-27T09:44:12.626Z [INFO]: POST /auth/login
+2026-01-27T09:44:12.695Z [INFO]: POST /auth/login
+2026-01-27T09:44:12.762Z [INFO]: POST /auth/login
+2026-01-27T09:44:13.251Z [INFO]: ✅ DB Connected
+2026-01-27T09:44:13.813Z [INFO]: PATCH /user/connect
+2026-01-27T09:44:13.861Z [INFO]: POST /user/messages/send-media
+2026-01-27T09:44:13.887Z [INFO]: GET /user/messages/chat/u_media_1769507053670_b
+2026-01-27T09:44:14.756Z [INFO]: ✅ DB Connected
+2026-01-27T09:44:15.309Z [INFO]: POST /user/messages/send hello from test
+2026-01-27T09:44:15.338Z [INFO]: GET /user/messages/chat/u_1769507055084_b
+2026-01-27T09:44:15.884Z [INFO]: ✅ DB Connected
+2026-01-27T09:44:16.371Z [INFO]: POST /auth/login
+2026-01-27T09:44:16.514Z [INFO]: POST /auth/login
+2026-01-27T09:44:16.593Z [INFO]: POST /auth/login
+2026-01-27T09:44:16.672Z [INFO]: POST /auth/login
+2026-01-27T09:44:17.544Z [INFO]: ✅ DB Connected
+2026-01-27T09:44:17.989Z [INFO]: POST /auth/send-otp
+2026-01-27T09:44:18.008Z [INFO]: POST /auth/verify-otp
+2026-01-27T09:44:18.019Z [INFO]: POST /auth/verify-otp
+2026-01-27T09:44:18.026Z [INFO]: POST /auth/verify-otp
+2026-01-27T09:44:18.033Z [INFO]: POST /auth/verify-otp
+2026-01-27T09:44:18.040Z [INFO]: POST /auth/verify-otp
+2026-01-27T09:44:18.049Z [INFO]: POST /auth/verify-otp
+2026-01-27T09:44:18.530Z [INFO]: ✅ DB Connected
+2026-01-27T09:44:19.023Z [INFO]: GET /auth/check-username/testuser
+2026-01-27T09:44:19.041Z [INFO]: GET /auth/check-username/completelyUniqueName123
+2026-01-27T09:44:19.875Z [INFO]: ✅ DB Connected
+2026-01-27T09:44:20.440Z [INFO]: POST /follow/o2/follow
+2026-01-27T09:44:20.451Z [INFO]: POST /follow/o2/follow
+2026-01-27T09:46:51.796Z [INFO]: ✅ DB Connected
+2026-01-27T09:46:51.801Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-27T09:46:51.802Z [INFO]: Server running on port 5000
+2026-01-27T09:47:07.256Z [INFO]: GET /turf/feed
+2026-01-27T09:47:07.277Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T09:47:07.280Z [INFO]: GET /turf/feed
+2026-01-27T09:47:07.286Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T09:47:08.571Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-27T09:47:08.574Z [INFO]: GET /owner/slots/category-prices
+2026-01-27T09:47:08.576Z [INFO]: GET /owner/slot-rules
+2026-01-27T09:47:11.098Z [INFO]: GET /turf/feed
+2026-01-27T09:47:11.104Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T09:47:12.299Z [INFO]: GET /owner/slot-rules
+2026-01-27T09:47:12.301Z [INFO]: GET /owner/layout/units
+2026-01-27T11:21:29.693Z [INFO]: ✅ DB Connected
+2026-01-27T11:21:29.705Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-27T11:21:29.707Z [INFO]: Server running on port 5000
+2026-01-27T11:21:54.179Z [INFO]: POST /auth/owner-login
+2026-01-27T11:21:55.800Z [INFO]: POST /auth/owner-login
+2026-01-27T11:21:56.651Z [INFO]: POST /auth/owner-login
+2026-01-27T11:22:07.157Z [INFO]: POST /auth/owner-login
+2026-01-27T11:22:08.076Z [INFO]: POST /auth/owner-login
+2026-01-27T11:22:12.476Z [INFO]: POST /auth/owner-login
+2026-01-27T11:23:17.636Z [INFO]: GET /auth/check-username/kum
+2026-01-27T11:23:18.111Z [INFO]: GET /auth/check-username/kuma
+2026-01-27T11:23:18.627Z [INFO]: GET /auth/check-username/kumar
+2026-01-27T11:23:38.778Z [INFO]: POST /auth/send-otp
+2026-01-27T11:24:16.928Z [INFO]: POST /auth/verify-otp
+2026-01-27T11:24:19.480Z [INFO]: GET /turf/feed
+2026-01-27T11:24:19.489Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T11:24:19.531Z [INFO]: GET /turf/feed
+2026-01-27T11:24:19.538Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T11:24:21.477Z [INFO]: GET /owner/slot-rules
+2026-01-27T11:24:21.481Z [INFO]: GET /owner/layout/units
+2026-01-27T11:24:21.561Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-27T11:24:21.611Z [INFO]: POST /owner/layout/sport-counts
+2026-01-27T11:24:51.595Z [INFO]: GET /turf/feed
+2026-01-27T11:24:51.602Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T11:24:51.620Z [INFO]: GET /turf/feed
+2026-01-27T11:24:51.625Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T11:24:53.202Z [INFO]: GET /owner/sports
+2026-01-27T11:25:00.029Z [INFO]: ✅ DB Connected
+2026-01-27T11:25:02.051Z [INFO]: POST /owner/sports
+2026-01-27T11:25:03.789Z [INFO]: GET /owner/sports
+2026-01-27T11:25:06.496Z [INFO]: GET /turf/feed
+2026-01-27T11:25:06.502Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T11:25:07.952Z [INFO]: GET /owner/slot-rules
+2026-01-27T11:25:07.957Z [INFO]: GET /owner/layout/units
+2026-01-27T11:25:08.084Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-27T11:25:08.151Z [INFO]: POST /owner/layout/sport-counts
+2026-01-27T11:25:11.700Z [INFO]: GET /owner/slot-rules
+2026-01-27T11:25:12.626Z [INFO]: GET /owner/slot-rules
+2026-01-27T11:25:20.652Z [INFO]: ✅ DB Connected
+2026-01-27T11:25:20.658Z [INFO]: Server running on port 5001
+2026-01-27T11:25:57.925Z [INFO]: ✅ DB Connected
+2026-01-27T11:25:57.931Z [INFO]: Server running on port 5001
+2026-01-27T11:26:10.835Z [INFO]: ✅ DB Connected
+2026-01-27T11:26:10.844Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-27T11:26:10.846Z [INFO]: Server running on port 5000
+2026-01-27T11:27:03.038Z [INFO]: ✅ DB Connected
+2026-01-27T11:28:32.450Z [INFO]: ✅ DB Connected
+2026-01-27T11:28:32.460Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-01-27T11:28:32.462Z [INFO]: Server running on port 5000
+2026-01-27T11:28:35.702Z [INFO]: GET /turf/feed
+2026-01-27T11:28:35.769Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T11:28:35.788Z [INFO]: GET /turf/feed
+2026-01-27T11:28:35.804Z [INFO]: GET /turf/owner-1765706393327-tqlt8z2e5/profile
+2026-01-27T11:28:37.294Z [INFO]: GET /owner/slot-rules
+2026-01-27T11:28:37.299Z [INFO]: GET /owner/layout/units
+2026-01-27T11:28:37.367Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-01-27T11:28:37.457Z [INFO]: POST /owner/layout/sport-counts
+2026-01-27T11:28:40.846Z [INFO]: GET /owner/slot-rules
+2026-01-27T11:28:41.818Z [INFO]: GET /owner/slot-rules
+2026-01-27T11:28:44.779Z [INFO]: GET /owner/sports
+2026-01-27T11:28:48.142Z [INFO]: POST /owner/sports/create-units
+2026-01-27T11:28:48.207Z [INFO]: POST /owner/layout/sport-counts
+2026-01-27T11:28:48.243Z [INFO]: GET /owner/layout/units
+2026-01-27T11:28:48.306Z [INFO]: POST /owner/layout/sport-counts
+2026-01-27T11:28:50.294Z [INFO]: POST /owner/layout/sport-counts
+2026-01-27T11:28:50.310Z [INFO]: GET /owner/slots

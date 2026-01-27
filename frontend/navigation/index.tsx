@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack"
 import type { RootStackParamList } from "../types/navigation"
 import { getAuthStatus } from "../utils/auth"
 import CustomRulesBuilder from "../components/CustomRulesBuilder"
+import ToastProvider from "../components/common/ToastProvider"
 
 // Import all screens
 import SafeWelcomeScreen from "../screens/WelcomeScreen"
@@ -104,25 +105,26 @@ const AppNavigator = () => {
   }
 
   return (
-    <NavigationContainer
-      onStateChange={async (state) => {
-        // Save current screen to AsyncStorage for state persistence
-        console.log('Navigation - State changed:', JSON.stringify(state, null, 2));
-        if (state && state.routes && state.routes.length > 0) {
-          // Get the current active route
-          const currentRouteIndex = state.index || 0;
-          const currentRoute = state.routes[currentRouteIndex];
-          console.log('Navigation - Current route index:', currentRouteIndex);
-          console.log('Navigation - Current route:', currentRoute);
-          
-          if (currentRoute && currentRoute.name) {
-            const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-            await AsyncStorage.setItem('currentScreen', currentRoute.name);
-            console.log('Navigation - Saved current screen:', currentRoute.name);
+    <ToastProvider>
+      <NavigationContainer
+        onStateChange={async (state) => {
+          // Save current screen to AsyncStorage for state persistence
+          console.log('Navigation - State changed:', JSON.stringify(state, null, 2));
+          if (state && state.routes && state.routes.length > 0) {
+            // Get the current active route
+            const currentRouteIndex = state.index || 0;
+            const currentRoute = state.routes[currentRouteIndex];
+            console.log('Navigation - Current route index:', currentRouteIndex);
+            console.log('Navigation - Current route:', currentRoute);
+            
+            if (currentRoute && currentRoute.name) {
+              const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+              await AsyncStorage.setItem('currentScreen', currentRoute.name);
+              console.log('Navigation - Saved current screen:', currentRoute.name);
+            }
           }
-        }
-      }}
-    >
+        }}
+      >
       <Stack.Navigator
         initialRouteName={initialRoute}
         screenOptions={{
@@ -201,6 +203,7 @@ const AppNavigator = () => {
         <Stack.Screen name="CustomRules" component={CustomRulesBuilder} />
       </Stack.Navigator>
     </NavigationContainer>
+  </ToastProvider>
   )
 }
 
