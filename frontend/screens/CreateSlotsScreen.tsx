@@ -2109,6 +2109,14 @@ const CreateSlotsScreen: React.FC = () => {
         // This handles both: (a) slots from deleted rules, (b) orphaned slots from old dates
         console.log('\n🔄 Step 2: Deleting Slot documents for today...');
         try {
+          // Calculate sport-filtered units (same logic as saveTodayChanges)
+          const localSportFilteredUnitIds = layoutEnabled && selectedSports.length === 1
+            ? layoutUnits.filter(u => 
+                u.sportId?.name === selectedSports[0] || 
+                u.metadata?.sport === selectedSports[0]
+              ).map(u => u._id)
+            : [];
+          
           // Get unit IDs based on sport filter
           let unitIdsToReset = [];
           
