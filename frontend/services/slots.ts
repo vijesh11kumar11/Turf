@@ -38,6 +38,20 @@ export const SlotsService = {
   
   // Save category discounts (multi-hour pricing)
   saveCategoryDiscounts: (discountConfig: any) => api.post('/owner/slots/category-discounts', { discountConfig }),
+
+  // Category Pricing Configuration (Database storage with flexible hours)
+  getCategoryPricing: (sport?: string) => api.get('/owner/category-pricing', { params: { sport } }),
+  updateCategoryPricing: (data: { sport?: string; categories: any }) => api.post('/owner/category-pricing', data),
+  updateCategoryHours: (data: { sport?: string; category: string; startHour: number; endHour: number }) => 
+    api.patch('/owner/category-pricing/hours', data),
+
+  // Sync Slot documents from SlotRule changes (Today mode)
+  syncSlotsFromRules: (data: { date: string; unitIds: string[]; rules: any[] }) => 
+    api.post('/owner/slots/sync-from-rules', data),
+  
+  // Reset Slot documents when rules deleted
+  resetSlotsForDate: (data: { date: string; unitIds: string[] }) => 
+    api.post('/owner/slots/reset-for-date', data),
 };
 
 export default SlotsService;

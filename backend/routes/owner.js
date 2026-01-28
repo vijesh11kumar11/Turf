@@ -8,6 +8,8 @@ const slotController = require('../controllers/slotController');
 // Layout controllers
 const layoutController = require('../controllers/layoutController');
 const layoutPreviewController = require('../controllers/layoutPreviewController');
+// Category pricing controller
+const categoryPricingController = require('../controllers/categoryPricingController');
 
 
 router.post(
@@ -78,7 +80,16 @@ router.post('/slot-rules', authenticate, slotController.createRules);
 router.get('/slot-rules', authenticate, slotController.listRules);
 router.delete('/slot-rules/:id', authenticate, slotController.deleteRule);
 router.patch('/slot-rules/:id', authenticate, slotController.updateRule);
-router.get('/slot-rules/evaluate', slotController.evaluate); // public evaluation (optional auth)
+router.get('/slot-rules/evaluate', slotController.evaluate);
+
+// Sync endpoints for Today mode
+router.post('/slots/sync-from-rules', authenticate, slotController.syncSlotsFromRules);
+router.post('/slots/reset-for-date', authenticate, slotController.resetSlotsForDate); // public evaluation (optional auth)
+
+// Category pricing configuration (flexible time categories)
+router.get('/category-pricing', authenticate, categoryPricingController.getCategoryPricing);
+router.post('/category-pricing', authenticate, categoryPricingController.updateCategoryPricing);
+router.patch('/category-pricing/hours', authenticate, categoryPricingController.updateCategoryHours);
 
 // Lightweight status
 router.get('/status', authenticate, ownerController.status);

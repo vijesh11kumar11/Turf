@@ -643,7 +643,7 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
           {stagedToday.length>0 && (
             <View style={{flexDirection:'row', gap:10, marginTop:10}}>
               <TouchableOpacity disabled={stagedToday.length===0} onPress={undoLastToday} style={([styles.modeBtnSmall, stagedToday.length===0 && {opacity:0.4}, isStadium && darkBtn]).filter(Boolean)}><Text style={[styles.modeBtnSmallText, isStadium && darkBtnText]}>Undo</Text></TouchableOpacity>
-              <TouchableOpacity onPress={saveTodayChanges} style={[styles.modeBtnSmall,{backgroundColor:'#2e7d32', borderColor:'#2e7d32'}]}><Text style={[styles.modeBtnSmallText,{color:'#fff'}]}>Save</Text></TouchableOpacity>
+              {/* Save button removed - use main "Save & Apply Changes" button above */}
             </View>
           )}
           {isLocked && onUnlock && (

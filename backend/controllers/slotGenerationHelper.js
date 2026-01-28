@@ -92,6 +92,7 @@ async function performSlotGeneration(params){
               turf: owner.turf || null,
               unit: unitRef || undefined,
               sportType,
+              metadata: { sport: sportType }, // Add metadata to match SlotRule structure
               date: startOfDay(start),
               startTime: start,
               endTime: end,
@@ -108,8 +109,30 @@ async function performSlotGeneration(params){
                 insertedCount += inserted.length;
               } catch(e){
                 if(e?.writeErrors){
-                  e.writeErrors.forEach(we=> { if(we.code===11000) dupCount++; else otherErrors++; });
-                } else { console.error('performSlotGeneration batch insert error', e.message); }
+                  console.error(`\n🚨 BATCH INSERT ERRORS (${e.writeErrors.length} errors):` );
+                  e.writeErrors.slice(0, 3).forEach((we, idx)=> {
+                    console.error(`Error ${idx+1}:`, {
+                      code: we.err?.code,
+                      message: we.err?.errmsg || we.errmsg,
+                      document: we.err?.op || we.op
+                    });
+                    if(we.err?.code===11000 || we.code===11000) dupCount++; 
+                    else otherErrors++;
+                  });
+                  if(e.writeErrors.length > 3) {
+                    console.error(`... and ${e.writeErrors.length - 3} more errors`);
+                  }
+                  // Log actual error type
+                  console.error('\n📋 Error breakdown:', {
+                    totalErrors: e.writeErrors.length,
+                    firstErrorType: e.writeErrors[0]?.constructor?.name,
+                    hasErrProp: !!e.writeErrors[0]?.err,
+                    errorKeys: Object.keys(e.writeErrors[0] || {})
+                  });
+                } else { 
+                  console.error('❌ performSlotGeneration batch insert error:', e.message); 
+                  console.error('Full error:', e);
+                }
               }
               docsBuffer = [];
             }
@@ -124,10 +147,41 @@ async function performSlotGeneration(params){
       insertedCount += inserted.length;
     } catch(e){
       if(e?.writeErrors){
-        e.writeErrors.forEach(we=> { if(we.code===11000) dupCount++; else otherErrors++; });
-      } else { console.error('performSlotGeneration final batch error', e.message); }
+        console.error(`\n🚨 FINAL BATCH INSERT ERRORS (${e.writeErrors.length} errors):`);
+        e.writeErrors.slice(0, 3).forEach((we, idx)=> {
+          console.error(`Error ${idx+1}:`, {
+            code: we.err?.code,
+            message: we.err?.errmsg || we.errmsg,
+            document: we.err?.op || we.op
+          });
+          if(we.err?.code===11000 || we.code===11000) dupCount++; 
+          else otherErrors++;
+        });
+        if(e.writeErrors.length > 3) {
+          console.error(`... and ${e.writeErrors.length - 3} more errors`);
+        }
+        // Log actual error type
+        console.error('\n📋 Error breakdown:', {
+          totalErrors: e.writeErrors.length,
+          firstErrorType: e.writeErrors[0]?.constructor?.name,
+          hasErrProp: !!e.writeErrors[0]?.err,
+          errorKeys: Object.keys(e.writeErrors[0] || {})
+        });
+      } else { 
+        console.error('❌ performSlotGeneration final batch error:', e.message);
+        console.error('Full error:', e);
+      }
     }
   }
+  
+  console.log('\n📊 Slot generation summary:', {
+    constructed,
+    insertedCount,
+    dupCount,
+    skippedNoPrice,
+    otherErrors
+  });
+  
   return { insertedCount, dupCount, skippedNoPrice, otherErrors, constructed };
 }
 

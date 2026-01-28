@@ -7,6 +7,8 @@ const SlotSchema = new mongoose.Schema({
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'TurfUnit', index: true },
   // Sport type for slot visualization and filtering (basketball, football, golf, etc.)
   sportType: { type: String, default: 'football' },
+  // Metadata for sport-specific info (matches SlotRule structure)
+  metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
   date: { type: Date, required: true }, // midnight truncated (local)
   startTime: { type: Date, required: true },
   endTime: { type: Date, required: true },

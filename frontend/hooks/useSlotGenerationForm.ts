@@ -42,16 +42,25 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
   const [submitting, setSubmitting] = useState(false);
 
   const submit = useCallback(async () => {
-    console.log('🚀 GENERATE SLOTS CALLED - Mode:', mode, 'Selected Sport:', selectedSport);
+    console.log('\n🚀 ========== GENERATE SLOTS STARTED ==========');
+    console.log('📋 Mode:', mode);
+    console.log('🏀 Selected Sport:', selectedSport);
+    console.log('📅 Date context:', { startDate, endDate });
+    console.log('🎯 Layout enabled:', layoutEnabled);
+    console.log('📦 Selected units:', selectedUnitIds?.length || 0);
+    console.log('⏱️ Durations:', durations);
+    console.log('💰 Pricing data:', mode === 'today' ? { singleDayPricing } : { patternPricing });
+    
     try {
       setSubmitting(true);
+      console.log('\n🔑 Step 1: Checking authentication...');
       const token = await AsyncStorage.getItem('authToken');
       if (!token) {
         console.error('❌ Auth token missing');
         alert('Auth: Missing token');
         return;
       }
-      console.log('✅ Auth token found, proceeding...');
+      console.log('✅ Auth token found');
 
       // Custom rules branch mirrors screen behavior
       if (mode === 'custom') {
@@ -191,24 +200,54 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
         body.manageRanges = mr;
       }
 
-      console.log('📤 Sending generate request to backend...');
-      console.log('📦 Request body:', JSON.stringify(body, null, 2));
-      console.log('🎯 Selected sport for metadata:', selectedSport);
-      await SlotsService.generate(body);
-      console.log('✅ Backend responded successfully');
+      console.log('\n📤 Step 2: Sending generate request to backend...');
+      console.log('📦 Full request body:');
+      console.log(JSON.stringify(body, null, 2));
+      console.log('🎯 Sport metadata:', selectedSport);
+      console.log('🌐 Calling API: POST /owner/slots/generate');
+      
+      const generateResponse = await SlotsService.generate(body);
+      
+      console.log('\n✅ Step 3: Backend response received');
+      console.log('📊 Response data:', generateResponse?.data);
+      
+      const slotsCreated = generateResponse?.data?.created ?? 0;
+      const duplicates = generateResponse?.data?.duplicates ?? 0;
+      const skippedNoPrice = generateResponse?.data?.skippedNoPrice ?? 0;
+      const otherErrors = generateResponse?.data?.otherErrors ?? 0;
+      
+      console.log('📈 Slots created:', slotsCreated);
+      console.log('🔄 Duplicates skipped:', duplicates);
+      console.log('⚠️ Skipped (no price):', skippedNoPrice);
+      console.log('❌ Other errors:', otherErrors);
+      
+      // Critical error detection
+      if (slotsCreated === 0 && otherErrors > 0) {
+        console.error('\n🚨 CRITICAL ERROR: No slots created!');
+        console.error('❌ Errors encountered:', otherErrors);
+        console.error('📋 This means slot generation FAILED');
+        console.error('🔍 Check backend logs for details');
+      } else if (slotsCreated > 0) {
+        console.log(`\n✅ SUCCESS: ${slotsCreated} slot documents created in database!`);
+      }
       
       // Auto-send to dashboard for Today mode
       if (mode === 'today') {
+        console.log('\n📊 Step 4: Auto-sending to dashboard (Today mode)');
         try {
           const sportName = selectedSport || 'football';
-          console.log(`📊 Auto-sending ${sportName} to dashboard...`);
+          console.log('🏀 Sport to send:', sportName);
+          console.log('💾 Saving to AsyncStorage...');
           await AsyncStorage.setItem('dashboardSentSport', sportName);
           await AsyncStorage.setItem('dashboardSentDate', new Date().toISOString());
+          console.log('✅ AsyncStorage updated');
+          
           const sportDisplayName = sportName.charAt(0).toUpperCase() + sportName.slice(1);
           
           // Show success toast
           const toastMessage = `${sportDisplayName} slots generated and sent to Dashboard!`;
-          console.log('🔔 Showing toast:', toastMessage);
+          console.log('🔔 Preparing toast message:', toastMessage);
+          console.log('🔔 Preparing toast message:', toastMessage);
           if (toast && toast.show) {
             toast.show(toastMessage, { kind: 'success' });
             console.log('✅ Toast.show called successfully');
@@ -238,15 +277,21 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
       
       // Don't navigate back - stay on page to see results
     } catch (e: any) {
-      console.error('❌ ERROR in generate slots:', e);
-      console.error('Error response:', e?.response?.data);
-      console.error('Error message:', e?.message);
+      console.error('\n❌ ========== ERROR IN GENERATE SLOTS ==========');
+      console.error('🔍 Error type:', e?.constructor?.name);
+      console.error('📝 Error message:', e?.message);
+      console.error('🌐 API response:', e?.response?.data);
+      console.error('📊 HTTP status:', e?.response?.status);
+      console.error('🔧 Full error object:', e);
+      
       const msg = e?.response?.data?.error || e?.message || 'Error submitting';
-      console.error('Final error message:', msg);
+      console.error('💬 User-facing error message:', msg);
+      
       if (typeof alert !== 'undefined') alert(msg);
       else toast?.show?.(msg, { kind: 'error' });
     } finally {
-      console.log('🏁 Generate slots finished, resetting submitting state');
+      console.log('\n🏁 ========== GENERATE SLOTS COMPLETED ==========');
+      console.log('🔄 Resetting submitting state to false');
       setSubmitting(false);
     }
   }, [

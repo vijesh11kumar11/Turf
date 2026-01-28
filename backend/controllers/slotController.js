@@ -15,6 +15,8 @@ const { performSlotGeneration } = require('./slotGenerationHelper');
 // Generate slots (wrapper around performSlotGeneration helper)
 exports.generateSlots = async (req,res) => {
   try {
+    console.log('\n⚡ ========== GENERATE SLOTS STARTED ==========');
+    
     const body = req.body || {};
     const {
       mode,
@@ -28,6 +30,16 @@ exports.generateSlots = async (req,res) => {
       manageRanges = [],
       unitIds
     } = body;
+
+    console.log('📥 Request payload:', {
+      mode,
+      startDate,
+      endDate,
+      durations,
+      unitIdsCount: unitIds?.length,
+      hasSingleDayPricing: !!singleDayPricing,
+      hasPatternPricing: !!patternPricing
+    });
 
     if(!['today','tomorrow','week','custom'].includes(mode)) {
       return res.status(400).json({ error:'Invalid mode'});
@@ -108,7 +120,16 @@ exports.generateSlots = async (req,res) => {
     });
 
     if(process.env.NODE_ENV !== 'test'){
-      console.log('Slots generated count', stats.insertedCount, 'range', from.toISOString(), to.toISOString(), 'ownerTotalAfter', await Slot.countDocuments({ owner: owner._id }));
+      console.log('\n📊 Slot generation summary:', {
+        constructed: stats.constructed,
+        insertedCount: stats.insertedCount,
+        dupCount: stats.dupCount,
+        skippedNoPrice: stats.skippedNoPrice,
+        otherErrors: stats.otherErrors
+      });
+      console.log('📅 Date range:', from.toISOString(), 'to', to.toISOString());
+      console.log('📊 Owner total slots after:', await Slot.countDocuments({ owner: owner._id }));
+      console.log('🏁 ========== GENERATE SLOTS COMPLETE ==========\n');
     }
     const hardCap = parseInt(process.env.SLOT_GENERATION_HARD_CAP||'10000',10);
     res.json({
@@ -501,6 +522,16 @@ exports.checkTodayRulesCleanup = async (req, res) => {
       const deleteIds = oldTodayRules.map(r => r._id);
       await SlotRule.deleteMany({ _id: { $in: deleteIds } });
       console.log(`🗑️  Deleted ${deleteIds.length} old today rules`);
+      
+      // Clean up orphaned Slot documents from deleted rules
+      const oldDates = [...new Set(oldTodayRules.map(r => r.date))];
+      const dateObjects = oldDates.map(d => new Date(d));
+      const deletedSlots = await Slot.deleteMany({
+        owner,
+        date: { $in: dateObjects },
+        status: { $in: ['available', 'closed'] } // Don't touch booked/reserved
+      });
+      console.log(`🧹 Cleaned ${deletedSlots.deletedCount} orphaned Slot documents`);
     }
 
     res.json({
@@ -693,6 +724,189 @@ exports.saveCategoryDiscounts = async (req, res) => {
 
   } catch (e) {
     console.error('saveCategoryDiscounts', e);
+    res.status(500).json({ error: e.message });
+  }
+};
+
+// Sync Slot documents when SlotRule changes (Today mode)
+exports.syncSlotsFromRules = async (req, res) => {
+  try {
+    const ownerJwt = req.user;
+    if(ownerJwt?.role !== 'owner') return res.status(403).json({ error: 'Owner role required' });
+    
+    const ownerModel = await Owner.findOne({ ownerId: ownerJwt.ownerId });
+    if(!ownerModel) return res.status(404).json({ error: 'Owner not found' });
+
+    const { date, unitIds, rules } = req.body;
+    if(!date) return res.status(400).json({ error: 'date required' });
+
+    console.log('\n🔵 ========== SYNC SLOTS FROM RULES STARTED ==========');
+    console.log('📥 Request payload:', { date, unitIdsCount: unitIds?.length, rulesCount: rules?.length });
+
+    // Match the date format used during slot generation - use UTC midnight
+    const dateStr = date.includes('T') ? date.split('T')[0] : date;
+    const dateStart = new Date(dateStr + 'T00:00:00.000Z');
+    const dateEnd = new Date(dateStart);
+    dateEnd.setUTCDate(dateEnd.getUTCDate() + 1);
+
+    console.log('📅 Date conversion:');
+    console.log('   Input date string:', date);
+    console.log('   Extracted dateStr:', dateStr);
+    console.log('   dateStart (UTC):', dateStart.toISOString());
+    console.log('   dateEnd (UTC):', dateEnd.toISOString());
+
+    let updateCount = 0;
+
+    // Process each rule
+    for(let i = 0; i < rules.length; i++) {
+      const rule = rules[i];
+      const { action, price, time_ranges, unit, metadata } = rule;  // Extract metadata
+
+      console.log('\n🔄 Processing rule', (i+1) + '/' + rules.length + ':', { 
+        action, 
+        price, 
+        unit, 
+        time_ranges_count: time_ranges?.length || 0,
+        category: metadata?.category || 'none',
+        sport: metadata?.sport || 'unknown'
+      });
+
+      // Build query - simple approach for Today mode
+      const query = {
+        owner: ownerModel._id,
+        date: { $gte: dateStart, $lt: dateEnd },
+        status: { $in: ['available', 'closed'] } // Protect booked/reserved
+      };
+
+      if(unit) query.unit = unit;
+
+      console.log('📦 Query object:', JSON.stringify({
+        owner: ownerModel._id.toString(),
+        date: { $gte: query.date.$gte.toISOString(), $lt: query.date.$lt.toISOString() },
+        unit: query.unit?.toString() || 'all',
+        status: query.status
+      }, null, 2));
+
+      // Check how many documents match BEFORE updating
+      const matchCount = await Slot.countDocuments(query);
+      console.log('🔍 Documents matching query:', matchCount);
+
+      if(matchCount === 0) {
+        console.log('⚠️ WARNING: No documents match this query!');
+        console.log('   Checking sample slot dates in DB...');
+        const sampleSlots = await Slot.find({ owner: ownerModel._id }).limit(3).select('date unit').lean();
+        console.log('   Sample slots:', sampleSlots.map(s => ({ date: s.date.toISOString(), unit: s.unit?.toString() })));
+      }
+
+      // Update based on action
+      let updateData = {};
+      if(action === 'CLOSE') {
+        updateData = { 
+          status: 'closed', 
+          price: 0,
+          'metadata.category': metadata?.category || 'none'
+        };
+        console.log('📊 Update data (CLOSE):', { status: 'closed', price: 0, category: metadata?.category || 'none' });
+      } else if(action === 'PRICE') {
+        updateData = { 
+          status: 'available', 
+          price,
+          'metadata.category': metadata?.category || 'base'
+        };
+        console.log('📊 Update data (PRICE):', { status: 'available', price, category: metadata?.category || 'base' });
+      }
+
+      console.log('📝 Update data:', updateData);
+
+      const result = await Slot.updateMany(query, { $set: updateData });
+      console.log('✅ Update result:', {
+        matched: result.matchedCount,
+        modified: result.modifiedCount,
+        acknowledged: result.acknowledged
+      });
+      updateCount += result.modifiedCount;
+    }
+
+    console.log('\n🏁 ========== SYNC COMPLETE ==========');
+    console.log('📊 Total slots updated:', updateCount);
+    console.log('📋 Rules processed:', rules.length);
+    console.log('🏷️ Categories applied:', [...new Set(rules.map(r => r.metadata?.category || 'none'))].join(', '));
+    console.log('🔵 ========================================\n');
+    res.json({ success: true, updated: updateCount });
+  } catch(e) {
+    console.error('syncSlotsFromRules error', e);
+    res.status(500).json({ error: e.message });
+  }
+};
+
+// Reset Slot documents when rules deleted (Today mode)
+exports.resetSlotsForDate = async (req, res) => {
+  try {
+    const ownerJwt = req.user;
+    if(ownerJwt?.role !== 'owner') return res.status(403).json({ error: 'Owner role required' });
+    
+    const ownerModel = await Owner.findOne({ ownerId: ownerJwt.ownerId });
+    if(!ownerModel) return res.status(404).json({ error: 'Owner not found' });
+
+    const { date, unitIds } = req.body;
+    if(!date) return res.status(400).json({ error: 'date required' });
+
+    console.log('\n🗑️ ========== RESET SLOTS FOR DATE STARTED ==========');
+    console.log('📥 Request payload:', { date, unitIdsCount: unitIds?.length });
+
+    // Match the date format used during slot generation
+    // Slots are created with date field = startOfDay(slotStart), which creates
+    // local timezone midnight. We need to match that exact timestamp.
+    const dateStr = date.includes('T') ? date.split('T')[0] : date;
+    const dateStart = new Date(dateStr + 'T00:00:00.000Z');
+    const dateEnd = new Date(dateStart);
+    dateEnd.setUTCDate(dateEnd.getUTCDate() + 1);
+
+    console.log('📅 Date conversion:');
+    console.log('   Input date string:', date);
+    console.log('   Extracted dateStr:', dateStr);
+    console.log('   dateStart (UTC):', dateStart.toISOString());
+    console.log('   dateEnd (UTC):', dateEnd.toISOString());
+
+    const query = {
+      owner: ownerModel._id,
+      date: { $gte: dateStart, $lt: dateEnd }, // Range query to handle timezone variations
+      status: { $in: ['available', 'closed'] } // Protect booked/reserved
+    };
+
+    if(unitIds && unitIds.length) {
+      query.unit = { $in: unitIds };
+    }
+
+    console.log('📦 Delete query:', JSON.stringify({
+      owner: ownerModel._id.toString(),
+      date: { $gte: query.date.$gte.toISOString(), $lt: query.date.$lt.toISOString() },
+      unit: unitIds?.length ? unitIds.length + ' units' : 'all',
+      status: query.status
+    }, null, 2));
+
+    // Check how many documents will be deleted
+    const matchCount = await Slot.countDocuments(query);
+    console.log('🔍 Documents matching delete query:', matchCount);
+
+    // Delete slots for reset
+    const result = await Slot.deleteMany(query);
+    
+    console.log('✅ Delete result:', {
+      deletedCount: result.deletedCount,
+      acknowledged: result.acknowledged
+    });
+    console.log('🏁 ========== RESET COMPLETE ==========\n');
+
+    res.json({ 
+      success: true, 
+      deleted: result.deletedCount,
+      date: date,
+      units: unitIds?.length || 0,
+      message: `Reset ${result.deletedCount} slots for ${date}`
+    });
+  } catch(e) {
+    console.error('resetSlotsForDate error', e);
     res.status(500).json({ error: e.message });
   }
 };
