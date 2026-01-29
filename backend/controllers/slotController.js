@@ -1,13 +1,18 @@
 const Slot = require('../models/Slot');
 const Owner = require('../models/Owner');
 const User = require('../models/User');
+const mongoose = require('mongoose');
 
 // Rule-based management additions
 const SlotRule = require('../models/SlotRule');
 const TodaySlotHistory = require('../models/TodaySlotHistory');
 
-// Helper to floor date to midnight local
-function startOfDay(d){ const dt = new Date(d); dt.setHours(0,0,0,0); return dt; }
+// Helper to floor date to midnight UTC (important for cross-timezone consistency)
+function startOfDay(d){ 
+  const dt = new Date(d); 
+  dt.setUTCHours(0,0,0,0); 
+  return dt; 
+}
 
 // Import helper (non-destructive refactor)
 const { performSlotGeneration } = require('./slotGenerationHelper');
@@ -105,6 +110,119 @@ exports.generateSlots = async (req,res) => {
 
     const eveningHour = parseInt(eveningCutoff.split(':')[0]||'18',10);
 
+    // Auto-archive old slots before generating new ones (non-blocking)
+    try {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      
+      const oldSlotCount = await Slot.countDocuments({
+        owner: owner._id,
+        date: { $lt: today },
+        status: { $in: ['available', 'closed'] }
+      });
+
+      if (oldSlotCount > 0) {
+        console.log('🗂️ Found', oldSlotCount, 'old slots to archive');
+        
+        // Archive in background (don't wait for it to complete)
+        setImmediate(async () => {
+          try {
+            const oldSlots = await Slot.find({
+              owner: owner._id,
+              date: { $lt: today },
+              status: { $in: ['available', 'closed'] }
+            }).lean();
+
+            // Group by date and sport
+            const historyMap = new Map();
+            oldSlots.forEach(slot => {
+              const dateKey = slot.date.toISOString().split('T')[0];
+              const sport = slot.metadata?.sport || 'unknown';
+              const key = `${dateKey}-${sport}`;
+
+              if (!historyMap.has(key)) {
+                historyMap.set(key, {
+                  owner: owner._id,
+                  turf: owner.turf,
+                  date: slot.date,
+                  sportType: sport,
+                  rules: [],
+                  slotCount: 0
+                });
+              }
+              historyMap.get(key).slotCount++;
+            });
+
+            // Create history records
+            const historyDocs = Array.from(historyMap.values());
+            await TodaySlotHistory.insertMany(historyDocs);
+
+            // Delete archived slots
+            const slotIds = oldSlots.map(s => s._id);
+            await Slot.deleteMany({ _id: { $in: slotIds } });
+
+            console.log('✅ Auto-archived', oldSlotCount, 'old slots');
+          } catch (archiveErr) {
+            console.error('⚠️ Auto-archive error (non-critical):', archiveErr.message);
+          }
+        });
+      }
+    } catch (archiveCheckErr) {
+      console.error('⚠️ Archive check error (non-critical):', archiveCheckErr.message);
+    }
+
+    // LOG: Exact date range being generated
+    console.log('\n📅 EXACT DATE RANGE TO GENERATE:');
+    console.log('  FROM:', from.toISOString(), '(', from.toISOString().split('T')[0], ')');
+    console.log('  TO:', to.toISOString(), '(', to.toISOString().split('T')[0], ')');
+    console.log('  Mode:', mode);
+    console.log('  Units:', targetUnits.length);
+    console.log('  Durations:', durations);
+    
+    // LOG: Check existing slots before generation
+    const existingSlots = await Slot.find({ owner: owner._id }).sort({ startTime: 1 }).lean();
+    console.log('\n📊 EXISTING SLOTS IN DATABASE BEFORE GENERATION:');
+    console.log('  Total count:', existingSlots.length);
+    if (existingSlots.length > 0) {
+      const firstSlot = existingSlots[0];
+      const lastSlot = existingSlots[existingSlots.length - 1];
+      console.log('  First slot:', {
+        date: firstSlot.date?.toISOString().split('T')[0],
+        startTime: firstSlot.startTime?.toISOString(),
+        price: firstSlot.price,
+        status: firstSlot.status
+      });
+      console.log('  Last slot:', {
+        date: lastSlot.date?.toISOString().split('T')[0],
+        startTime: lastSlot.startTime?.toISOString(),
+        price: lastSlot.price,
+        status: lastSlot.status
+      });
+      
+      // Check date distribution
+      const dateGroups = {};
+      existingSlots.forEach(s => {
+        const dateKey = s.date?.toISOString().split('T')[0];
+        dateGroups[dateKey] = (dateGroups[dateKey] || 0) + 1;
+      });
+      console.log('  Slots per date:', dateGroups);
+      
+      // Check time range for today's slots
+      const todaySlots = existingSlots.filter(s => {
+        const slotDate = s.date?.toISOString().split('T')[0];
+        const fromDate = from.toISOString().split('T')[0];
+        return slotDate === fromDate;
+      });
+      if (todaySlots.length > 0) {
+        const times = todaySlots.map(s => {
+          const st = new Date(s.startTime);
+          return st.getUTCHours() + ':' + String(st.getUTCMinutes()).padStart(2, '0');
+        }).sort();
+        console.log('  Existing slots for target date (' + from.toISOString().split('T')[0] + '):', todaySlots.length);
+        console.log('  Time range:', times[0], 'to', times[times.length - 1]);
+      }
+    }
+
     const stats = await performSlotGeneration({
       owner,
       targetUnits,
@@ -129,18 +247,46 @@ exports.generateSlots = async (req,res) => {
       });
       console.log('📅 Date range:', from.toISOString(), 'to', to.toISOString());
       console.log('📊 Owner total slots after:', await Slot.countDocuments({ owner: owner._id }));
+      
+      // CRITICAL DIAGNOSTIC: Check if generation actually succeeded
+      if (stats.insertedCount === 0 && stats.constructed > 0) {
+        console.error('\n🚨 ========== CRITICAL ERROR DETECTED ==========');
+        console.error('❌ ZERO SLOTS INSERTED BUT', stats.constructed, 'WERE CONSTRUCTED!');
+        console.error('📋 This means ALL slots failed to insert!');
+        console.error('🔍 Failure breakdown:');
+        console.error('  - Duplicate key errors:', stats.dupCount);
+        console.error('  - Other errors:', stats.otherErrors);
+        console.error('  - Skipped (no price):', stats.skippedNoPrice);
+        console.error('\n💡 PROBABLE CAUSE:');
+        console.error('  Old slots from previous generation still exist in database.');
+        console.error('  These are blocking new slot creation due to unique index.');
+        console.error('\n🔧 RECOMMENDED FIX:');
+        console.error('  1. Delete old slots for this date range');
+        console.error('  2. Re-run Generate Slots');
+        console.error('\n🔍 Use this query to find conflicting slots:');
+        console.error('  Slot.find({ owner: "' + owner._id + '", date: { $gte: "' + from.toISOString() + '", $lte: "' + to.toISOString() + '" } })');
+        console.error('========== END CRITICAL ERROR ==========\n');
+      }
+      
       console.log('🏁 ========== GENERATE SLOTS COMPLETE ==========\n');
     }
     const hardCap = parseInt(process.env.SLOT_GENERATION_HARD_CAP||'10000',10);
+    
+    // Return failure status if no slots were inserted
+    const isSuccess = stats.insertedCount > 0 || (stats.constructed === 0 && stats.skippedNoPrice > 0);
+    
     res.json({
-      success:true,
+      success: isSuccess,
       created: stats.insertedCount,
       duplicates: stats.dupCount,
       skippedNoPrice: stats.skippedNoPrice,
       otherErrors: stats.otherErrors,
       range:{ from: from.toISOString().slice(0,10), to: to.toISOString().slice(0,10) },
       units: targetUnits.length,
-      capped: stats.constructed > hardCap
+      capped: stats.constructed > hardCap,
+      error: stats.insertedCount === 0 && stats.constructed > 0 
+        ? `Failed to insert ${stats.constructed} slots. Found ${stats.dupCount} duplicates. Delete old slots and try again.`
+        : undefined
     });
   } catch(err){
     console.error('generateSlots error', err);
@@ -570,53 +716,26 @@ exports.getCategoryPrices = async (req, res) => {
 
     console.log(`[getCategoryPrices] Fetching prices for sport: ${sport || 'all'}, date: ${todayISO}`);
 
-    // Find today's SlotRules with PRICE action
-    const ruleQuery = {
+    // Query ACTUAL SLOTS (not rules) to get real prices by category
+    const slotQuery = {
       owner: ownerModel._id,
-      action: 'PRICE',
-      date_start: { $lte: todayDate },
-      date_end: { $gte: todayDate }
+      date: { $gte: todayDate, $lt: new Date(todayDate.getTime() + 86400000) }, // Today only
+      status: { $in: ['available', 'booked'] } // Exclude closed slots from price calculation
     };
 
-    // Filter by sport if specified (skip if 'all')
+    // Filter by sport if specified
     if (sport && sport !== 'all') {
-      ruleQuery['metadata.sport'] = sport;
+      slotQuery['metadata.sport'] = sport;
     }
 
-    console.log('[getCategoryPrices] 📝 Exact query:', JSON.stringify(ruleQuery, null, 2));
-    console.log('[getCategoryPrices] 🗄️  DB Name:', mongoose.connection.name);
-    console.log('[getCategoryPrices] 🗄️  DB Host:', mongoose.connection.host);
+    console.log('[getCategoryPrices] 📝 Querying ACTUAL SLOTS for prices');
+    console.log('[getCategoryPrices] 🔍 Query:', JSON.stringify(slotQuery, null, 2));
     
-    // Test 1: Query with all filters
-    const priceRules = await SlotRule.find(ruleQuery).select('price time_ranges');
-    console.log(`[getCategoryPrices] ✅ Found ${priceRules.length} price rules WITH filters`);
-    
-    // Test 2: Query with just owner filter (no date, no sport)
-    const testRulesOwnerOnly = await SlotRule.find({ owner: ownerModel._id });
-    console.log(`[getCategoryPrices] 🧪 Test: Found ${testRulesOwnerOnly.length} rules for this owner (any date, any sport)`);
-    
-    // Test 3: Query with no filters at all
-    const testRulesAll = await SlotRule.find({ action: 'PRICE' });
-    console.log(`[getCategoryPrices] 🧪 Test: Found ${testRulesAll.length} PRICE rules in entire database`);
+    // Aggregate actual slot prices by category
+    const slots = await Slot.find(slotQuery).select('category price').lean();
+    console.log(`[getCategoryPrices] ✅ Found ${slots.length} actual slots`);
 
-    // Helper to convert time string to minutes (e.g., "06:00" -> 360)
-    const timeToMinutes = (timeStr) => {
-      const [hours, mins] = timeStr.split(':').map(Number);
-      return hours * 60 + mins;
-    };
-
-    // Helper to check if time range overlaps with category
-    const rangeOverlapsCategory = (startMins, endMins, catStart, catEnd) => {
-      // Handle wrap-around for evening (6 PM to 1 AM)
-      if (catEnd < catStart) {
-        // Category wraps midnight
-        return (startMins >= catStart || startMins < catEnd) || (endMins >= catStart || endMins < catEnd) || (startMins < catStart && endMins > catEnd);
-      }
-      // Normal case: check overlap
-      return !(endMins <= catStart || startMins >= catEnd);
-    };
-
-    // Initialize category prices
+    // Group by category and calculate average price (or most common price)
     const categoryPrices = {
       offpeak: null,
       morning: null,
@@ -624,41 +743,37 @@ exports.getCategoryPrices = async (req, res) => {
       evening: null
     };
 
-    // Parse rules and assign prices to ALL overlapping categories
-    priceRules.forEach(rule => {
-      if (!rule.time_ranges || rule.time_ranges.length === 0) return;
-      
-      rule.time_ranges.forEach(range => {
-        const startMins = timeToMinutes(range.start);
-        const endMins = timeToMinutes(range.end);
-        
-        // Check overlap with each category
-        if (rangeOverlapsCategory(startMins, endMins, 60, 360) && categoryPrices.offpeak === null) {
-          categoryPrices.offpeak = rule.price;
-          console.log(`[getCategoryPrices] Assigned offpeak: ₹${rule.price} from rule range ${range.start}-${range.end}`);
-        }
-        if (rangeOverlapsCategory(startMins, endMins, 360, 720) && categoryPrices.morning === null) {
-          categoryPrices.morning = rule.price;
-          console.log(`[getCategoryPrices] Assigned morning: ₹${rule.price} from rule range ${range.start}-${range.end}`);
-        }
-        if (rangeOverlapsCategory(startMins, endMins, 720, 1080) && categoryPrices.afternoon === null) {
-          categoryPrices.afternoon = rule.price;
-          console.log(`[getCategoryPrices] Assigned afternoon: ₹${rule.price} from rule range ${range.start}-${range.end}`);
-        }
-        if ((rangeOverlapsCategory(startMins, endMins, 1080, 1440) || rangeOverlapsCategory(startMins, endMins, 0, 60)) && categoryPrices.evening === null) {
-          categoryPrices.evening = rule.price;
-          console.log(`[getCategoryPrices] Assigned evening: ₹${rule.price} from rule range ${range.start}-${range.end}`);
-        }
-      });
+    // Count prices per category
+    const categoryPriceMap = {
+      offpeak: [],
+      morning: [],
+      afternoon: [],
+      evening: []
+    };
+
+    slots.forEach(slot => {
+      const cat = slot.category;
+      if (cat && categoryPriceMap[cat]) {
+        categoryPriceMap[cat].push(slot.price);
+      }
     });
 
-    console.log('[getCategoryPrices] Final prices from rules:', categoryPrices);
+    // Calculate average price for each category
+    Object.keys(categoryPriceMap).forEach(cat => {
+      const prices = categoryPriceMap[cat];
+      if (prices.length > 0) {
+        const avgPrice = Math.round(prices.reduce((sum, p) => sum + p, 0) / prices.length);
+        categoryPrices[cat] = avgPrice;
+        console.log(`[getCategoryPrices] ${cat}: ₹${avgPrice} (avg of ${prices.length} slots, range: ₹${Math.min(...prices)}-₹${Math.max(...prices)})`);
+      }
+    });
 
-    // 🚨 SMOKING GUN TEST - If frontend doesn't show this, it's not hitting this backend!
+    console.log('[getCategoryPrices] Final prices from ACTUAL SLOTS:', categoryPrices);
+
     res.json({ 
       success: true, 
       categoryPrices,
-      TEST_BACKEND_HIT: "🔥 HIT_BACKEND_123 🔥",
+      slotCount: slots.length,
       timestamp: new Date().toISOString()
     });
   } catch (e) {
@@ -670,26 +785,53 @@ exports.getCategoryPrices = async (req, res) => {
 // Save category discounts (multi-hour pricing)
 exports.saveCategoryDiscounts = async (req, res) => {
   try {
+    console.log('\n🔵 ========== SAVE CATEGORY DISCOUNTS CALLED ==========');
+    console.log('📥 Request body:', JSON.stringify(req.body, null, 2));
+    
     const ownerJwt = req.user;
-    if (ownerJwt?.role !== 'owner') return res.status(403).json({ error: 'Owner role required' });
+    console.log('👤 User JWT:', ownerJwt);
+    
+    if (ownerJwt?.role !== 'owner') {
+      console.log('❌ Not an owner role');
+      return res.status(403).json({ error: 'Owner role required' });
+    }
+    
     const ownerModel = await Owner.findOne({ ownerId: ownerJwt.ownerId });
-    if (!ownerModel) return res.status(404).json({ error: 'Owner model not found' });
+    if (!ownerModel) {
+      console.log('❌ Owner model not found');
+      return res.status(404).json({ error: 'Owner model not found' });
+    }
+    console.log('✅ Found owner:', ownerModel.email);
 
     const { discountConfig } = req.body;
-    if (!discountConfig) return res.status(400).json({ error: 'discountConfig required' });
+    if (!discountConfig) {
+      console.log('❌ No discountConfig in request');
+      return res.status(400).json({ error: 'discountConfig required' });
+    }
+    
+    console.log('📊 Discount config received:', Object.keys(discountConfig));
 
     const todayISO = new Date().toISOString().slice(0, 10);
     const todayDate = startOfDay(new Date());
+    console.log('📅 Today date:', todayISO, todayDate);
 
     // For each category, update 1-hour slots if discount is set
     const updates = [];
     
     for (const [category, config] of Object.entries(discountConfig)) {
+      console.log(`\n🔄 Processing category: ${category}`);
+      console.log('   Config:', JSON.stringify(config, null, 2));
+      
       const oneHourDiscount = config.discounts?.['1.0'];
       const oneHourFinalPrice = config.finalPrices?.['1.0'];
       
+      console.log(`   1-hour discount: ${oneHourDiscount}`);
+      console.log(`   1-hour final price: ${oneHourFinalPrice}`);
+      
       // If 1-hour discount exists and is different from base price, update Today mode slots
       if (oneHourDiscount && parseFloat(oneHourDiscount) > 0 && oneHourFinalPrice) {
+        console.log(`   ✅ Updating slots for ${category}...`);
+        
         const updateResult = await Slot.updateMany(
           {
             owner: ownerModel._id,
@@ -703,27 +845,38 @@ exports.saveCategoryDiscounts = async (req, res) => {
           }
         );
         
+        console.log(`   📊 Updated ${updateResult.modifiedCount} slots`);
+        
         updates.push({
           category,
           duration: 1,
           slotsUpdated: updateResult.modifiedCount,
           newPrice: oneHourFinalPrice
         });
+      } else {
+        console.log(`   ⏭️  Skipping ${category} (no discount or price)`);
       }
       
       // For 2+ hour durations, store in database for booking policy (future enhancement)
       // This would go to a CategoryPricing collection or BookingPolicy
     }
 
+    const totalUpdated = updates.reduce((sum, u) => sum + u.slotsUpdated, 0);
+    console.log('\n📊 SUMMARY:');
+    console.log('   Total slots updated:', totalUpdated);
+    console.log('   Updates:', JSON.stringify(updates, null, 2));
+    console.log('🔵 ========================================\n');
+
     res.json({
       success: true,
       message: 'Category discounts saved',
       updates,
-      totalSlotsUpdated: updates.reduce((sum, u) => sum + u.slotsUpdated, 0)
+      totalSlotsUpdated: totalUpdated
     });
 
   } catch (e) {
-    console.error('saveCategoryDiscounts', e);
+    console.error('❌ saveCategoryDiscounts error:', e);
+    console.error('Stack trace:', e.stack);
     res.status(500).json({ error: e.message });
   }
 };
@@ -796,35 +949,169 @@ exports.syncSlotsFromRules = async (req, res) => {
         console.log('   Checking sample slot dates in DB...');
         const sampleSlots = await Slot.find({ owner: ownerModel._id }).limit(3).select('date unit').lean();
         console.log('   Sample slots:', sampleSlots.map(s => ({ date: s.date.toISOString(), unit: s.unit?.toString() })));
+        
+        // 🔄 SYNC FIX: Generate slots from rules if none exist
+        console.log('\n🔄 ========== AUTO-GENERATING SLOTS FROM RULES ==========');
+        console.log('💡 No slots found for this date - generating from SlotRules...');
+        
+        try {
+          // Collect unique units from rules
+          const ruleUnits = [...new Set(rules.filter(r => r.unit).map(r => r.unit))];
+          const targetUnitIds = unitIds && unitIds.length > 0 ? unitIds : ruleUnits;
+          
+          // Delete any existing slots for this date/units before regenerating
+          // This prevents duplicates when rules change
+          const deleteQuery = {
+            owner: ownerModel._id,
+            date: { $gte: dateStart, $lt: dateEnd },
+            unit: { $in: targetUnitIds }
+          };
+          const deleteResult = await Slot.deleteMany(deleteQuery);
+          if(deleteResult.deletedCount > 0) {
+            console.log(`🗑️ Deleted ${deleteResult.deletedCount} existing slots before regeneration`);
+          }
+          
+          // Extract pricing information from all rules
+          const basePriceRule = rules.find(r => r.action === 'PRICE' && r.metadata?.category === 'base');
+          const anyPriceRule = rules.find(r => r.action === 'PRICE');
+          const hourlyRate = basePriceRule?.price || anyPriceRule?.price || 100;
+          
+          // singleDayPricing format: keyed by duration ('30', '60', '120')
+          // Price is per HOUR, so calculate for each slot duration:
+          // - 30min = hourlyRate / 2
+          // - 60min = hourlyRate (base)
+          // - 120min = hourlyRate * 2
+          const singleDayPricing = {
+            '30': hourlyRate / 2,
+            '60': hourlyRate,
+            '120': hourlyRate * 2
+          };
+          
+          console.log('📊 Extracted pricing from rules:', singleDayPricing);
+          console.log('🏢 Units to generate for:', targetUnitIds.length);
+          
+          // Get full unit details for sportType determination
+          let unitDetails = [];
+          if(targetUnitIds.length > 0) {
+            const TurfUnit = require('../models/TurfUnit');
+            unitDetails = await TurfUnit.find({ _id: { $in: targetUnitIds } }).populate('sportId').lean();
+          }
+          
+          // Call existing slot generation helper
+          const { performSlotGeneration } = require('./slotGenerationHelper');
+          const genStats = await performSlotGeneration({
+            owner: ownerModel,
+            targetUnits: targetUnitIds.length > 0 ? targetUnitIds : [null],
+            unitDetails: unitDetails,
+            from: dateStart,
+            to: dateStart,
+            durations: [30, 60, 120],
+            singleDayPricing: singleDayPricing,
+            patternPricing: null,
+            eveningHour: 18,
+            closeHours: [],
+            normManage: []
+          });
+          
+          console.log('✅ Slot generation completed!');
+          console.log('📊 Generation stats:', {
+            constructed: genStats.constructed,
+            inserted: genStats.insertedCount,
+            duplicates: genStats.dupCount,
+            skipped: genStats.skippedNoPrice
+          });
+          
+          if(genStats.insertedCount > 0) {
+            console.log('🎉 Successfully created', genStats.insertedCount, 'slots from rules!');
+            console.log('🔄 Now applying exact prices and categories from rules...');
+          } else {
+            console.log('⚠️ No slots were inserted (possibly duplicates)');
+          }
+          
+          console.log('🏁 ========== AUTO-GENERATION COMPLETE ==========\n');
+        } catch(genError) {
+          console.error('❌ Slot generation failed:', genError.message);
+          console.error('   Will continue with normal sync (update existing slots only)');
+          console.error('   Error details:', genError);
+        }
       }
 
       // Update based on action
       let updateData = {};
       if(action === 'CLOSE') {
+        // Don't overwrite time-based category - only update status and price
         updateData = { 
           status: 'closed', 
-          price: 0,
-          'metadata.category': metadata?.category || 'none'
+          price: 0
         };
-        console.log('📊 Update data (CLOSE):', { status: 'closed', price: 0, category: metadata?.category || 'none' });
+        console.log('📊 Update data (CLOSE):', { status: 'closed', price: 0, preserving_time_category: true });
       } else if(action === 'PRICE') {
+        // Don't overwrite time-based category - only update status and price
         updateData = { 
           status: 'available', 
-          price,
-          'metadata.category': metadata?.category || 'base'
+          price
         };
-        console.log('📊 Update data (PRICE):', { status: 'available', price, category: metadata?.category || 'base' });
+        console.log('📊 Update data (PRICE):', { status: 'available', price, preserving_time_category: true });
       }
 
       console.log('📝 Update data:', updateData);
+      
+      // If rule has a specific time-based category (not 'base'), filter by it
+      const ruleCategory = metadata?.category;
+      if(ruleCategory && ruleCategory !== 'base' && !ruleCategory.endsWith('_closed')) {
+        // For category-specific rules, only update slots with that category
+        query.category = ruleCategory;
+        console.log('🎯 Filtering by category:', ruleCategory);
+      }
 
-      const result = await Slot.updateMany(query, { $set: updateData });
-      console.log('✅ Update result:', {
-        matched: result.matchedCount,
-        modified: result.modifiedCount,
-        acknowledged: result.acknowledged
-      });
-      updateCount += result.modifiedCount;
+      // Apply time range filtering
+      let finalUpdateCount = 0;
+      if(time_ranges && time_ranges.length > 0) {
+        console.log('⏰ Filtering by time ranges:', time_ranges.length, 'ranges');
+        
+        // Process each time range separately
+        for(const range of time_ranges) {
+          const [startHour, startMin] = range.start.split(':').map(Number);
+          const [endHour, endMin] = range.end.split(':').map(Number);
+          
+          // Create time-based query filters
+          const rangeQuery = { ...query };
+          
+          // Build startTime filter for this time range
+          const rangeStart = new Date(dateStart);
+          rangeStart.setUTCHours(startHour, startMin, 0, 0);
+          
+          const rangeEnd = new Date(dateStart);
+          rangeEnd.setUTCHours(endHour, endMin, 0, 0);
+          
+          // If range crosses midnight (e.g., 23:00-01:00), handle specially
+          if(endHour < startHour || (endHour === startHour && endMin < startMin)) {
+            rangeEnd.setUTCDate(rangeEnd.getUTCDate() + 1);
+          }
+          
+          // Match slots that OVERLAP with the time range (not just slots starting within it)
+          // A slot overlaps if: slot.startTime < rangeEnd AND slot.endTime > rangeStart
+          rangeQuery.startTime = { $lt: rangeEnd };
+          rangeQuery.endTime = { $gt: rangeStart };
+          
+          console.log(`   Range ${range.start}-${range.end}: ${rangeStart.toISOString()} to ${rangeEnd.toISOString()}`);
+          
+          const rangeResult = await Slot.updateMany(rangeQuery, { $set: updateData });
+          console.log(`   ✅ Matched ${rangeResult.matchedCount} slots, Modified ${rangeResult.modifiedCount} slots`);
+          console.log(`      ${rangeResult.modifiedCount === 0 && rangeResult.matchedCount > 0 ? '(Slots already have this value - no changes needed)' : ''}`);
+          finalUpdateCount += rangeResult.modifiedCount;
+        }
+      } else {
+        // No time ranges - update all matching slots
+        console.log('⚠️ No time ranges - updating ALL slots for this date/unit');
+        const result = await Slot.updateMany(query, { $set: updateData });
+        console.log(`   ✅ Matched ${result.matchedCount} slots, Modified ${result.modifiedCount} slots`);
+        console.log(`      ${result.modifiedCount === 0 && result.matchedCount > 0 ? '(Slots already have this value - no changes needed)' : ''}`);
+        finalUpdateCount = result.modifiedCount;
+      }
+      
+      console.log('✅ Total slots updated for this rule:', finalUpdateCount);
+      updateCount += finalUpdateCount;
     }
 
     console.log('\n🏁 ========== SYNC COMPLETE ==========');
@@ -912,3 +1199,146 @@ exports.resetSlotsForDate = async (req, res) => {
 };
 
 // Deprecated duplicated block removed for clarity.
+
+// Archive old slots to TodaySlotHistory
+exports.archiveOldSlots = async (req, res) => {
+  try {
+    console.log('\n📦 ========== ARCHIVE OLD SLOTS STARTED ==========');
+
+    const ownerJwt = req.user;
+    if (ownerJwt?.role !== 'owner') {
+      return res.status(403).json({ error: 'Only owners can archive slots' });
+    }
+
+    const ownerModel = await Owner.findOne({ ownerId: ownerJwt?.ownerId });
+    if (!ownerModel) return res.status(404).json({ error: 'Owner not found' });
+
+    // Get cutoff date from request or default to yesterday
+    const { beforeDate } = req.body;
+    const cutoffDate = beforeDate ? new Date(beforeDate) : new Date();
+    cutoffDate.setHours(0, 0, 0, 0); // Start of day
+
+    console.log('📅 Archiving slots before:', cutoffDate.toISOString());
+
+    // Find old slots to archive (only available/closed, not booked)
+    const oldSlots = await Slot.find({
+      owner: ownerModel._id,
+      date: { $lt: cutoffDate },
+      status: { $in: ['available', 'closed'] }
+    }).lean();
+
+    console.log('🔍 Found', oldSlots.length, 'old slots to archive');
+
+    if (oldSlots.length === 0) {
+      console.log('✅ No slots to archive');
+      console.log('🏁 ========== ARCHIVE COMPLETE ==========\n');
+      return res.json({
+        success: true,
+        archived: 0,
+        deleted: 0,
+        message: 'No slots to archive'
+      });
+    }
+
+    // Group by date and sport for TodaySlotHistory
+    const historyMap = new Map();
+    
+    oldSlots.forEach(slot => {
+      const dateKey = slot.date.toISOString().split('T')[0];
+      const sport = slot.metadata?.sport || 'unknown';
+      const key = `${dateKey}-${sport}`;
+
+      if (!historyMap.has(key)) {
+        historyMap.set(key, {
+          owner: ownerModel._id,
+          turf: ownerModel.turf,
+          date: slot.date,
+          sportType: sport,
+          rules: [],
+          slotCount: 0,
+          slots: []
+        });
+      }
+
+      const entry = historyMap.get(key);
+      entry.slotCount++;
+      entry.slots.push(slot);
+    });
+
+    console.log('📊 Grouped into', historyMap.size, 'history entries');
+
+    // Create TodaySlotHistory records
+    const historyDocs = Array.from(historyMap.values()).map(entry => ({
+      owner: entry.owner,
+      turf: entry.turf,
+      date: entry.date,
+      sportType: entry.sportType,
+      rules: entry.rules,
+      slotCount: entry.slotCount
+    }));
+
+    const insertedHistory = await TodaySlotHistory.insertMany(historyDocs);
+    console.log('✅ Created', insertedHistory.length, 'history records');
+
+    // Delete archived slots
+    const slotIds = oldSlots.map(s => s._id);
+    const deleteResult = await Slot.deleteMany({
+      _id: { $in: slotIds }
+    });
+
+    console.log('🗑️ Deleted', deleteResult.deletedCount, 'archived slots');
+    console.log('🏁 ========== ARCHIVE COMPLETE ==========\n');
+
+    res.json({
+      success: true,
+      archived: insertedHistory.length,
+      deleted: deleteResult.deletedCount,
+      beforeDate: cutoffDate.toISOString(),
+      message: `Archived ${deleteResult.deletedCount} slots into ${insertedHistory.length} history records`
+    });
+  } catch (e) {
+    console.error('archiveOldSlots error', e);
+    res.status(500).json({ error: e.message });
+  }
+};
+
+// Get archived slot history
+exports.getSlotHistory = async (req, res) => {
+  try {
+    const ownerJwt = req.user;
+    if (ownerJwt?.role !== 'owner') {
+      return res.status(403).json({ error: 'Only owners can view history' });
+    }
+
+    const ownerModel = await Owner.findOne({ ownerId: ownerJwt?.ownerId });
+    if (!ownerModel) return res.status(404).json({ error: 'Owner not found' });
+
+    const { startDate, endDate, sport } = req.query;
+
+    const query = { owner: ownerModel._id };
+
+    if (startDate || endDate) {
+      query.date = {};
+      if (startDate) query.date.$gte = new Date(startDate);
+      if (endDate) query.date.$lte = new Date(endDate);
+    }
+
+    if (sport) {
+      query.sportType = sport;
+    }
+
+    const history = await TodaySlotHistory.find(query)
+      .sort({ date: -1 })
+      .limit(100)
+      .lean();
+
+    res.json({
+      success: true,
+      count: history.length,
+      history
+    });
+  } catch (e) {
+    console.error('getSlotHistory error', e);
+    res.status(500).json({ error: e.message });
+  }
+};

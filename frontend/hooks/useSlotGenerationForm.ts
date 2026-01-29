@@ -222,13 +222,34 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
       console.log('❌ Other errors:', otherErrors);
       
       // Critical error detection
-      if (slotsCreated === 0 && otherErrors > 0) {
+      if (slotsCreated === 0 && duplicates > 0) {
+        console.error('\n🚨 ========== CRITICAL: DUPLICATE ERROR ==========');
+        console.error('❌ ZERO SLOTS CREATED!');
+        console.error('🔄 Duplicate conflicts:', duplicates);
+        console.error('📋 This means ALL slots already exist in database!');
+        console.error('\n💡 ROOT CAUSE:');
+        console.error('  Old slots from previous generation are blocking new slots.');
+        console.error('  Database has duplicate entries that prevent insertion.');
+        console.error('\n🔧 SOLUTION:');
+        console.error('  1. Click "Reset Today" to delete old slots');
+        console.error('  2. Then click "Generate Slots" again');
+        console.error('\n⚠️ Backend response:', generateResponse?.data);
+        console.error('========== END CRITICAL ERROR ==========\n');
+        
+        // Show error toast to user
+        if (toast && toast.show) {
+          toast.show('Generation failed: Slots already exist. Click Reset Today first.', { kind: 'error' });
+        }
+      } else if (slotsCreated === 0 && otherErrors > 0) {
         console.error('\n🚨 CRITICAL ERROR: No slots created!');
         console.error('❌ Errors encountered:', otherErrors);
         console.error('📋 This means slot generation FAILED');
         console.error('🔍 Check backend logs for details');
       } else if (slotsCreated > 0) {
         console.log(`\n✅ SUCCESS: ${slotsCreated} slot documents created in database!`);
+      } else if (slotsCreated === 0 && duplicates === 0 && otherErrors === 0 && skippedNoPrice > 0) {
+        console.warn('\n⚠️ WARNING: No slots created because all slots had no price');
+        console.warn('📋 Skipped (no price):', skippedNoPrice);
       }
       
       // Auto-send to dashboard for Today mode

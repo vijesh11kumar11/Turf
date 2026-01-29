@@ -1,5 +1,6 @@
 // Utility re-export of startOfDay for helper separation (non-destructive extraction)
-function startOfDay(d){ const dt = new Date(d); dt.setHours(0,0,0,0); return dt; }
+// Uses UTC to ensure consistency across timezones
+function startOfDay(d){ const dt = new Date(d); dt.setUTCHours(0,0,0,0); return dt; }
 
 // Determine category based on hour (0-23) and minute
 function getTimeCategory(hour, minute = 0) {

@@ -19,18 +19,36 @@ async function performSlotGeneration(params){
   let insertedCount = 0;
   let dupCount = 0;
   let otherErrors = 0;
+  
+  // Track which hours are actually generating slots
+  const hourlyCount = {};
+  const skippedByHour = {}; // Track skipped slots by hour
+  const insertedByHour = {}; // Track inserted slots by hour
+  
   for(let day=new Date(from); day<=to; day.setDate(day.getDate()+1)) {
     const dayClone = new Date(day);
     const dayType = [0,6].includes(dayClone.getDay()) ? 'weekend':'weekday';
+    console.log('\n📅 Generating slots for date:', dayClone.toISOString().split('T')[0]);
     for(let hour=0; hour<24; hour++) {
+      if (!hourlyCount[hour]) hourlyCount[hour] = 0;
+      if (!skippedByHour[hour]) skippedByHour[hour] = 0;
+      if (!insertedByHour[hour]) insertedByHour[hour] = 0;
       const minuteSteps = durations.includes(30)? [0,30]: [0];
       for(const minute of minuteSteps){
         for(const dur of durations){
           if(dur===30 && minute===30) { /* allowed */ }
-          const start = new Date(dayClone); start.setHours(hour, minute,0,0);
+          // Use UTC hours to avoid timezone shifts
+          const start = new Date(dayClone); 
+          start.setUTCHours(hour, minute, 0, 0);
           const end = new Date(start.getTime()+ dur*60000);
-          if(end.getDate()!==start.getDate()) continue; // don't cross midnight
-          const band = start.getHours() >= eveningHour ? 'evening':'day';
+          
+          // Allow slots to end exactly at midnight (00:00 next day) but not beyond
+          const nextDayMidnight = new Date(dayClone);
+          nextDayMidnight.setUTCDate(nextDayMidnight.getUTCDate() + 1);
+          nextDayMidnight.setUTCHours(0, 0, 0, 0);
+          
+          if(end.getTime() > nextDayMidnight.getTime()) continue; // don't extend past midnight
+          const band = start.getUTCHours() >= eveningHour ? 'evening':'day';
           let price;
           if(singleDayPricing) { price = singleDayPricing[String(dur)]; }
           else if(patternPricing) { price = patternPricing?.[dayType]?.[band]?.[String(dur)]; }
@@ -46,7 +64,12 @@ async function performSlotGeneration(params){
                 if(overPrice!=null && overPrice!=='') price = overPrice;
               }
             }
-          if(price==null) { skippedNoPrice++; continue; }
+          if(price==null) { 
+            skippedNoPrice++; 
+            skippedByHour[hour]++;
+            console.log(`⏭️  Skipped slot at ${hour}:${minute.toString().padStart(2,'0')} (dur=${dur}min) - NO PRICE`);
+            continue; 
+          }
           let baseComparisonPrice;
           if(dur===60 && singleDayPricing?.['30']) baseComparisonPrice = singleDayPricing['30']*2;
           if(dur===120){
@@ -62,6 +85,13 @@ async function performSlotGeneration(params){
             }
           }
           constructed++;
+          hourlyCount[hour]++;  // Track this hour
+          
+          // Log detail for evening hours (16-23) to track construction
+          if(hour >= 16) {
+            console.log(`✅ Constructed slot #${constructed}: ${hour}:${minute.toString().padStart(2,'0')}-${end.getUTCHours()}:${end.getUTCMinutes().toString().padStart(2,'0')} (dur=${dur}min, price=₹${price}, band=${band})`);
+          }
+          
           if(constructed > hardCap){
             console.warn('performSlotGeneration hard cap reached; stopping early', { hardCap });
             day = new Date(to.getTime()+86400000); // break outer loops
@@ -92,7 +122,7 @@ async function performSlotGeneration(params){
               turf: owner.turf || null,
               unit: unitRef || undefined,
               sportType,
-              metadata: { sport: sportType }, // Add metadata to match SlotRule structure
+              metadata: { sport: sportType, category: category }, // Add metadata to match SlotRule structure
               date: startOfDay(start),
               startTime: start,
               endTime: end,
@@ -107,27 +137,63 @@ async function performSlotGeneration(params){
               try {
                 const inserted = await Slot.insertMany(docsBuffer, { ordered:false });
                 insertedCount += inserted.length;
+                
+                // Track which hours were successfully inserted
+                docsBuffer.forEach(doc => {
+                  const slotHour = new Date(doc.startTime).getUTCHours();
+                  insertedByHour[slotHour] = (insertedByHour[slotHour] || 0) + 1;
+                });
+                
+                console.log(`✅ Batch inserted ${inserted.length} slots successfully`);
               } catch(e){
                 if(e?.writeErrors){
                   console.error(`\n🚨 BATCH INSERT ERRORS (${e.writeErrors.length} errors):` );
-                  e.writeErrors.slice(0, 3).forEach((we, idx)=> {
-                    console.error(`Error ${idx+1}:`, {
-                      code: we.err?.code,
-                      message: we.err?.errmsg || we.errmsg,
-                      document: we.err?.op || we.op
-                    });
-                    if(we.err?.code===11000 || we.code===11000) dupCount++; 
-                    else otherErrors++;
+                  
+                  // Count error types
+                  let batchDupCount = 0;
+                  let batchOtherCount = 0;
+                  
+                  e.writeErrors.slice(0, 5).forEach((we, idx)=> {
+                    const isDup = we.err?.code === 11000 || we.code === 11000;
+                    if (isDup) {
+                      batchDupCount++;
+                      // Extract duplicate details
+                      const doc = we.err?.op || we.op;
+                      console.error(`\n🔍 Duplicate Error ${idx+1}:`);
+                      console.error('  Date:', doc?.date?.toISOString()?.split('T')[0]);
+                      console.error('  Start Time:', doc?.startTime?.toISOString());
+                      console.error('  Time:', new Date(doc?.startTime).toISOString().substr(11, 8));
+                      console.error('  Duration:', doc?.durationMinutes, 'mins');
+                      console.error('  Price:', doc?.price);
+                      console.error('  Unit:', doc?.unit);
+                      console.error('  Sport:', doc?.sportType || doc?.metadata?.sport);
+                      console.error('\n  🔧 This slot ALREADY EXISTS in database!');
+                      console.error('  💡 Need to delete old slot before inserting new one.');
+                    } else {
+                      batchOtherCount++;
+                      console.error(`\nError ${idx+1}:`, {
+                        code: we.err?.code || we.code,
+                        message: we.err?.errmsg || we.errmsg
+                      });
+                    }
                   });
-                  if(e.writeErrors.length > 3) {
-                    console.error(`... and ${e.writeErrors.length - 3} more errors`);
+                  
+                  if(e.writeErrors.length > 5) {
+                    console.error(`\n... and ${e.writeErrors.length - 5} more errors`);
+                    // Count remaining errors
+                    e.writeErrors.slice(5).forEach(we => {
+                      if (we.err?.code === 11000 || we.code === 11000) batchDupCount++;
+                      else batchOtherCount++;
+                    });
                   }
-                  // Log actual error type
-                  console.error('\n📋 Error breakdown:', {
-                    totalErrors: e.writeErrors.length,
-                    firstErrorType: e.writeErrors[0]?.constructor?.name,
-                    hasErrProp: !!e.writeErrors[0]?.err,
-                    errorKeys: Object.keys(e.writeErrors[0] || {})
+                  
+                  dupCount += batchDupCount;
+                  otherErrors += batchOtherCount;
+                  
+                  console.error('\n📊 Batch error summary:', {
+                    duplicates: batchDupCount,
+                    otherErrors: batchOtherCount,
+                    total: e.writeErrors.length
                   });
                 } else { 
                   console.error('❌ performSlotGeneration batch insert error:', e.message); 
@@ -145,27 +211,63 @@ async function performSlotGeneration(params){
     try {
       const inserted = await Slot.insertMany(docsBuffer, { ordered:false });
       insertedCount += inserted.length;
+      
+      // Track final batch by hour
+      docsBuffer.forEach(doc => {
+        const slotHour = new Date(doc.startTime).getHours();
+        insertedByHour[slotHour] = (insertedByHour[slotHour] || 0) + 1;
+      });
+      
+      console.log(`✅ Final batch inserted ${inserted.length} slots`);
     } catch(e){
       if(e?.writeErrors){
         console.error(`\n🚨 FINAL BATCH INSERT ERRORS (${e.writeErrors.length} errors):`);
-        e.writeErrors.slice(0, 3).forEach((we, idx)=> {
-          console.error(`Error ${idx+1}:`, {
-            code: we.err?.code,
-            message: we.err?.errmsg || we.errmsg,
-            document: we.err?.op || we.op
-          });
-          if(we.err?.code===11000 || we.code===11000) dupCount++; 
-          else otherErrors++;
+        
+        // Count error types
+        let finalDupCount = 0;
+        let finalOtherCount = 0;
+        
+        e.writeErrors.slice(0, 5).forEach((we, idx)=> {
+          const isDup = we.err?.code === 11000 || we.code === 11000;
+          if (isDup) {
+            finalDupCount++;
+            // Extract duplicate details
+            const doc = we.err?.op || we.op;
+            console.error(`\n🔍 Duplicate Error ${idx+1}:`);
+            console.error('  Date:', doc?.date?.toISOString()?.split('T')[0]);
+            console.error('  Start Time:', doc?.startTime?.toISOString());
+            console.error('  Time:', new Date(doc?.startTime).toISOString().substr(11, 8));
+            console.error('  Duration:', doc?.durationMinutes, 'mins');
+            console.error('  Price:', doc?.price);
+            console.error('  Unit:', doc?.unit);
+            console.error('  Sport:', doc?.sportType || doc?.metadata?.sport);
+            console.error('\n  🔧 This slot ALREADY EXISTS in database!');
+            console.error('  💡 Need to delete old slot before inserting new one.');
+          } else {
+            finalOtherCount++;
+            console.error(`\nError ${idx+1}:`, {
+              code: we.err?.code || we.code,
+              message: we.err?.errmsg || we.errmsg
+            });
+          }
         });
-        if(e.writeErrors.length > 3) {
-          console.error(`... and ${e.writeErrors.length - 3} more errors`);
+        
+        if(e.writeErrors.length > 5) {
+          console.error(`\n... and ${e.writeErrors.length - 5} more errors`);
+          // Count remaining errors
+          e.writeErrors.slice(5).forEach(we => {
+            if (we.err?.code === 11000 || we.code === 11000) finalDupCount++;
+            else finalOtherCount++;
+          });
         }
-        // Log actual error type
-        console.error('\n📋 Error breakdown:', {
-          totalErrors: e.writeErrors.length,
-          firstErrorType: e.writeErrors[0]?.constructor?.name,
-          hasErrProp: !!e.writeErrors[0]?.err,
-          errorKeys: Object.keys(e.writeErrors[0] || {})
+        
+        dupCount += finalDupCount;
+        otherErrors += finalOtherCount;
+        
+        console.error('\n📊 Final batch error summary:', {
+          duplicates: finalDupCount,
+          otherErrors: finalOtherCount,
+          total: e.writeErrors.length
         });
       } else { 
         console.error('❌ performSlotGeneration final batch error:', e.message);
@@ -181,6 +283,61 @@ async function performSlotGeneration(params){
     skippedNoPrice,
     otherErrors
   });
+  // Log hourly distribution
+  console.log('\n� DETAILED HOURLY BREAKDOWN:');
+  console.log('='.repeat(70));
+  console.log('Hour    | Constructed | Inserted | Skipped | Status');
+  console.log('-'.repeat(70));
+  
+  let totalEveningConstructed = 0;
+  let totalEveningInserted = 0;
+  let totalEveningSkipped = 0;
+  
+  for(let h=0; h<24; h++) {
+    const cons = hourlyCount[h] || 0;
+    const ins = insertedByHour[h] || 0;
+    const skip = skippedByHour[h] || 0;
+    const hourStr = String(h).padStart(2, '0') + ':00';
+    
+    let status = '';
+    if(cons === 0) status = '⚠️  ZERO';
+    else if(ins === 0 && cons > 0) status = '❌ NOT INSERTED';
+    else if(ins < cons) status = '⚠️  PARTIAL';
+    else status = '✅ OK';
+    
+    console.log(`${hourStr}   | ${String(cons).padStart(11)} | ${String(ins).padStart(8)} | ${String(skip).padStart(7)} | ${status}`);
+    
+    // Track evening hours (18-23)
+    if(h >= 18 && h < 24) {
+      totalEveningConstructed += cons;
+      totalEveningInserted += ins;
+      totalEveningSkipped += skip;
+    }
+  }
+  
+  console.log('='.repeat(70));
+  console.log('\n🌆 EVENING HOURS (18:00-23:59) SUMMARY:');
+  console.log('  Constructed: ' + totalEveningConstructed);
+  console.log('  Inserted:    ' + totalEveningInserted);
+  console.log('  Skipped:     ' + totalEveningSkipped);
+  
+  if(totalEveningConstructed === 0) {
+    console.error('\n🚨 CRITICAL: NO evening slots were constructed!');
+    console.error('  This means the generation loop is NOT creating slots for hours 18-23.');
+    console.error('  Check pricing logic or time boundaries.');
+  } else if(totalEveningInserted === 0) {
+    console.error('\n🚨 CRITICAL: Evening slots were CONSTRUCTED but NOT INSERTED!');
+    console.error('  Constructed: ' + totalEveningConstructed);
+    console.error('  This suggests insertion failures (duplicates or validation errors).');
+  } else if(totalEveningInserted < totalEveningConstructed) {
+    console.warn('\n⚠️  WARNING: Partial evening slot insertion!');
+    console.warn('  Constructed: ' + totalEveningConstructed);
+    console.warn('  Inserted: ' + totalEveningInserted);
+    console.warn('  Missing: ' + (totalEveningConstructed - totalEveningInserted));
+  } else {
+    console.log('\n✅ SUCCESS: All evening slots inserted successfully!');
+  }
+  
   
   return { insertedCount, dupCount, skippedNoPrice, otherErrors, constructed };
 }

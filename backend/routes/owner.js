@@ -86,6 +86,10 @@ router.get('/slot-rules/evaluate', slotController.evaluate);
 router.post('/slots/sync-from-rules', authenticate, slotController.syncSlotsFromRules);
 router.post('/slots/reset-for-date', authenticate, slotController.resetSlotsForDate); // public evaluation (optional auth)
 
+// Archive endpoints for slot history
+router.post('/slots/archive-old', authenticate, slotController.archiveOldSlots);
+router.get('/slots/history', authenticate, slotController.getSlotHistory);
+
 // Category pricing configuration (flexible time categories)
 router.get('/category-pricing', authenticate, categoryPricingController.getCategoryPricing);
 router.post('/category-pricing', authenticate, categoryPricingController.updateCategoryPricing);

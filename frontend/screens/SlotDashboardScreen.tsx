@@ -32,7 +32,7 @@ const SlotDashboardScreen: React.FC = () => {
   const toast = useToast();
   const [mode, setMode] = useState<Mode>('today');
   const [loading, setLoading] = useState(true);
-  const [rules, setRules] = useState<any[]>([]);
+  const [slots, setSlots] = useState<any[]>([]); // Changed from rules to slots
   const [layoutUnits, setLayoutUnits] = useState<any[]>([]);
   const [selectedSport, setSelectedSport] = useState<string>('all');
   const [sentSports, setSentSports] = useState<string[]>([]); // Sports that have been sent from CreateSlots
@@ -186,10 +186,64 @@ const SlotDashboardScreen: React.FC = () => {
         }
       }
       
-      // Load rules
-      const rulesRes = await SlotsService.listRules();
-      if (rulesRes.data?.rules) {
-        setRules(rulesRes.data.rules);
+      // Load actual Slot documents for today (production-ready)
+      console.log('\n🔵 ========== LOADING DASHBOARD DATA ==========');
+      console.log('📅 Date:', todayISO);
+      console.log('🔍 API Call: GET /owner/slots?date=' + todayISO);
+      
+      // Check auth token
+      const token = await AsyncStorage.getItem('authToken');
+      const userRole = await AsyncStorage.getItem('userRole');
+      console.log('🔑 Auth Status:');
+      console.log('  Token exists:', token ? 'YES (' + token.substring(0, 20) + '...)' : 'NO');
+      console.log('  User role:', userRole || 'UNKNOWN');
+      
+      const slotsRes = await SlotsService.listSlots({ date: todayISO });
+      
+      console.log('\n📊 RAW API RESPONSE:');
+      console.log('  Success:', slotsRes.data?.success);
+      console.log('  Total Slots:', slotsRes.data?.slots?.length || 0);
+      
+      if (slotsRes.data?.slots) {
+        const loadedSlots = slotsRes.data.slots;
+        
+        // Detailed breakdown
+        console.log('\n📋 SLOT BREAKDOWN:');
+        const bySport: Record<string, any> = {};
+        loadedSlots.forEach((s: any) => {
+          const sport = s.metadata?.sport || s.sportType || 'unknown';
+          if (!bySport[sport]) {
+            bySport[sport] = { total: 0, available: 0, booked: 0, closed: 0, reserved: 0 };
+          }
+          bySport[sport].total++;
+          if (s.status === 'available') bySport[sport].available++;
+          if (s.status === 'booked') bySport[sport].booked++;
+          if (s.status === 'closed') bySport[sport].closed++;
+          if (s.status === 'reserved') bySport[sport].reserved++;
+        });
+        
+        Object.keys(bySport).forEach(sport => {
+          const stats = bySport[sport];
+          console.log(`  ${sport}:`, 
+            `${stats.total} total`,
+            `(${stats.available} available,`,
+            `${stats.booked} booked,`,
+            `${stats.closed} closed,`,
+            `${stats.reserved} reserved)`
+          );
+        });
+        
+        // Sample slots
+        console.log('\n🔍 SAMPLE SLOTS (first 3):');
+        loadedSlots.slice(0, 3).forEach((s: any, i: number) => {
+          const time = new Date(s.startTime).toLocaleTimeString();
+          console.log(`  ${i + 1}. ${s.metadata?.sport || s.sportType} - ${time} - ₹${s.price} - ${s.status}`);
+        });
+        
+        setSlots(loadedSlots);
+        console.log('\n✅ Slots stored in state:', loadedSlots.length);
+      } else {
+        console.log('\n❌ No slots data in response!');
       }
       
       // Load units for sport filtering
@@ -203,82 +257,95 @@ const SlotDashboardScreen: React.FC = () => {
         setLayoutUnits(unitsRes.data.units);
       }
       
-    } catch (error) {
-      console.error('Error loading dashboard data:', error);
+    } catch (error: any) {
+      console.error('\n❌ ========== ERROR LOADING DASHBOARD ==========');
+      console.error('Error type:', error.constructor.name);
+      console.error('Error message:', error.message);
+      if (error.response) {
+        console.error('API Response Status:', error.response.status);
+        console.error('API Response Data:', JSON.stringify(error.response.data, null, 2));
+      }
+      if (error.request) {
+        console.error('Request made but no response');
+      }
       toast?.show('Error loading dashboard', { kind: 'error' });
     } finally {
       setLoading(false);
     }
   };
 
-  // Filter rules for today
-  const todayRules = rules.filter(r => {
-    const startDate = new Date(r.date_start);
-    const endDate = new Date(r.date_end);
-    const today = new Date(todayISO);
+  // Filter slots for today (actual slot documents, not rules)
+  const todaySlots = React.useMemo(() => {
+    console.log('\n🔵 ========== FILTERING SLOTS ==========');
+    console.log('📊 Total slots in state:', slots.length);
+    console.log('🎯 Selected sport filter:', selectedSport);
     
-    // Check if rule applies to today
-    if (startDate > today || endDate < today) return false;
-    
-    // Check day of week bitmask
-    const dayBit = 1 << (todayDowIndex - 1);
-    if ((r.days_of_week & dayBit) === 0) return false;
-    
-    // Check exclusions
-    if (r.exclusions?.some((ex: any) => new Date(ex).toISOString().slice(0, 10) === todayISO)) return false;
-    
-    // Filter by selected sport
-    if (selectedSport !== 'all') {
-      const ruleSport = r.metadata?.sport?.toLowerCase() || 'football';
-      console.log('Rule sport check:', { ruleId: r._id, ruleSport, selectedSport, metadata: r.metadata });
-      if (ruleSport !== selectedSport.toLowerCase()) return false;
-    }
-    
-    // REMOVED: Only show rules for sports that have been sent
-    // This was filtering out all rules when sentSports was empty
-    // if (sentSports.length > 0) {
-    //   const ruleSport = r.metadata?.sport?.toLowerCase() || 'football';
-    //   if (!sentSports.includes(ruleSport)) return false;
-    // }
-    
-    return true;
-  });
-
-  // Calculate statistics
-  const priceRules = todayRules.filter(r => r.action === 'PRICE');
-  const closeRules = todayRules.filter(r => r.action === 'CLOSE');
-  
-  // Calculate total priced slots (considering time ranges and units)
-  const calculateSlotCount = (rules: any[]) => {
-    let totalHalfHours = 0;
-    rules.forEach(rule => {
-      const ranges = rule.time_ranges && rule.time_ranges.length > 0 
-        ? rule.time_ranges 
-        : [{ start: '00:00', end: '24:00' }];
+    const filtered = slots.filter(s => {
+      // Slots are already filtered by date from backend query
+      // Just need to filter by sport
+      if (selectedSport !== 'all') {
+        const slotSport = s.metadata?.sport?.toLowerCase() || s.sportType?.toLowerCase() || 'football';
+        if (slotSport !== selectedSport.toLowerCase()) return false;
+      }
       
-      ranges.forEach((tr: any) => {
-        const [sh, sm] = tr.start.split(':').map(Number);
-        const [eh, em] = tr.end.split(':').map(Number);
-        const startIdx = sh * 2 + (sm >= 30 ? 1 : 0);
-        const endIdx = eh * 2 + (em > 0 ? (em >= 30 ? 1 : 0) : 0);
-        totalHalfHours += (endIdx - startIdx);
-      });
+      return true;
     });
-    return totalHalfHours;
-  };
+    
+    console.log('✅ Filtered slots:', filtered.length);
+    console.log('📋 Breakdown by status:');
+    console.log('  Available:', filtered.filter(s => s.status === 'available').length);
+    console.log('  Booked:', filtered.filter(s => s.status === 'booked').length);
+    console.log('  Closed:', filtered.filter(s => s.status === 'closed').length);
+    console.log('  Reserved:', filtered.filter(s => s.status === 'reserved').length);
+    
+    return filtered;
+  }, [slots, selectedSport]);
 
-  const pricedSlotCount = calculateSlotCount(priceRules);
-  const closedSlotCount = calculateSlotCount(closeRules);
+  // Calculate statistics from actual slot documents (PRODUCTION-READY)
+  const availableSlots = React.useMemo(() => {
+    const result = todaySlots.filter(s => s.status === 'available' && s.price > 0);
+    console.log('\n🔵 ========== CALCULATING STATS ==========');
+    console.log('💰 Available (priced) slots:', result.length);
+    return result;
+  }, [todaySlots]);
+  
+  const bookedSlots = React.useMemo(() => {
+    const result = todaySlots.filter(s => s.status === 'booked');
+    console.log('📅 Booked slots:', result.length);
+    return result;
+  }, [todaySlots]);
+  
+  const closedSlots = React.useMemo(() => {
+    const result = todaySlots.filter(s => s.status === 'closed');
+    console.log('🚫 Closed slots:', result.length);
+    return result;
+  }, [todaySlots]);
+  
+  const pricedSlotCount = availableSlots.length + bookedSlots.length; // Total priced (available + booked)
+  const closedSlotCount = closedSlots.length;
+  const bookedSlotCount = bookedSlots.length;
+  
+  console.log('\n📊 FINAL STATS FOR DISPLAY:');
+  console.log('  Total Priced (available + booked):', pricedSlotCount);
+  console.log('  Closed:', closedSlotCount);
+  console.log('  Booked:', bookedSlotCount);
 
-  // Get unique prices
-  const uniquePrices = [...new Set(priceRules.map(r => r.price))].sort((a, b) => a - b);
+  // Get unique prices from all priced slots
+  const allPricedSlots = [...availableSlots, ...bookedSlots];
+  const uniquePrices = [...new Set(allPricedSlots.map(s => s.price))].filter(p => p > 0).sort((a, b) => a - b);
   const avgPrice = uniquePrices.length > 0 
     ? Math.round(uniquePrices.reduce((sum, p) => sum + p, 0) / uniquePrices.length) 
     : 0;
+  
+  // Count rules by price (for price breakdown display)
+  const priceRuleCounts = uniquePrices.reduce((acc, price) => {
+    acc[price] = allPricedSlots.filter(s => s.price === price).length;
+    return acc;
+  }, {} as Record<number, number>);
 
   // Get ALL sports from manage sports (layoutUnits) - always show all available sports
   const availableSports = React.useMemo(() => {
-    // Always show all sports from units (manage sports), not just sports with rules
+    // Always show all sports from units (manage sports), not just sports with slots
     if (Array.isArray(layoutUnits) && layoutUnits.length > 0) {
       const sportsFromUnits = [...new Set(layoutUnits.map(u => {
         const sport = u.sportId?.name || u.metadata?.sport || 'football';
@@ -289,15 +356,15 @@ const SlotDashboardScreen: React.FC = () => {
       return sportsFromUnits;
     }
     
-    // Fallback: if no units, show sports from existing rules
-    const sportsFromRules = [...new Set(todayRules.map(r => {
-      const sport = r.metadata?.sport?.toLowerCase() || 'football';
+    // Fallback: if no units, show sports from existing slots
+    const sportsFromSlots = [...new Set(todaySlots.map(s => {
+      const sport = s.metadata?.sport?.toLowerCase() || s.sportType?.toLowerCase() || 'football';
       return sport;
     }))];
     
-    console.log('Fallback: Available sports from rules:', sportsFromRules);
-    return sportsFromRules.length > 0 ? sportsFromRules : ['football'];
-  }, [layoutUnits, todayRules]);
+    console.log('Fallback: Available sports from slots:', sportsFromSlots);
+    return sportsFromSlots.length > 0 ? sportsFromSlots : ['football'];
+  }, [layoutUnits, todaySlots]);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
@@ -382,8 +449,8 @@ const SlotDashboardScreen: React.FC = () => {
             })}</Text>
           </View>
 
-          {/* Empty State - Show when no rules exist for today */}
-          {todayRules.length === 0 && (
+          {/* Empty State - Show when no slots exist for today */}
+          {todaySlots.length === 0 && (
             <View style={styles.noDataCard}>
               <Text style={styles.noDataIcon}>📊</Text>
               <Text style={styles.noDataTitle}>No Slots Available</Text>
@@ -396,8 +463,8 @@ const SlotDashboardScreen: React.FC = () => {
             </View>
           )}
 
-          {/* Stats Cards - Only show if we have rules */}
-          {todayRules.length > 0 && (
+          {/* Stats Cards - Only show if we have slots */}
+          {todaySlots.length > 0 && (
           <>
           <View style={styles.statsGrid}>
             <View style={[styles.statCard, styles.statCardBlue]}>
@@ -429,11 +496,11 @@ const SlotDashboardScreen: React.FC = () => {
 
             <View style={[styles.statCard, styles.statCardPurple]}>
               <View style={styles.statIcon}>
-                <Text style={styles.statIconText}>🎯</Text>
+                <Text style={styles.statIconText}>📅</Text>
               </View>
-              <Text style={styles.statValue}>{priceRules.length}</Text>
-              <Text style={styles.statLabel}>Price Rules</Text>
-              <Text style={styles.statSubLabel}>Active today</Text>
+              <Text style={styles.statValue}>{bookedSlotCount}</Text>
+              <Text style={styles.statLabel}>Booked Slots</Text>
+              <Text style={styles.statSubLabel}>By users</Text>
             </View>
           </View>
 
@@ -443,28 +510,27 @@ const SlotDashboardScreen: React.FC = () => {
               <Text style={styles.sectionTitle}>Price Breakdown</Text>
               <View style={styles.priceList}>
                 {uniquePrices.map((price, idx) => {
-                  const count = priceRules.filter(r => r.price === price).length;
+                  const count = priceRuleCounts[price] || 0;
+                  const slotsWithPrice = allPricedSlots.filter(s => s.price === price);
+                  const availableCount = slotsWithPrice.filter(s => s.status === 'available').length;
+                  const bookedCount = slotsWithPrice.filter(s => s.status === 'booked').length;
+                  
                   return (
                     <TouchableOpacity 
                       key={idx} 
                       style={styles.priceItem}
                       onPress={() => {
-                        // Find all rules with this price and show time ranges
-                        const rules = priceRules.filter(r => r.price === price);
-                        const timeInfo = rules.map(r => {
-                          if (r.time_ranges?.length > 0) {
-                            return r.time_ranges.map((tr: any) => `${tr.start}-${tr.end}`).join(', ');
-                          }
-                          return 'All day';
-                        }).join(' | ');
-                        toast?.show(`₹${price}/hr: ${timeInfo}`, { kind: 'info', duration: 4000 });
+                        toast?.show(
+                          `₹${price}/hr: ${count} slots (${availableCount} available, ${bookedCount} booked)`, 
+                          { kind: 'info', duration: 4000 }
+                        );
                       }}
                     >
                       <View style={styles.priceItemLeft}>
                         <View style={[styles.priceDot, { backgroundColor: getPriceColor(idx) }]} />
                         <Text style={styles.priceItemPrice}>₹{price}/hour</Text>
                       </View>
-                      <Text style={styles.priceItemCount}>{count} rule{count > 1 ? 's' : ''}</Text>
+                      <Text style={styles.priceItemCount}>{count} slot{count > 1 ? 's' : ''}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -475,7 +541,7 @@ const SlotDashboardScreen: React.FC = () => {
           {/* Timeline Visual */}
           <View style={styles.timelineSection}>
             <Text style={styles.sectionTitle}>24-Hour Timeline</Text>
-            <Text style={styles.sectionSubtitle}>Green = Priced | Red = Closed | Gray = Not Set</Text>
+            <Text style={styles.sectionSubtitle}>Green = Available | Purple = Booked | Red = Closed | Gray = Not Set</Text>
             
             <View style={styles.timeline}>
               {Array.from({ length: 48 }, (_, idx) => {
@@ -483,61 +549,37 @@ const SlotDashboardScreen: React.FC = () => {
                 const minute = (idx % 2) * 30;
                 const timeStr = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
                 
-                // Check if this slot is priced or closed
+                // Find actual slot for this time from slot documents
+                const slot = todaySlots.find(s => {
+                  const slotDate = new Date(s.startTime);
+                  const slotHour = slotDate.getHours();
+                  const slotMinute = slotDate.getMinutes();
+                  return slotHour === hour && slotMinute === minute;
+                });
+                
+                // Determine status and price from actual slot
                 let status = 'empty';
                 let price = 0;
                 
-                // Check close rules first (higher priority)
-                for (const rule of closeRules) {
-                  const ranges = rule.time_ranges?.length > 0 
-                    ? rule.time_ranges 
-                    : [{ start: '00:00', end: '24:00' }];
-                  
-                  for (const tr of ranges) {
-                    const [sh, sm] = tr.start.split(':').map(Number);
-                    const [eh, em] = tr.end.split(':').map(Number);
-                    const startIdx = sh * 2 + (sm >= 30 ? 1 : 0);
-                    const endIdx = eh * 2 + (em > 0 ? (em >= 30 ? 1 : 0) : 0);
-                    
-                    if (idx >= startIdx && idx < endIdx) {
-                      status = 'closed';
-                      break;
-                    }
-                  }
-                  if (status === 'closed') break;
+                if (slot) {
+                  status = slot.status; // 'available', 'booked', 'closed', 'reserved'
+                  price = slot.price || 0;
                 }
                 
-                // Check price rules if not closed
-                if (status !== 'closed') {
-                  for (const rule of priceRules) {
-                    const ranges = rule.time_ranges?.length > 0 
-                      ? rule.time_ranges 
-                      : [{ start: '00:00', end: '24:00' }];
-                    
-                    for (const tr of ranges) {
-                      const [sh, sm] = tr.start.split(':').map(Number);
-                      const [eh, em] = tr.end.split(':').map(Number);
-                      const startIdx = sh * 2 + (sm >= 30 ? 1 : 0);
-                      const endIdx = eh * 2 + (em > 0 ? (em >= 30 ? 1 : 0) : 0);
-                      
-                      if (idx >= startIdx && idx < endIdx) {
-                        status = 'priced';
-                        price = rule.price;
-                        break;
-                      }
-                    }
-                    if (status === 'priced') break;
+                // Determine background color based on ACTUAL STATUS
+                let bgColor = '#17364d'; // default empty (gray)
+                if (slot) {
+                  if (slot.status === 'booked') {
+                    bgColor = '#9c27b0'; // purple for booked
+                  } else if (slot.status === 'closed') {
+                    bgColor = '#ef5350'; // red for closed
+                  } else if (slot.status === 'available' && slot.price > 0) {
+                    // Different colors for different price ranges
+                    const priceIndex = uniquePrices.indexOf(slot.price);
+                    bgColor = getPriceColor(priceIndex);
+                  } else if (slot.status === 'reserved') {
+                    bgColor = '#ff9800'; // orange for reserved (pending payment)
                   }
-                }
-                
-                // Determine background color based on price
-                let bgColor = '#17364d'; // default empty
-                if (status === 'closed') {
-                  bgColor = '#ef5350'; // red for closed
-                } else if (status === 'priced' && price > 0) {
-                  // Different colors for different price ranges
-                  const priceIndex = uniquePrices.indexOf(price);
-                  bgColor = getPriceColor(priceIndex);
                 }
                 
                 return (
@@ -548,10 +590,16 @@ const SlotDashboardScreen: React.FC = () => {
                       { backgroundColor: bgColor },
                     ]}
                     onPress={() => {
-                      if (status === 'priced') {
-                        toast?.show(`${timeStr}: ₹${price}/hr`, { kind: 'info' });
-                      } else if (status === 'closed') {
-                        toast?.show(`${timeStr}: Closed`, { kind: 'info' });
+                      if (slot) {
+                        if (slot.status === 'booked') {
+                          toast?.show(`${timeStr}: Booked - ₹${price}/hr`, { kind: 'info' });
+                        } else if (slot.status === 'available') {
+                          toast?.show(`${timeStr}: Available - ₹${price}/hr`, { kind: 'info' });
+                        } else if (slot.status === 'closed') {
+                          toast?.show(`${timeStr}: Closed`, { kind: 'info' });
+                        } else if (slot.status === 'reserved') {
+                          toast?.show(`${timeStr}: Reserved - ₹${price}/hr`, { kind: 'info' });
+                        }
                       }
                     }}
                   >
@@ -589,16 +637,44 @@ const SlotDashboardScreen: React.FC = () => {
             </TouchableOpacity>
           </View>
 
-          {/* Booked Slots - Placeholder */}
+          {/* Booked Slots - Real Data */}
           <View style={styles.bookedCard}>
             <Text style={styles.sectionTitle}>📅 Booked Slots</Text>
-            <Text style={styles.sectionSubtitle}>User bookings will appear here</Text>
-            <View style={styles.emptyBookings}>
-              <Text style={styles.emptyBookingsText}>🏀 No bookings yet for today</Text>
-              <Text style={styles.emptyBookingsSubtext}>
-                When users book slots, they'll be highlighted in the timeline above
-              </Text>
-            </View>
+            <Text style={styles.sectionSubtitle}>
+              {bookedSlots.length > 0 
+                ? `${bookedSlots.length} slot${bookedSlots.length > 1 ? 's' : ''} booked by users` 
+                : 'User bookings will appear here'}
+            </Text>
+            {bookedSlots.length > 0 ? (
+              <View style={styles.bookingsList}>
+                {bookedSlots.slice(0, 5).map((slot, idx) => {
+                  const startTime = new Date(slot.startTime);
+                  const timeStr = startTime.toLocaleTimeString('en-US', { 
+                    hour: 'numeric', 
+                    minute: '2-digit',
+                    hour12: true 
+                  });
+                  return (
+                    <View key={slot._id || idx} style={styles.bookingItem}>
+                      <Text style={styles.bookingTime}>🕐 {timeStr}</Text>
+                      <Text style={styles.bookingPrice}>₹{slot.price}</Text>
+                    </View>
+                  );
+                })}
+                {bookedSlots.length > 5 && (
+                  <Text style={styles.bookingsMore}>
+                    +{bookedSlots.length - 5} more bookings
+                  </Text>
+                )}
+              </View>
+            ) : (
+              <View style={styles.emptyBookings}>
+                <Text style={styles.emptyBookingsText}>🏀 No bookings yet for today</Text>
+                <Text style={styles.emptyBookingsSubtext}>
+                  When users book slots, they'll be highlighted in purple on the timeline
+                </Text>
+              </View>
+            )}
           </View>
           </>
           )}
@@ -817,21 +893,33 @@ const SlotDashboardScreen: React.FC = () => {
   // Handler to save discount configuration
   async function handleSaveDiscount() {
     try {
+      console.log('🔵 ========== SAVE & APPLY CLICKED ==========');
+      console.log('📊 Discount Config:', JSON.stringify(discountConfig, null, 2));
+      
       setSavingDiscount(true);
       
       // Save to AsyncStorage
+      console.log('💾 Saving to AsyncStorage...');
       await AsyncStorage.setItem('categoryPricing', JSON.stringify(discountConfig));
+      console.log('✅ Saved to AsyncStorage');
       
       // Send to backend
-      await SlotsService.saveCategoryDiscounts(discountConfig);
+      console.log('🌐 Sending to backend: /owner/slots/category-discounts');
+      console.log('📦 Payload:', discountConfig);
+      const response = await SlotsService.saveCategoryDiscounts(discountConfig);
+      console.log('✅ Backend response:', response);
       
       toast.show('✅ Pricing updated successfully!', { kind: 'success' });
       setShowDiscountModal(false);
       
       // Reload dashboard to reflect changes
+      console.log('🔄 Reloading dashboard data...');
       await loadData();
+      console.log('✅ Dashboard reloaded');
+      console.log('🔵 ========================================\n');
     } catch (error) {
-      console.error('Error saving discount config:', error);
+      console.error('❌ Error saving discount config:', error);
+      console.error('Full error:', JSON.stringify(error, null, 2));
       toast.show('❌ Failed to save pricing', { kind: 'error' });
     } finally {
       setSavingDiscount(false);
@@ -1181,6 +1269,37 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     borderWidth: 1,
     borderColor: '#275372',
+  },
+  bookingsList: {
+    marginTop: 12,
+  },
+  bookingItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#0a1929',
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 8,
+    borderLeftWidth: 3,
+    borderLeftColor: '#9c27b0',
+  },
+  bookingTime: {
+    color: '#e1f5fe',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  bookingPrice: {
+    color: '#4caf50',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  bookingsMore: {
+    color: '#90a4ae',
+    fontSize: 13,
+    textAlign: 'center',
+    marginTop: 8,
+    fontStyle: 'italic',
   },
   emptyBookings: {
     alignItems: 'center',
