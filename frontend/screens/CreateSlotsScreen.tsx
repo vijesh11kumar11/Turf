@@ -803,16 +803,48 @@ const CreateSlotsScreen: React.FC = () => {
           const [eh,em]=istEnd.split(':').map(Number);
           const startIdx = sh*2 + (sm>=30?1:0);
           const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
-          for(let i=startIdx; i<endIdx && i<HALF_SEGMENTS; i++){
-            if(!base[i].multiSportData) base[i].multiSportData = {};
-            if(!base[i].multiSportData![sportName]) {
-              base[i].multiSportData![sportName] = { status: 'open' };
+          
+          // Handle midnight wrap-around (e.g., 11 PM - 2 AM)
+          if(endIdx <= startIdx) {
+            // Apply from startIdx to end of day
+            for(let i=startIdx; i<HALF_SEGMENTS; i++){
+              if(!base[i].multiSportData) base[i].multiSportData = {};
+              if(!base[i].multiSportData![sportName]) {
+                base[i].multiSportData![sportName] = { status: 'open' };
+              }
+              if(r.action==='CLOSE') {
+                base[i].multiSportData![sportName].status='closed';
+              } else if(r.action==='PRICE' && base[i].multiSportData![sportName].status!=='closed') {
+                base[i].multiSportData![sportName].status='priced';
+                base[i].multiSportData![sportName].price=r.price;
+              }
             }
-            if(r.action==='CLOSE') {
-              base[i].multiSportData![sportName].status='closed';
-            } else if(r.action==='PRICE' && base[i].multiSportData![sportName].status!=='closed') {
-              base[i].multiSportData![sportName].status='priced';
-              base[i].multiSportData![sportName].price=r.price;
+            // Apply from start of day to endIdx
+            for(let i=0; i<=endIdx && i<HALF_SEGMENTS; i++){
+              if(!base[i].multiSportData) base[i].multiSportData = {};
+              if(!base[i].multiSportData![sportName]) {
+                base[i].multiSportData![sportName] = { status: 'open' };
+              }
+              if(r.action==='CLOSE') {
+                base[i].multiSportData![sportName].status='closed';
+              } else if(r.action==='PRICE' && base[i].multiSportData![sportName].status!=='closed') {
+                base[i].multiSportData![sportName].status='priced';
+                base[i].multiSportData![sportName].price=r.price;
+              }
+            }
+          } else {
+            // Normal range (no wrap-around)
+            for(let i=startIdx; i<=endIdx && i<HALF_SEGMENTS; i++){
+              if(!base[i].multiSportData) base[i].multiSportData = {};
+              if(!base[i].multiSportData![sportName]) {
+                base[i].multiSportData![sportName] = { status: 'open' };
+              }
+              if(r.action==='CLOSE') {
+                base[i].multiSportData![sportName].status='closed';
+              } else if(r.action==='PRICE' && base[i].multiSportData![sportName].status!=='closed') {
+                base[i].multiSportData![sportName].status='priced';
+                base[i].multiSportData![sportName].price=r.price;
+              }
             }
           }
         });
@@ -831,9 +863,25 @@ const CreateSlotsScreen: React.FC = () => {
           const [eh,em]=istEnd.split(':').map(Number);
           const startIdx = sh*2 + (sm>=30?1:0);
           const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
-          for(let i=startIdx; i<endIdx && i<HALF_SEGMENTS; i++){
-            if(r.action==='CLOSE') base[i].status='closed';
-            else if(r.action==='PRICE' && base[i].status!=='closed'){ base[i].status='priced'; base[i].price=r.price; }
+          
+          // Handle midnight wrap-around (e.g., 11 PM - 2 AM)
+          if(endIdx <= startIdx) {
+            // Apply from startIdx to end of day
+            for(let i=startIdx; i<HALF_SEGMENTS; i++){
+              if(r.action==='CLOSE') base[i].status='closed';
+              else if(r.action==='PRICE' && base[i].status!=='closed'){ base[i].status='priced'; base[i].price=r.price; }
+            }
+            // Apply from start of day to endIdx
+            for(let i=0; i<=endIdx && i<HALF_SEGMENTS; i++){
+              if(r.action==='CLOSE') base[i].status='closed';
+              else if(r.action==='PRICE' && base[i].status!=='closed'){ base[i].status='priced'; base[i].price=r.price; }
+            }
+          } else {
+            // Normal range (no wrap-around)
+            for(let i=startIdx; i<=endIdx && i<HALF_SEGMENTS; i++){
+              if(r.action==='CLOSE') base[i].status='closed';
+              else if(r.action==='PRICE' && base[i].status!=='closed'){ base[i].status='priced'; base[i].price=r.price; }
+            }
           }
         });
       });
@@ -841,7 +889,20 @@ const CreateSlotsScreen: React.FC = () => {
     
     // Apply staged changes (only in single sport mode, not All Sports)
     if(!isAllSportsMode) {
-      stagedToday.forEach(st=> {
+      // CRITICAL: Sort staged rules so base prices apply first, then category prices override them
+      // This prevents base price from overwriting category-specific prices
+      const sortedStaged = [...stagedToday].sort((a, b) => {
+        // Base prices first (category: 'base')
+        if (a.category === 'base' && b.category !== 'base') return -1;
+        if (a.category !== 'base' && b.category === 'base') return 1;
+        // Then CLOSE actions
+        if (a.action === 'CLOSE' && b.action !== 'CLOSE') return -1;
+        if (a.action !== 'CLOSE' && b.action === 'CLOSE') return 1;
+        // Category prices last (offpeak, morning, afternoon, evening)
+        return 0;
+      });
+      
+      sortedStaged.forEach(st=> {
         st.hours.forEach(i=> {
           const slot=base[i]; if(!slot) return;
           slot.pending = true;
@@ -953,16 +1014,35 @@ const CreateSlotsScreen: React.FC = () => {
         const [sh,sm]=istStart.split(':').map(Number);
         const [eh,em]=istEnd.split(':').map(Number);
         const s = toHalfIdx(sh,sm); const e = toHalfIdx(eh,em>0?em:0)+(em>0 && em<30?0:0);
-        for(let i=s;i<e && i<HALF_SEGMENTS;i++) hours.push(i);
+        
+        // Handle midnight wrap-around (e.g., IST "05:30-00:00" from UTC "00:00-18:30")
+        if(e <= s) {
+          // Add from start index to end of day
+          for(let i=s; i<HALF_SEGMENTS; i++) hours.push(i);
+          // Add from start of day to end index
+          for(let i=0; i<=e && i<HALF_SEGMENTS; i++) hours.push(i);
+        } else {
+          // Normal range (no wrap)
+          for(let i=s; i<=e && i<HALF_SEGMENTS; i++) hours.push(i);
+        }
       });
       if(!hours.length) return;
       const key = `${r.action}|${r.price||''}|${hours.sort((a,b)=>a-b).join('_')}`;
       if(!dedupMap[key]){
+        const uniqueHours = Array.from(new Set(hours)).sort((a,b)=>a-b);
         const contiguousGroups=(indices:number[])=> { const sorted=[...indices].sort((a,b)=>a-b); const groups:number[][]=[]; let cur:number[]=[]; sorted.forEach(n=> { if(!cur.length || n===cur[cur.length-1]+1) cur.push(n); else { groups.push(cur); cur=[n]; } }); if(cur.length) groups.push(cur); return groups; };
         const idxToLabel=(i:number)=> { const h=Math.floor(i/2); const m=i%2?30:0; const period=h<12?'AM':'PM'; const hr12=(h%12)||12; return `${hr12}${m?':'+m.toString().padStart(2,'0'):''} ${period}`; };
-        const labelRanges = contiguousGroups(hours).map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`);
-        const scopeLabel = r.action==='CLOSE'? `${labelRanges.join(', ')} Closed` : `${labelRanges.join(', ')} Price ₹${r.price}`;
-        dedupMap[key] = { id:r._id, hours:Array.from(new Set(hours)), action: r.action==='CLOSE'?'CLOSE':'PRICE', price: r.action==='PRICE'? r.price: undefined, scopeLabel, originalRuleId:r._id };
+        
+        // Special case: if all 48 slots (full day), show "All Day"
+        let scopeLabel;
+        if(uniqueHours.length === HALF_SEGMENTS) {
+          scopeLabel = r.action==='CLOSE'? 'All Day Closed' : `All Day Price ₹${r.price}`;
+        } else {
+          const labelRanges = contiguousGroups(uniqueHours).map(g=> `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`);
+          scopeLabel = r.action==='CLOSE'? `${labelRanges.join(', ')} Closed` : `${labelRanges.join(', ')} Price ₹${r.price}`;
+        }
+        
+        dedupMap[key] = { id:r._id, hours:uniqueHours, action: r.action==='CLOSE'?'CLOSE':'PRICE', price: r.action==='PRICE'? r.price: undefined, scopeLabel, originalRuleId:r._id };
       }
     });
     // Preserve existing pseudo OPEN entries (isPseudoOpen)

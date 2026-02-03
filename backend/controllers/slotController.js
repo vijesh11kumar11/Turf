@@ -1081,11 +1081,37 @@ exports.syncSlotsFromRules = async (req, res) => {
           const rangeQuery = { ...query };
           
           // Build startTime filter for this time range
-          // IMPORTANT: Use UTC time consistently, since slots are generated with setUTCHours
-          const rangeStart = new Date(dateStart);
+          // CRITICAL: IST timezone offset causes date boundary issues
+          // Slots are generated with date=IST_day but startTime=UTC_timestamp
+          // For IST (UTC+5:30), midnight is at UTC 18:30 of the PREVIOUS day
+          // So ranges like 18:30-23:59 need to use previous UTC day to match IST midnight-5:30am
+          
+          // Calculate which UTC day this time range belongs to
+          // IST day starts at UTC 18:30 of previous day and ends at UTC 18:30 of current day
+          // So: UTC 00:00-18:29 of dateStart = IST 05:30-23:59 of current day
+          //     UTC 18:30-23:59 of dateStart = IST 00:00-05:29 of NEXT day (wrong!)
+          //     UTC 18:30-23:59 of (dateStart-1) = IST 00:00-05:29 of current day (correct!)
+          
+          const IST_MIDNIGHT_UTC_HOUR = 18;
+          const IST_MIDNIGHT_UTC_MIN = 30;
+          
+          let baseDate = new Date(dateStart);
+          
+          // If time range starts before IST midnight in UTC (< 18:30), it's part of IST afternoon/evening
+          // If time range starts at/after IST midnight in UTC (>= 18:30), it's IST early morning and belongs to PREVIOUS UTC day
+          const isEarlyMorningIST = (startHour > IST_MIDNIGHT_UTC_HOUR) || 
+                                    (startHour === IST_MIDNIGHT_UTC_HOUR && startMin >= IST_MIDNIGHT_UTC_MIN);
+          
+          if(isEarlyMorningIST) {
+            // This range represents IST early morning (00:00-05:29), which maps to UTC 18:30-23:59 of PREVIOUS day
+            baseDate.setUTCDate(baseDate.getUTCDate() - 1);
+            console.log(`   🌙 Early morning IST range detected - using previous UTC day: ${baseDate.toISOString().split('T')[0]}`);
+          }
+          
+          const rangeStart = new Date(baseDate);
           rangeStart.setUTCHours(startHour, startMin, 0, 0);
           
-          const rangeEnd = new Date(dateStart);
+          const rangeEnd = new Date(baseDate);
           rangeEnd.setUTCHours(endHour, endMin, 0, 0);
           
           // If range crosses midnight (e.g., 23:00-01:00), handle specially
