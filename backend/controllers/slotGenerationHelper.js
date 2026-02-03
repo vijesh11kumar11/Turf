@@ -37,18 +37,30 @@ async function performSlotGeneration(params){
       for(const minute of minuteSteps){
         for(const dur of durations){
           if(dur===30 && minute===30) { /* allowed */ }
-          // Use UTC hours to avoid timezone shifts
-          const start = new Date(dayClone); 
-          start.setUTCHours(hour, minute, 0, 0);
+          // Convert IST hour to UTC hour for storage
+          // IST is UTC+5:30, so to get UTC from IST: subtract 330 minutes
+          const istMinutes = hour * 60 + minute;
+          const utcMinutes = istMinutes - 330;
+          
+          // Handle day wrap (negative UTC hours mean previous day)
+          const normalizedUtcMinutes = ((utcMinutes % 1440) + 1440) % 1440;
+          const utcHour = Math.floor(normalizedUtcMinutes / 60);
+          const utcMinute = normalizedUtcMinutes % 60;
+          
+          const start = new Date(dayClone);
+          // If UTC hour wrapped to previous day, adjust date
+          if (utcMinutes < 0) {
+            start.setUTCDate(start.getUTCDate() - 1);
+          }
+          start.setUTCHours(utcHour, utcMinute, 0, 0);
           const end = new Date(start.getTime()+ dur*60000);
           
-          // Allow slots to end exactly at midnight (00:00 next day) but not beyond
-          const nextDayMidnight = new Date(dayClone);
-          nextDayMidnight.setUTCDate(nextDayMidnight.getUTCDate() + 1);
-          nextDayMidnight.setUTCHours(0, 0, 0, 0);
+          // Check if slot extends past IST midnight (24:00 = next day 00:00 IST)
+          const endIstMinutes = istMinutes + dur;
+          if(endIstMinutes > 1440) continue; // don't extend past IST midnight
           
-          if(end.getTime() > nextDayMidnight.getTime()) continue; // don't extend past midnight
-          const band = start.getUTCHours() >= eveningHour ? 'evening':'day';
+          // Determine band based on IST hour, not UTC hour
+          const band = hour >= eveningHour ? 'evening':'day';
           let price;
           if(singleDayPricing) { price = singleDayPricing[String(dur)]; }
           else if(patternPricing) { price = patternPricing?.[dayType]?.[band]?.[String(dur)]; }
@@ -103,6 +115,8 @@ async function performSlotGeneration(params){
             
             // Determine sportType from unit details
             let sportType = 'football'; // default
+            let courtName = ''; // For logging/debugging
+            
             if(unitDetail){
               // Check if unit has sportId reference (from ManageSports)
               if(unitDetail.sportId && unitDetail.sportId.name){
@@ -112,10 +126,26 @@ async function performSlotGeneration(params){
               else if(unitDetail.metadata && unitDetail.metadata.sport){
                 sportType = unitDetail.metadata.sport.toLowerCase();
               }
+              
+              // Get court name for reference (not stored in Slot schema)
+              courtName = unitDetail.name || '';
             }
             
-            // Determine time category based on hour and minute
-            const category = getTimeCategory(hour, minute);
+            // Determine time category based on LOCAL/IST time (not UTC)
+            // Convert UTC time to local time for category determination
+            // For IST (UTC+5:30), we need to add 330 minutes to UTC time
+            const utcHour = start.getUTCHours();
+            const utcMinute = start.getUTCMinutes();
+            const utcTotalMinutes = utcHour * 60 + utcMinute;
+            // IST is 330 minutes ahead of UTC (UTC+5:30)
+            const istTotalMinutes = (utcTotalMinutes + 330) % 1440;
+            const istHour = Math.floor(istTotalMinutes / 60);
+            const istMinute = istTotalMinutes % 60;
+            const category = getTimeCategory(istHour, istMinute);
+            
+            // Convert to IST for date field to ensure slots are grouped by IST day, not UTC day
+            const IST_OFFSET = 5.5 * 60 * 60 * 1000; // UTC+5:30
+            const istStart = new Date(start.getTime() + IST_OFFSET);
             
             docsBuffer.push({
               owner: owner._id,
@@ -123,7 +153,7 @@ async function performSlotGeneration(params){
               unit: unitRef || undefined,
               sportType,
               metadata: { sport: sportType, category: category }, // Add metadata to match SlotRule structure
-              date: startOfDay(start),
+              date: startOfDay(istStart), // Use IST day instead of UTC day
               startTime: start,
               endTime: end,
               durationMinutes: dur,

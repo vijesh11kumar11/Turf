@@ -406,6 +406,7 @@ exports.listOwnerSlots = async (req,res) => {
       // Validate toDate - if invalid, default to 7 days from fromDate
       if (toDateRaw && !isNaN(toDateRaw.getTime())) {
         toDate = startOfDay(toDateRaw);
+        toDate.setDate(toDate.getDate() + 1); // Increment to next day for proper range
       } else {
         toDate = new Date(fromDate);
         toDate.setDate(toDate.getDate()+7);
@@ -731,9 +732,13 @@ exports.getCategoryPrices = async (req, res) => {
     console.log('[getCategoryPrices] 📝 Querying ACTUAL SLOTS for prices');
     console.log('[getCategoryPrices] 🔍 Query:', JSON.stringify(slotQuery, null, 2));
     
-    // Aggregate actual slot prices by category
-    const slots = await Slot.find(slotQuery).select('category price').lean();
+    // Aggregate actual slot prices by category - ONLY from 60-minute duration slots for accurate hourly pricing
+    const slots = await Slot.find(slotQuery).select('category price durationMinutes').lean();
     console.log(`[getCategoryPrices] ✅ Found ${slots.length} actual slots`);
+
+    // Filter to ONLY 60-minute slots for accurate hourly pricing
+    const hourlySlots = slots.filter(s => s.durationMinutes === 60);
+    console.log(`[getCategoryPrices] 🕐 Filtered to ${hourlySlots.length} 60-minute slots (ignoring 30min/120min for pricing)`);
 
     // Group by category and calculate average price (or most common price)
     const categoryPrices = {
@@ -743,7 +748,7 @@ exports.getCategoryPrices = async (req, res) => {
       evening: null
     };
 
-    // Count prices per category
+    // Count prices per category (from 60-min slots only)
     const categoryPriceMap = {
       offpeak: [],
       morning: [],
@@ -751,7 +756,7 @@ exports.getCategoryPrices = async (req, res) => {
       evening: []
     };
 
-    slots.forEach(slot => {
+    hourlySlots.forEach(slot => {
       const cat = slot.category;
       if (cat && categoryPriceMap[cat]) {
         categoryPriceMap[cat].push(slot.price);
@@ -764,7 +769,7 @@ exports.getCategoryPrices = async (req, res) => {
       if (prices.length > 0) {
         const avgPrice = Math.round(prices.reduce((sum, p) => sum + p, 0) / prices.length);
         categoryPrices[cat] = avgPrice;
-        console.log(`[getCategoryPrices] ${cat}: ₹${avgPrice} (avg of ${prices.length} slots, range: ₹${Math.min(...prices)}-₹${Math.max(...prices)})`);
+        console.log(`[getCategoryPrices] ${cat}: ₹${avgPrice}/hour (avg of ${prices.length} 60-min slots, range: ₹${Math.min(...prices)}-₹${Math.max(...prices)})`);
       }
     });
 
@@ -1056,13 +1061,11 @@ exports.syncSlotsFromRules = async (req, res) => {
 
       console.log('📝 Update data:', updateData);
       
-      // If rule has a specific time-based category (not 'base'), filter by it
+      // ❌ DO NOT filter by category - it prevents time-based rules from working!
+      // Slots are generated with default categories (day/evening) based on time,
+      // but rules specify custom categories (offpeak/base). Time range matching is sufficient.
       const ruleCategory = metadata?.category;
-      if(ruleCategory && ruleCategory !== 'base' && !ruleCategory.endsWith('_closed')) {
-        // For category-specific rules, only update slots with that category
-        query.category = ruleCategory;
-        console.log('🎯 Filtering by category:', ruleCategory);
-      }
+      console.log('📋 Category in rule metadata:', ruleCategory || 'none', '(not used for filtering - time range only)');
 
       // Apply time range filtering
       let finalUpdateCount = 0;
@@ -1078,6 +1081,7 @@ exports.syncSlotsFromRules = async (req, res) => {
           const rangeQuery = { ...query };
           
           // Build startTime filter for this time range
+          // IMPORTANT: Use UTC time consistently, since slots are generated with setUTCHours
           const rangeStart = new Date(dateStart);
           rangeStart.setUTCHours(startHour, startMin, 0, 0);
           

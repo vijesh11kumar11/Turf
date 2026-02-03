@@ -24,7 +24,7 @@ import SlotsService from '../services/slots';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
-import { hourLabel12, isValidISODate, formatRulePreview, buildTodayRanges, buildRangesFromHours, buildRangesFromHalfHours, contiguousGroups, idxToLabel, maskFromDays, timeOverlap } from '../utils/slots';
+import { hourLabel12, isValidISODate, formatRulePreview, buildTodayRanges, buildRangesFromHours, buildRangesFromHalfHours, contiguousGroups, idxToLabel, maskFromDays, timeOverlap, convertUTCTimeToIST } from '../utils/slots';
 import { scrollIntoViewWeb, scrollToTopWeb } from '../utils/scroll';
 import useSlotGenerationForm from '../hooks/useSlotGenerationForm';
 
@@ -794,8 +794,13 @@ const CreateSlotsScreen: React.FC = () => {
         
         const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
         ranges.forEach((tr:any)=> {
-          const [sh,sm]=tr.start.split(':').map(Number);
-          const [eh,em]=tr.end.split(':').map(Number);
+          // CRITICAL TIMEZONE FIX: Rules store UTC times, must convert to IST for display
+          // Example: UTC "00:30" → IST "06:00" → index 12 (displays as "6 AM")
+          const istStart = convertUTCTimeToIST(tr.start);
+          const istEnd = convertUTCTimeToIST(tr.end);
+          
+          const [sh,sm]=istStart.split(':').map(Number);
+          const [eh,em]=istEnd.split(':').map(Number);
           const startIdx = sh*2 + (sm>=30?1:0);
           const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
           for(let i=startIdx; i<endIdx && i<HALF_SEGMENTS; i++){
@@ -817,8 +822,13 @@ const CreateSlotsScreen: React.FC = () => {
       affected.forEach(r=> {
         const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
         ranges.forEach((tr:any)=> {
-          const [sh,sm]=tr.start.split(':').map(Number);
-          const [eh,em]=tr.end.split(':').map(Number);
+          // CRITICAL TIMEZONE FIX: Rules store UTC times, must convert to IST for display
+          // Example: UTC "00:30" → IST "06:00" → index 12 (displays as "6 AM")
+          const istStart = convertUTCTimeToIST(tr.start);
+          const istEnd = convertUTCTimeToIST(tr.end);
+          
+          const [sh,sm]=istStart.split(':').map(Number);
+          const [eh,em]=istEnd.split(':').map(Number);
           const startIdx = sh*2 + (sm>=30?1:0);
           const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
           for(let i=startIdx; i<endIdx && i<HALF_SEGMENTS; i++){
@@ -936,8 +946,12 @@ const CreateSlotsScreen: React.FC = () => {
       const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
       const hours:number[]=[];
       ranges.forEach((tr:any)=> {
-        const [sh,sm]=tr.start.split(':').map(Number);
-        const [eh,em]=tr.end.split(':').map(Number);
+        // CRITICAL TIMEZONE FIX: Rules store UTC times, must convert to IST for display
+        const istStart = convertUTCTimeToIST(tr.start);
+        const istEnd = convertUTCTimeToIST(tr.end);
+        
+        const [sh,sm]=istStart.split(':').map(Number);
+        const [eh,em]=istEnd.split(':').map(Number);
         const s = toHalfIdx(sh,sm); const e = toHalfIdx(eh,em>0?em:0)+(em>0 && em<30?0:0);
         for(let i=s;i<e && i<HALF_SEGMENTS;i++) hours.push(i);
       });
@@ -1312,7 +1326,67 @@ const CreateSlotsScreen: React.FC = () => {
       }
     } catch(e){ console.warn('deleteAllWeekRules', e); }
   };
-  const buildWeekRanges=(indices:number[])=> { if(!indices.length) return []; const sorted=[...indices].sort((a,b)=>a-b); const ranges:any[]=[]; let rs=sorted[0]; let prev=sorted[0]; for(let i=1;i<sorted.length;i++){ if(sorted[i]===prev+1){ prev=sorted[i]; continue;} const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); rs=sorted[i]; prev=sorted[i]; } const sH=Math.floor(rs/2), sM= rs%2?30:0; const eH=Math.floor((prev+1)/2), eM=(prev+1)%2?30:0; ranges.push({ start: `${sH.toString().padStart(2,'0')}:${sM===0?'00':'30'}`, end: `${eH.toString().padStart(2,'0')}:${eM===0?'00':'30'}` }); return ranges; };
+  // Build time ranges from half-hour indices with UTC timezone conversion
+  // Uses shared utility to ensure consistency across Today/Week/Custom modes
+  const buildWeekRanges=(indices:number[])=> { 
+    if(!indices.length) return []; 
+    const sorted=[...indices].sort((a,b)=>a-b); 
+    const ranges:any[]=[]; 
+    
+    // Get timezone offset once
+    const timezoneOffsetMinutes = new Date().getTimezoneOffset();
+    
+    let rs=sorted[0]; 
+    let prev=sorted[0]; 
+    
+    for(let i=1;i<sorted.length;i++){ 
+      if(sorted[i]===prev+1){ 
+        prev=sorted[i]; 
+        continue;
+      } 
+      
+      // Convert local time indices to UTC
+      const startLocalMinutes = rs * 30;
+      const endLocalMinutes = (prev + 1) * 30;
+      const startUTCMinutes = startLocalMinutes + timezoneOffsetMinutes;
+      const endUTCMinutes = endLocalMinutes + timezoneOffsetMinutes;
+      
+      // Normalize to 0-1439 range (handle day wrapping)
+      const startUTCMinutesNormalized = ((startUTCMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
+      const endUTCMinutesNormalized = ((endUTCMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
+      
+      const sH = Math.floor(startUTCMinutesNormalized / 60);
+      const sM = startUTCMinutesNormalized % 60;
+      const eH = Math.floor(endUTCMinutesNormalized / 60);
+      const eM = endUTCMinutesNormalized % 60;
+      
+      ranges.push({ 
+        start: `${sH.toString().padStart(2,'0')}:${sM.toString().padStart(2,'0')}`, 
+        end: `${eH.toString().padStart(2,'0')}:${eM.toString().padStart(2,'0')}` 
+      }); 
+      rs=sorted[i]; 
+      prev=sorted[i]; 
+    } 
+    
+    // Final range
+    const startLocalMinutes = rs * 30;
+    const endLocalMinutes = (prev + 1) * 30;
+    const startUTCMinutes = startLocalMinutes + timezoneOffsetMinutes;
+    const endUTCMinutes = endLocalMinutes + timezoneOffsetMinutes;
+    const startUTCMinutesNormalized = ((startUTCMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
+    const endUTCMinutesNormalized = ((endUTCMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
+    
+    const sH = Math.floor(startUTCMinutesNormalized / 60);
+    const sM = startUTCMinutesNormalized % 60;
+    const eH = Math.floor(endUTCMinutesNormalized / 60);
+    const eM = endUTCMinutesNormalized % 60;
+    
+    ranges.push({ 
+      start: `${sH.toString().padStart(2,'0')}:${sM.toString().padStart(2,'0')}`, 
+      end: `${eH.toString().padStart(2,'0')}:${eM.toString().padStart(2,'0')}` 
+    }); 
+    return ranges; 
+  };
   const saveWeekChanges= async ()=> {
     console.log('🚀 SAVE WEEK CHANGES CALLED!');
     console.log('  startDate:', startDate);
@@ -1388,7 +1462,15 @@ const CreateSlotsScreen: React.FC = () => {
           if(layoutEnabled && filteredUnitIds.length && r.unit && !filteredUnitIds.includes(r.unit)) return;
           // days overlap: any bit intersect with Mon..Sun (always true if r has any days). We'll still carve regardless.
           const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
-          const covered:number[]=[]; ranges.forEach((tr:any)=> { const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number); const sIdx=sh*2 + (sm>=30?1:0); const eIdx=eh*2 + (em>0? (em>=30?1:0):0); for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++) covered.push(i); });
+          const covered:number[]=[]; ranges.forEach((tr:any)=> { 
+            const istStart = convertUTCTimeToIST(tr.start); 
+            const istEnd = convertUTCTimeToIST(tr.end); 
+            const [sh,sm]=istStart.split(':').map(Number); 
+            const [eh,em]=istEnd.split(':').map(Number); 
+            const sIdx=sh*2 + (sm>=30?1:0); 
+            const eIdx=eh*2 + (em>0? (em>=30?1:0):0); 
+            for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++) covered.push(i); 
+          });
           const remaining = covered.filter(i=> !openIdx.has(i) && !priceIdx.has(i));
           if(remaining.length !== covered.length){ deleteIds.add(r._id); if(remaining.length){ reconstructedClose.push({ action:'CLOSE', date_start:startDate, date_end:weekEnd, days_of_week: r.days_of_week || bitMaskAll, time_ranges: buildWeekRanges(remaining), exclusions: r.exclusions||[], ...(r.unit? {unit:r.unit}: {}) }); }
           }
@@ -1402,7 +1484,15 @@ const CreateSlotsScreen: React.FC = () => {
           if(layoutEnabled && filteredUnitIds.length && r.unit && !filteredUnitIds.includes(r.unit)) return;
           const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
           const covered:number[] = [];
-          ranges.forEach((tr:any)=> { const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number); const sIdx=sh*2 + (sm>=30?1:0); const eIdx=eh*2 + (em>0? (em>=30?1:0):0); for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++) covered.push(i); });
+          ranges.forEach((tr:any)=> { 
+            const istStart = convertUTCTimeToIST(tr.start); 
+            const istEnd = convertUTCTimeToIST(tr.end); 
+            const [sh,sm]=istStart.split(':').map(Number); 
+            const [eh,em]=istEnd.split(':').map(Number); 
+            const sIdx=sh*2 + (sm>=30?1:0); 
+            const eIdx=eh*2 + (em>0? (em>=30?1:0):0); 
+            for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++) covered.push(i); 
+          });
           const remaining = covered.filter(i=> !stagedCloseIdx.has(i));
           if(remaining.length !== covered.length){
             deleteIds.add(r._id);
@@ -1895,6 +1985,8 @@ const CreateSlotsScreen: React.FC = () => {
     }
     const openSegs = todaySlots.filter(s=> s.status!=='closed').map(s=> s.idx);
     console.log('📊 openSegs count:', openSegs.length);
+    console.log('📊 openSegs first 10:', openSegs.slice(0, 10));
+    console.log('📊 openSegs last 10:', openSegs.slice(-10));
     console.log('📊 Current stagedToday.length:', stagedToday.length);
     
     const newStaged = {
@@ -1906,6 +1998,8 @@ const CreateSlotsScreen: React.FC = () => {
       category: 'base'  // Mark as base price
     };
     console.log('➕ Adding new staged item:', newStaged);
+    console.log('  hours array length:', newStaged.hours.length);
+    console.log('  price:', newStaged.price);
     console.log('🏷️ Category: base (base price for all open slots)');
     
     setStagedToday(p=> {
@@ -1920,6 +2014,8 @@ const CreateSlotsScreen: React.FC = () => {
   
   // Category-based pricing quick actions
   const applyCategoryPricing = (category: 'offpeak' | 'morning' | 'afternoon' | 'evening') => {
+    console.log('🎯 applyCategoryPricing called for category:', category);
+    
     if (!categoryPricing) {
       Alert.alert('No Pricing Configured', 'Please configure category pricing in the Slot Dashboard first.');
       return;
@@ -1945,26 +2041,39 @@ const CreateSlotsScreen: React.FC = () => {
       case 'offpeak': // 1 AM - 6 AM = indices 2-11 (1:00 to 5:30)
         hours = Array.from({length:10}, (_, i) => 2 + i);
         label = '🌙 Off Peak (1-6 AM)';
+        console.log('   → Offpeak hours:', hours);
         break;
       case 'morning': // 6 AM - 12 PM = indices 12-23
         hours = Array.from({length:12}, (_, i) => 12 + i);
         label = '☀️ Morning (6 AM-12 PM)';
+        console.log('   → Morning hours:', hours);
+        console.log('   → First hour (index 12):', 12, '= 6:00 AM IST');
+        console.log('   → Last hour (index 23):', 23, '= 11:30 AM IST');
         break;
       case 'afternoon': // 12 PM - 6 PM = indices 24-35
         hours = Array.from({length:12}, (_, i) => 24 + i);
         label = '🌤️ Afternoon (12-6 PM)';
+        console.log('   → Afternoon hours:', hours);
         break;
-      case 'evening': // 6 PM - 12 AM = indices 36-47
-        hours = Array.from({length:12}, (_, i) => 36 + i);
-        label = '🌆 Evening (6 PM-12 AM)';
+      case 'evening': // 6 PM - 1 AM = indices 36-47, 0-1
+        const eveningPM = Array.from({length:12}, (_, i) => 36 + i); // 36-47 (6 PM - 12 AM)
+        const eveningAM = [0, 1]; // 12 AM - 1 AM
+        hours = [...eveningPM, ...eveningAM];
+        label = '🌆 Evening (6 PM-1 AM)';
+        console.log('   → Evening hours:', hours);
         break;
     }
+    
+    console.log('🎯 Total hours selected for', category, ':', hours.length);
+    console.log('🎯 Hour indices:', hours);
     
     // Filter only open slots in this time range
     const openHours = hours.filter(h => {
       const slot = todaySlots.find(s => s.idx === h);
       return slot && slot.status !== 'closed';
     });
+    
+    console.log('🎯 Open hours (filtered):', openHours.length, '/', hours.length);
     
     if (openHours.length === 0) {
       Alert.alert('No Open Slots', `All slots in ${label} are already closed.`);
@@ -1975,6 +2084,7 @@ const CreateSlotsScreen: React.FC = () => {
     console.log('  Category:', category);
     console.log('  Label:', label);
     console.log('  Price:', categoryData.finalPrice);
+    console.log('  Hours being selected:', openHours);
     console.log('  Hours affected:', openHours.length);
     console.log('  Time range indices:', openHours.slice(0, 5), '...');
     
@@ -2232,6 +2342,15 @@ const CreateSlotsScreen: React.FC = () => {
         layoutEnabled
       });
       
+      // Helper: Convert UTC time (from database) to local time index (0-47)
+      const utcTimeToLocalIndex = (utcHour: number, utcMin: number): number => {
+        const utcMinutes = utcHour * 60 + utcMin;
+        const timezoneOffsetMinutes = new Date().getTimezoneOffset();
+        const localMinutes = utcMinutes - timezoneOffsetMinutes;
+        const normalized = ((localMinutes % 1440) + 1440) % 1440;
+        return Math.floor(normalized / 30);
+      };
+      
       // Delete any selected CLOSE rules (for OPEN all scenario)
       const deleteIds = new Set<string>(todayDeletingIds);
       stagedToday.forEach(st=> { if(st.originalRuleId && st.action!=='OPEN') deleteIds.add(st.originalRuleId); });
@@ -2260,8 +2379,15 @@ const CreateSlotsScreen: React.FC = () => {
           const covered:number[]=[];
           ranges.forEach((tr:any)=> {
             const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number);
-            const startIdx = sh*2 + (sm>=30?1:0); const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
-            for(let i=startIdx;i<endIdx && i<HALF_SEGMENTS;i++) covered.push(i);
+            let startIdx = utcTimeToLocalIndex(sh, sm);
+            let endIdx = utcTimeToLocalIndex(eh, em);
+            if (endIdx === startIdx && (sh !== eh || sm !== em)) endIdx = HALF_SEGMENTS; // Full day wrap
+            if (endIdx <= startIdx) {
+              for(let i=startIdx;i<HALF_SEGMENTS;i++) covered.push(i);
+              for(let i=0;i<endIdx;i++) covered.push(i);
+            } else {
+              for(let i=startIdx;i<endIdx && i<HALF_SEGMENTS;i++) covered.push(i);
+            }
           });
           const remaining = covered.filter(i=> !openIdx.has(i));
           if(remaining.length !== covered.length){
@@ -2289,8 +2415,15 @@ const CreateSlotsScreen: React.FC = () => {
           const covered:number[]=[];
           ranges.forEach((tr:any)=> {
             const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number);
-            const startIdx = sh*2 + (sm>=30?1:0); const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
-            for(let i=startIdx;i<endIdx && i<HALF_SEGMENTS;i++) covered.push(i);
+            let startIdx = utcTimeToLocalIndex(sh, sm);
+            let endIdx = utcTimeToLocalIndex(eh, em);
+            if (endIdx === startIdx && (sh !== eh || sm !== em)) endIdx = HALF_SEGMENTS; // Full day wrap
+            if (endIdx <= startIdx) {
+              for(let i=startIdx;i<HALF_SEGMENTS;i++) covered.push(i);
+              for(let i=0;i<endIdx;i++) covered.push(i);
+            } else {
+              for(let i=startIdx;i<endIdx && i<HALF_SEGMENTS;i++) covered.push(i);
+            }
           });
           const remaining = covered.filter(i=> !stagedCloseIdx.has(i));
           if(remaining.length !== covered.length){
@@ -2316,8 +2449,15 @@ const CreateSlotsScreen: React.FC = () => {
           const covered:number[]=[];
           ranges.forEach((tr:any)=> {
             const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number);
-            const startIdx = sh*2 + (sm>=30?1:0); const endIdx = eh*2 + (em>0? (em>=30?1:0):0);
-            for(let i=startIdx;i<endIdx && i<HALF_SEGMENTS;i++) covered.push(i);
+            let startIdx = utcTimeToLocalIndex(sh, sm);
+            let endIdx = utcTimeToLocalIndex(eh, em);
+            if (endIdx === startIdx && (sh !== eh || sm !== em)) endIdx = HALF_SEGMENTS; // Full day wrap
+            if (endIdx <= startIdx) {
+              for(let i=startIdx;i<HALF_SEGMENTS;i++) covered.push(i);
+              for(let i=0;i<endIdx;i++) covered.push(i);
+            } else {
+              for(let i=startIdx;i<endIdx && i<HALF_SEGMENTS;i++) covered.push(i);
+            }
           });
           const remaining = covered.filter(i=> !priceIdx.has(i));
           if(remaining.length !== covered.length){
@@ -2340,7 +2480,16 @@ const CreateSlotsScreen: React.FC = () => {
       // 1) Add PRICE rules as staged
       stagedToday.forEach(st=> {
         if(st.action!=='PRICE') return;
+        console.log('🔍 Processing staged PRICE item:', { 
+          hours_length: st.hours.length, 
+          hours_first_10: st.hours.slice(0, 10), 
+          price: st.price,
+          category: st.category 
+        });
         const ranges = buildTodayRanges(st.hours);
+        console.log('  Generated ranges:', ranges.length, 'ranges');
+        console.log('  First range:', ranges[0]);
+        console.log('  Last range:', ranges[ranges.length - 1]);
         const ruleMetadata = { category: st.category || 'base' };  // Preserve category
         baseRules.push({ action: 'PRICE', price: st.price, date_start: todayISO, date_end: todayISO, days_of_week: bitMask, time_ranges: ranges, exclusions: [], metadata: ruleMetadata });
         console.log(`📋 Base rule created with category: ${ruleMetadata.category}, price: ${st.price}, hours: ${st.hours.length}`);
