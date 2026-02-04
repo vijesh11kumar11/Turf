@@ -5,6 +5,7 @@ const dotenv = require('dotenv');
 const path = require('path');
 const cron = require('node-cron');
 const { runNotificationCleanup } = require('./jobs/notificationCleanup');
+const { runSlotArchival } = require('./jobs/slotArchival');
 const { decodeAndAttach } = require('./middleware/authCore'); // Import decodeAndAttach
 const logger = require('./utils/logger');
 
@@ -123,6 +124,17 @@ if (mongoose.connection.readyState === 0) {
           runNotificationCleanup();
         });
         logger.info('Cron job scheduled: Notification cleanup @ 02:30 daily');
+        
+        // Schedule slot archival daily at 00:05 (5 minutes after midnight)
+        cron.schedule('5 0 * * *', async () => {
+          logger.info('[Cron] Running slot archival job');
+          try {
+            await runSlotArchival();
+          } catch (error) {
+            logger.error('[Cron] Slot archival job failed:', error);
+          }
+        });
+        logger.info('Cron job scheduled: Slot archival @ 00:05 daily');
       }
       // app already exported above
     })

@@ -11,6 +11,10 @@ const SlotRuleSchema = new mongoose.Schema({
   owner: { type: mongoose.Schema.Types.ObjectId, ref: 'Owner', required: true, index: true },
   turf: { type: mongoose.Schema.Types.ObjectId, ref: 'Turf', index: true },
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'TurfUnit' }, // Optional: for sport-isolated rules
+  sport: { type: String, index: true }, // Sport name for filtering (basketball, badminton, etc.)
+  mode: { type: String, enum: ['today', 'week', 'custom'], index: true }, // Rule mode
+  date: { type: Date, index: true }, // Single date for today mode
+  category: { type: String }, // Time category (offpeak, morning, afternoon, evening, base)
   metadata: { type: mongoose.Schema.Types.Mixed, default: {} }, // Store sport info, etc.
   action: { type: String, enum: ['CLOSE','PRICE'], required: true },
   price: { type: Number }, // required if action PRICE (validated in pre-save)

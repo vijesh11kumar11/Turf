@@ -82,20 +82,9 @@ async function performSlotGeneration(params){
             console.log(`⏭️  Skipped slot at ${hour}:${minute.toString().padStart(2,'0')} (dur=${dur}min) - NO PRICE`);
             continue; 
           }
-          let baseComparisonPrice;
-          if(dur===60 && singleDayPricing?.['30']) baseComparisonPrice = singleDayPricing['30']*2;
-          if(dur===120){
-            if(singleDayPricing?.['30']) baseComparisonPrice = singleDayPricing['30']*4;
-            else if(singleDayPricing?.['60']) baseComparisonPrice = singleDayPricing['60']*2;
-          }
-          if(!singleDayPricing && patternPricing){
-            const ref30 = patternPricing?.[dayType]?.[band]?.['30'];
-            const ref60 = patternPricing?.[dayType]?.[band]?.['60'];
-            if(dur===60 && ref30) baseComparisonPrice = ref30*2;
-            if(dur===120){
-              if(ref30) baseComparisonPrice = ref30*4; else if(ref60) baseComparisonPrice = ref60*2;
-            }
-          }
+          // baseComparisonPrice is the hourly rate (same for all durations now)
+          // Used for discount calculation - compare slot price vs base hourly rate
+          let baseComparisonPrice = price; // Price IS the hourly rate now
           constructed++;
           hourlyCount[hour]++;  // Track this hour
           

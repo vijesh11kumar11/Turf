@@ -412,8 +412,10 @@ exports.listOwnerSlots = async (req,res) => {
         toDate.setDate(toDate.getDate()+7);
       }
     }
-  const q = { owner: owner._id, startTime: { $gte: fromDate, $lt: toDate } };
-  console.log('Owner list slots query', { fromDate, toDate, statusFilter: status, owner: owner._id });
+  // Query by 'date' field (IST date) instead of 'startTime' (UTC) to get all slots for the IST day
+  // This ensures we don't miss early morning IST slots that have UTC startTime on previous day
+  const q = { owner: owner._id, date: { $gte: fromDate, $lt: toDate } };
+  console.log('Owner list slots query (by date field)', { fromDate, toDate, statusFilter: status, owner: owner._id });
     if(status){
       const statuses = String(status).split(',');
       q.status = { $in: statuses };
@@ -490,6 +492,10 @@ exports.createRules = async (req,res)=> {
         owner: ownerModel._id,
         turf: ownerModel.turf||null,
         unit: r.unit || null, // Include unit for sport-isolated rules
+        sport: r.metadata?.sport || r.sport || null, // Store sport for filtering
+        mode: r.mode || 'custom', // Store mode (today/week/custom)
+        date: r.date_start ? new Date(r.date_start) : null, // Store single date for today mode
+        category: r.metadata?.category || null, // Store category for filtering
         metadata: r.metadata || {}, // Store sport info
         action: r.action,
         price: r.price,
@@ -724,9 +730,9 @@ exports.getCategoryPrices = async (req, res) => {
       status: { $in: ['available', 'booked'] } // Exclude closed slots from price calculation
     };
 
-    // Filter by sport if specified
+    // Filter by sport if specified (use sportType field, not metadata.sport)
     if (sport && sport !== 'all') {
-      slotQuery['metadata.sport'] = sport;
+      slotQuery.sportType = sport;
     }
 
     console.log('[getCategoryPrices] 📝 Querying ACTUAL SLOTS for prices');
@@ -915,12 +921,34 @@ exports.syncSlotsFromRules = async (req, res) => {
 
     let updateCount = 0;
 
-    // Process each rule
-    for(let i = 0; i < rules.length; i++) {
-      const rule = rules[i];
+    // 🎯 CRITICAL FIX: Sort rules by priority to prevent overwrites
+    // Base prices must apply FIRST, then specific categories (morning/afternoon/evening/offpeak)
+    // This ensures specific categories override base prices, not vice versa
+    const categoryPriority = {
+      'base': 1,           // Apply first (lowest priority)
+      'offpeak': 2,        // Then offpeak
+      'morning': 3,        // Then morning
+      'afternoon': 4,      // Then afternoon
+      'evening': 5         // Then evening (highest priority)
+    };
+    
+    const sortedRules = [...rules].sort((a, b) => {
+      const aCat = a.metadata?.category || 'base';
+      const bCat = b.metadata?.category || 'base';
+      const aPriority = categoryPriority[aCat] || 99;
+      const bPriority = categoryPriority[bCat] || 99;
+      return aPriority - bPriority; // Lower priority number = apply first
+    });
+    
+    console.log('🎯 Rules sorted by priority (base → specific categories)');
+    console.log('   Order:', sortedRules.map(r => r.metadata?.category || 'base').join(' → '));
+
+    // Process each rule IN PRIORITY ORDER
+    for(let i = 0; i < sortedRules.length; i++) {
+      const rule = sortedRules[i];
       const { action, price, time_ranges, unit, metadata } = rule;  // Extract metadata
 
-      console.log('\n🔄 Processing rule', (i+1) + '/' + rules.length + ':', { 
+      console.log('\n🔄 Processing rule', (i+1) + '/' + sortedRules.length + ':', { 
         action, 
         price, 
         unit, 
@@ -982,14 +1010,12 @@ exports.syncSlotsFromRules = async (req, res) => {
           const hourlyRate = basePriceRule?.price || anyPriceRule?.price || 100;
           
           // singleDayPricing format: keyed by duration ('30', '60', '120')
-          // Price is per HOUR, so calculate for each slot duration:
-          // - 30min = hourlyRate / 2
-          // - 60min = hourlyRate (base)
-          // - 120min = hourlyRate * 2
+          // Price is per HOUR - store the SAME hourly rate for all durations
+          // When user books, final price = hourlyRate * (duration / 60)
           const singleDayPricing = {
-            '30': hourlyRate / 2,
-            '60': hourlyRate,
-            '120': hourlyRate * 2
+            '30': hourlyRate,   // Store hourly rate (booking will calculate actual cost)
+            '60': hourlyRate,   // Store hourly rate
+            '120': hourlyRate   // Store hourly rate
           };
           
           console.log('📊 Extracted pricing from rules:', singleDayPricing);
@@ -1049,17 +1075,18 @@ exports.syncSlotsFromRules = async (req, res) => {
           status: 'closed', 
           price: 0
         };
-        console.log('📊 Update data (CLOSE):', { status: 'closed', price: 0, preserving_time_category: true });
+        console.log('📊 Update data (CLOSE):', { status: 'closed', price: 0, category: metadata?.category, preserving_time_category: true });
       } else if(action === 'PRICE') {
         // Don't overwrite time-based category - only update status and price
         updateData = { 
           status: 'available', 
           price
         };
-        console.log('📊 Update data (PRICE):', { status: 'available', price, preserving_time_category: true });
+        console.log('📊 Update data (PRICE):', { status: 'available', price, category: metadata?.category, preserving_time_category: true });
       }
 
       console.log('📝 Update data:', updateData);
+      console.log('📝 Rule category:', metadata?.category, 'Action:', action);
       
       // ❌ DO NOT filter by category - it prevents time-based rules from working!
       // Slots are generated with default categories (day/evening) based on time,
@@ -1080,32 +1107,31 @@ exports.syncSlotsFromRules = async (req, res) => {
           // Create time-based query filters
           const rangeQuery = { ...query };
           
-          // Build startTime filter for this time range
-          // CRITICAL: IST timezone offset causes date boundary issues
-          // Slots are generated with date=IST_day but startTime=UTC_timestamp
-          // For IST (UTC+5:30), midnight is at UTC 18:30 of the PREVIOUS day
-          // So ranges like 18:30-23:59 need to use previous UTC day to match IST midnight-5:30am
+          // CRITICAL FIX: The 'date' field stores IST date (e.g., Feb 4 00:00:00 UTC means Feb 4 IST)
+          // Slot startTime/endTime are in UTC. For an IST day, slots span:
+          //   - Feb 3 18:30 UTC (00:00 IST) to Feb 4 18:30 UTC (00:00 IST next day)
+          //
+          // The time_ranges from frontend are ALREADY in UTC format!
+          // So we need to pick the correct UTC date based on the time:
+          //   - UTC 18:30-23:59 → these are early morning IST (00:00-05:29) → use PREVIOUS day
+          //   - UTC 00:00-18:29 → these are rest of IST day (05:30-23:59) → use SAME day as dateStart
           
-          // Calculate which UTC day this time range belongs to
-          // IST day starts at UTC 18:30 of previous day and ends at UTC 18:30 of current day
-          // So: UTC 00:00-18:29 of dateStart = IST 05:30-23:59 of current day
-          //     UTC 18:30-23:59 of dateStart = IST 00:00-05:29 of NEXT day (wrong!)
-          //     UTC 18:30-23:59 of (dateStart-1) = IST 00:00-05:29 of current day (correct!)
+          // Convert startHour:startMin to total minutes for easier comparison
+          const startMinutes = startHour * 60 + startMin;
+          const IST_OFFSET_MINUTES = 330; // 5:30 = 330 minutes
           
-          const IST_MIDNIGHT_UTC_HOUR = 18;
-          const IST_MIDNIGHT_UTC_MIN = 30;
-          
+          // If UTC time >= 18:30 (1110 minutes), it's early morning IST - use previous day
+          // Otherwise, it's the same day as the IST date
           let baseDate = new Date(dateStart);
-          
-          // If time range starts before IST midnight in UTC (< 18:30), it's part of IST afternoon/evening
-          // If time range starts at/after IST midnight in UTC (>= 18:30), it's IST early morning and belongs to PREVIOUS UTC day
-          const isEarlyMorningIST = (startHour > IST_MIDNIGHT_UTC_HOUR) || 
-                                    (startHour === IST_MIDNIGHT_UTC_HOUR && startMin >= IST_MIDNIGHT_UTC_MIN);
-          
-          if(isEarlyMorningIST) {
-            // This range represents IST early morning (00:00-05:29), which maps to UTC 18:30-23:59 of PREVIOUS day
+          if(startMinutes >= IST_OFFSET_MINUTES + 720) { 
+            // startMinutes >= 1110 means UTC 18:30+ which is IST 00:00+
+            // But wait - 18:30 UTC = 00:00 IST (next day)
+            // So for times 18:30-23:59 UTC, they belong to the IST day that starts at 18:30 UTC the previous calendar day
             baseDate.setUTCDate(baseDate.getUTCDate() - 1);
-            console.log(`   🌙 Early morning IST range detected - using previous UTC day: ${baseDate.toISOString().split('T')[0]}`);
+            console.log(`   📅 UTC time ${range.start} is early morning IST → using previous UTC date ${baseDate.toISOString().split('T')[0]}`);
+          } else {
+            // Times 00:00-18:29 UTC are on the same UTC calendar day as the IST date
+            console.log(`   📅 UTC time ${range.start} is afternoon/evening IST → using same UTC date ${baseDate.toISOString().split('T')[0]}`);
           }
           
           const rangeStart = new Date(baseDate);
@@ -1114,9 +1140,10 @@ exports.syncSlotsFromRules = async (req, res) => {
           const rangeEnd = new Date(baseDate);
           rangeEnd.setUTCHours(endHour, endMin, 0, 0);
           
-          // If range crosses midnight (e.g., 23:00-01:00), handle specially
+          // If range crosses midnight (e.g., 19:30-00:30 or 23:00-01:00), handle specially
           if(endHour < startHour || (endHour === startHour && endMin < startMin)) {
             rangeEnd.setUTCDate(rangeEnd.getUTCDate() + 1);
+            console.log(`   🌙 Range crosses midnight - end time is next day`);
           }
           
           // Match slots that OVERLAP with the time range (not just slots starting within it)
@@ -1127,7 +1154,10 @@ exports.syncSlotsFromRules = async (req, res) => {
           console.log(`   Range ${range.start}-${range.end}: ${rangeStart.toISOString()} to ${rangeEnd.toISOString()}`);
           
           const rangeResult = await Slot.updateMany(rangeQuery, { $set: updateData });
-          console.log(`   ✅ Matched ${rangeResult.matchedCount} slots, Modified ${rangeResult.modifiedCount} slots`);
+          console.log(`   ✅ Range query executed:`);
+          console.log(`      startTime < ${rangeEnd.toISOString()}`);
+          console.log(`      endTime > ${rangeStart.toISOString()}`);
+          console.log(`      Matched: ${rangeResult.matchedCount}, Modified: ${rangeResult.modifiedCount}`);
           console.log(`      ${rangeResult.modifiedCount === 0 && rangeResult.matchedCount > 0 ? '(Slots already have this value - no changes needed)' : ''}`);
           finalUpdateCount += rangeResult.modifiedCount;
         }
@@ -1146,8 +1176,38 @@ exports.syncSlotsFromRules = async (req, res) => {
 
     console.log('\n🏁 ========== SYNC COMPLETE ==========');
     console.log('📊 Total slots updated:', updateCount);
-    console.log('📋 Rules processed:', rules.length);
-    console.log('🏷️ Categories applied:', [...new Set(rules.map(r => r.metadata?.category || 'none'))].join(', '));
+    console.log('📋 Rules processed:', sortedRules.length);
+    console.log('🏷️ Categories applied:', [...new Set(sortedRules.map(r => r.metadata?.category || 'none'))].join(', '));
+    
+    // 🔍 VERIFICATION: Check actual database state
+    console.log('\n🔍 VERIFICATION - Checking database state:');
+    const allSlots = await Slot.find({
+      owner: ownerModel._id,
+      date: { $gte: dateStart, $lt: dateEnd }
+    })
+    .sort({ startTime: 1 })
+    .select('startTime status price')
+    .lean();
+    
+    const statusCounts = {
+      closed: allSlots.filter(s => s.status === 'closed').length,
+      available: allSlots.filter(s => s.status === 'available').length,
+      booked: allSlots.filter(s => s.status === 'booked').length
+    };
+    console.log('   📊 Status counts (total:', allSlots.length, 'slots)');
+    console.log('      🔴 Closed:', statusCounts.closed);
+    console.log('      🟢 Available:', statusCounts.available);
+    console.log('      🟣 Booked:', statusCounts.booked);
+    
+    console.log('\n   📋 First 20 slots:');
+    allSlots.slice(0, 20).forEach(s => {
+      const start = new Date(s.startTime);
+      const hour = start.getUTCHours();
+      const min = start.getUTCMinutes();
+      const statusIcon = s.status === 'closed' ? '🔴' : s.status === 'available' ? '🟢' : '🟣';
+      console.log(`   ${statusIcon} ${hour.toString().padStart(2,'0')}:${min.toString().padStart(2,'0')} UTC - ${s.status.padEnd(10)} ₹${s.price}`);
+    });
+    
     console.log('🔵 ========================================\n');
     res.json({ success: true, updated: updateCount });
   } catch(e) {

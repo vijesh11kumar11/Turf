@@ -773,6 +773,30 @@ const CreateSlotsScreen: React.FC = () => {
       return true;
     });
     
+    // CRITICAL FIX: Sort rules by category priority before applying
+    // This ensures base prices apply first, then specific categories override them
+    // Matches the backend sorting logic in syncSlotsFromRules
+    const categoryPriority: Record<string, number> = {
+      'base': 1,       // Apply first (lowest priority)
+      'offpeak': 2,    // Then offpeak
+      'morning': 3,    // Then morning
+      'afternoon': 4,  // Then afternoon
+      'evening': 5     // Then evening (highest priority)
+    };
+    
+    const sortedAffected = [...affected].sort((a, b) => {
+      const aCat = a.metadata?.category || 'base';
+      const bCat = b.metadata?.category || 'base';
+      const aPriority = categoryPriority[aCat] || 99;
+      const bPriority = categoryPriority[bCat] || 99;
+      return aPriority - bPriority; // Lower priority = apply first
+    });
+    
+    console.log('🎯 [CreateSlots] Applying rules in sorted order:');
+    sortedAffected.forEach((r, idx) => {
+      console.log(`  ${idx + 1}. Category: ${r.metadata?.category || 'base'}, Action: ${r.action}, Price: ${r.price || 0}, Time ranges: ${r.time_ranges?.length || 0}`);
+    });
+    
     const base:TodaySlot[] = Array.from({length:HALF_SEGMENTS},(_,i)=> ({idx:i,status:'open'}));
     
     // If All Sports mode, build multi-sport data
@@ -850,8 +874,10 @@ const CreateSlotsScreen: React.FC = () => {
         });
       });
     } else {
-      // Single sport mode - use original logic
-      affected.forEach(r=> {
+      // Single sport mode - use SORTED rules to respect category priority
+      // CRITICAL FIX: Use sortedAffected (sorted by category) instead of affected
+      // This ensures base prices apply first, then category-specific prices override
+      sortedAffected.forEach(r=> {
         const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
         ranges.forEach((tr:any)=> {
           // CRITICAL TIMEZONE FIX: Rules store UTC times, must convert to IST for display
@@ -866,6 +892,7 @@ const CreateSlotsScreen: React.FC = () => {
           
           // Handle midnight wrap-around (e.g., 11 PM - 2 AM)
           if(endIdx <= startIdx) {
+            console.log(`    ⏰ Midnight wrap: ${istStart}-${istEnd} → slots ${startIdx}-47 + 0-${endIdx}`);
             // Apply from startIdx to end of day
             for(let i=startIdx; i<HALF_SEGMENTS; i++){
               if(r.action==='CLOSE') base[i].status='closed';
@@ -878,6 +905,7 @@ const CreateSlotsScreen: React.FC = () => {
             }
           } else {
             // Normal range (no wrap-around)
+            console.log(`    ⏰ Normal range: ${istStart}-${istEnd} → slots ${startIdx}-${endIdx} (${r.action} ${r.action === 'PRICE' ? '₹' + r.price : ''})`);
             for(let i=startIdx; i<=endIdx && i<HALF_SEGMENTS; i++){
               if(r.action==='CLOSE') base[i].status='closed';
               else if(r.action==='PRICE' && base[i].status!=='closed'){ base[i].status='priced'; base[i].price=r.price; }
@@ -925,6 +953,15 @@ const CreateSlotsScreen: React.FC = () => {
         });
       });
     }
+    console.log('✅ [CreateSlots] Timeline rebuilt with', base.filter(s => s.status === 'closed').length, 'closed slots,', base.filter(s => s.status === 'priced').length, 'priced slots');
+    console.log('📊 [CreateSlots] Sample slots:', [
+      { idx: 0, ...base[0] },
+      { idx: 2, ...base[2] },
+      { idx: 12, ...base[12] },
+      { idx: 25, ...base[25] },
+      { idx: 36, ...base[36] }
+    ]);
+    
     setTodaySlots(base);
   };
   // Build persistent applied list from existing saved rules for today
@@ -2431,9 +2468,50 @@ const CreateSlotsScreen: React.FC = () => {
         return Math.floor(normalized / 30);
       };
       
-      // Delete any selected CLOSE rules (for OPEN all scenario)
+      // CATEGORY PRESERVATION: Identify which categories are being edited
+      const editingCategories = new Set<string>();
+      stagedToday.forEach(st => {
+        const cat = st.category || 'base';
+        editingCategories.add(cat);
+      });
+      
+      console.log('📋 Categories being edited:', Array.from(editingCategories));
+      
+      // CATEGORY PRESERVATION: Filter existing rules for today's date and current sport
+      const todayRules = existingRules.filter(r => {
+        if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return false;
+        if((r.days_of_week & (1 << (todayDowIndex-1))) === 0) return false;
+        if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return false;
+        // Filter by sport/unit
+        if(layoutEnabled && localSportFilteredUnitIds.length && r.unit && !localSportFilteredUnitIds.includes(r.unit)) return false;
+        return true;
+      });
+      
+      // CATEGORY PRESERVATION: Separate rules into editing vs preserving
+      const rulesToPreserve = todayRules.filter(r => {
+        const ruleCategory = r.metadata?.category || 'base';
+        return !editingCategories.has(ruleCategory);
+      });
+      
+      const rulesToProcess = todayRules.filter(r => {
+        const ruleCategory = r.metadata?.category || 'base';
+        return editingCategories.has(ruleCategory);
+      });
+      
+      console.log('🔒 Preserving rules from other categories:', rulesToPreserve.length);
+      console.log('⚙️ Processing rules from editing categories:', rulesToProcess.length);
+      
+      // CRITICAL FIX: Only delete rules from categories being edited
+      // Do NOT delete preserved rules - they stay in database!
       const deleteIds = new Set<string>(todayDeletingIds);
-      stagedToday.forEach(st=> { if(st.originalRuleId && st.action!=='OPEN') deleteIds.add(st.originalRuleId); });
+      rulesToProcess.forEach(r => {
+        deleteIds.add(r._id);
+      });
+      
+      console.log('🗑️  Rules to delete (editing categories only):', deleteIds.size);
+      
+      // Delete only rules from editing categories
+      await Promise.all(Array.from(deleteIds).map(id=> SlotsService.deleteRule(id).catch(()=> null)));
       // Handle partial OPEN: reconstruct remaining closed portions
       const openStaged = stagedToday.filter(s=> s.action==='OPEN');
       const openIdx = new Set<number>(); openStaged.forEach(s=> s.hours.forEach(h=> openIdx.add(h)));
@@ -2446,15 +2524,10 @@ const CreateSlotsScreen: React.FC = () => {
   const stagedCloseIdx = new Set<number>();
   stagedToday.filter(s=> s.action==='CLOSE').forEach(s=> s.hours.forEach(h=> stagedCloseIdx.add(h)));
       
-      // Process OPEN actions: carve out opened hours from existing CLOSE rules
+      // Process OPEN actions: carve out opened hours from existing CLOSE rules (only from editing categories)
       if(openIdx.size){
-        existingRules.forEach(r=> {
+        rulesToProcess.forEach(r=> {
           if(r.action!=='CLOSE') return;
-          if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return;
-          if((r.days_of_week & bitMask)===0) return;
-          if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return;
-          // SPORT FILTERED: Only process rules for selected sport units
-          if(layoutEnabled && localSportFilteredUnitIds.length && r.unit && !localSportFilteredUnitIds.includes(r.unit)) return;
           const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
           const covered:number[]=[];
           ranges.forEach((tr:any)=> {
@@ -2482,15 +2555,10 @@ const CreateSlotsScreen: React.FC = () => {
         });
       }
       
-      // Process staged CLOSE actions: delete overlapping existing PRICE rules
+      // Process staged CLOSE actions: delete overlapping existing PRICE rules (only from editing categories)
       if(stagedCloseIdx.size){
-        existingRules.forEach(r=> {
+        rulesToProcess.forEach(r=> {
           if(r.action!=='PRICE') return;
-          if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return;
-          if((r.days_of_week & bitMask)===0) return;
-          if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return;
-          // SPORT FILTERED: Only process rules for selected sport units
-          if(layoutEnabled && localSportFilteredUnitIds.length && r.unit && !localSportFilteredUnitIds.includes(r.unit)) return;
           const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
           const covered:number[]=[];
           ranges.forEach((tr:any)=> {
@@ -2516,15 +2584,10 @@ const CreateSlotsScreen: React.FC = () => {
         });
       }
       
-      // Process staged PRICE actions: delete overlapping existing PRICE and CLOSE rules
+      // Process staged PRICE actions: delete overlapping existing PRICE and CLOSE rules (only from editing categories)
       if(priceIdx.size){
-        existingRules.forEach(r=> {
+        rulesToProcess.forEach(r=> {
           if(r.action!=='PRICE' && r.action!=='CLOSE') return;
-          if(new Date(r.date_start) > new Date(todayISO) || new Date(r.date_end) < new Date(todayISO)) return;
-          if((r.days_of_week & bitMask)===0) return;
-          if(r.exclusions?.some((ex:any)=> new Date(ex).toISOString().slice(0,10)===todayISO)) return;
-          // SPORT FILTERED: Only process rules for selected sport units
-          if(layoutEnabled && localSportFilteredUnitIds.length && r.unit && !localSportFilteredUnitIds.includes(r.unit)) return;
           const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
           const covered:number[]=[];
           ranges.forEach((tr:any)=> {
@@ -2615,7 +2678,29 @@ const CreateSlotsScreen: React.FC = () => {
         });
       }
       
-      console.log('\n📝 Step 3: Creating SlotRules...');
+      // CATEGORY PRESERVATION: Don't recreate preserved rules - they already exist!
+      // Only create NEW rules from editing categories
+      console.log('\n📝 Step 3: Creating SlotRules for editing categories only...');
+      console.log('  New rules to create:', finalRules.length);
+      console.log('  Preserved rules (already in DB, not recreated):', rulesToPreserve.length);
+      
+      // Convert preserved rules to sync format
+      const preservedRulesForCreation = rulesToPreserve.map(r => ({
+        action: r.action,
+        price: r.price,
+        date_start: r.date_start,
+        date_end: r.date_end,
+        days_of_week: r.days_of_week,
+        time_ranges: r.time_ranges,
+        exclusions: r.exclusions || [],
+        metadata: r.metadata || {},
+        ...(r.unit ? { unit: r.unit } : {})
+      }));
+      
+      // For sync, we need ALL rules (preserved + new)
+      const allRulesForSync = [...finalRules, ...preservedRulesForCreation];
+      
+      console.log('  Total rules for sync:', allRulesForSync.length);
       console.log('  Total rules to create:', finalRules.length);
       console.log('  Sport:', sportFromUnit);
       console.log('  Units involved:', localSportFilteredUnitIds);
@@ -2650,18 +2735,20 @@ const CreateSlotsScreen: React.FC = () => {
           const syncPayload = {
             date: todayISO,
             unitIds: localSportFilteredUnitIds,
-            rules: finalRules
+            rules: allRulesForSync  // FIXED: Use ALL rules including preserved ones
           };
           
           console.log('\n📤 SYNC REQUEST PAYLOAD:');
           console.log('  Date:', syncPayload.date);
           console.log('  Unit IDs:', syncPayload.unitIds);
           console.log('  Rules count:', syncPayload.rules.length);
+          console.log('  - New rules:', finalRules.length);
+          console.log('  - Preserved rules:', preservedRulesForCreation.length);
           console.log('  First rule for sync:', {
-            action: finalRules[0]?.action,
-            price: finalRules[0]?.price,
-            unit: finalRules[0]?.unit,
-            time_ranges: finalRules[0]?.time_ranges
+            action: allRulesForSync[0]?.action,
+            price: allRulesForSync[0]?.price,
+            unit: allRulesForSync[0]?.unit,
+            time_ranges: allRulesForSync[0]?.time_ranges
           });
           
           console.log('\n🌐 Calling API: syncSlotsFromRules...');
@@ -2692,7 +2779,11 @@ const CreateSlotsScreen: React.FC = () => {
       console.log('\n🔄 Step 5: Refreshing UI state...');
       const res = await SlotsService.listRules();
       console.log('📋 Fetched existing rules:', res.data?.rules?.length || 0);
-      if(res.data?.rules) setExistingRules(res.data.rules);
+      if(res.data?.rules) {
+        setExistingRules(res.data.rules);
+        // STATE SYNC FIX: Wait for state to settle before rebuilding UI
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
       // Build applied list (include pseudo OPEN entries)
       rebuildAppliedToday();
       const pseudoOpens = stagedToday.filter(st=> st.action==='OPEN');

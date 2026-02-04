@@ -58,6 +58,52 @@ const SlotDashboardScreen: React.FC = () => {
     }, [])
   );
 
+  // Reload category prices when selected sport changes
+  React.useEffect(() => {
+    const reloadPricesForSport = async () => {
+      if (!selectedSport) return;
+      
+      console.log(`🔄 [SlotDashboard] Sport changed to: ${selectedSport}, reloading category prices...`);
+      
+      try {
+        // Reload prices from database for the selected sport
+        const dbPrices = await loadCategoryPricesFromDB();
+        
+        if (dbPrices) {
+          console.log(`✅ [SlotDashboard] Loaded prices for ${selectedSport}:`, dbPrices);
+          
+          // Update discountConfig with new prices
+          setDiscountConfig(prev => ({
+            offpeak: { 
+              ...prev.offpeak, 
+              basePrice: dbPrices.offpeak ? String(dbPrices.offpeak) : prev.offpeak.basePrice,
+              finalPrices: { ...prev.offpeak.finalPrices, '1.0': dbPrices.offpeak || prev.offpeak.finalPrices['1.0'] }
+            },
+            morning: { 
+              ...prev.morning, 
+              basePrice: dbPrices.morning ? String(dbPrices.morning) : prev.morning.basePrice,
+              finalPrices: { ...prev.morning.finalPrices, '1.0': dbPrices.morning || prev.morning.finalPrices['1.0'] }
+            },
+            afternoon: { 
+              ...prev.afternoon, 
+              basePrice: dbPrices.afternoon ? String(dbPrices.afternoon) : prev.afternoon.basePrice,
+              finalPrices: { ...prev.afternoon.finalPrices, '1.0': dbPrices.afternoon || prev.afternoon.finalPrices['1.0'] }
+            },
+            evening: { 
+              ...prev.evening, 
+              basePrice: dbPrices.evening ? String(dbPrices.evening) : prev.evening.basePrice,
+              finalPrices: { ...prev.evening.finalPrices, '1.0': dbPrices.evening || prev.evening.finalPrices['1.0'] }
+            }
+          }));
+        }
+      } catch (error) {
+        console.error('Error reloading prices for sport:', error);
+      }
+    };
+    
+    reloadPricesForSport();
+  }, [selectedSport]);
+
   const loadSentSports = async () => {
     try {
       const sentSport = await AsyncStorage.getItem('dashboardSentSport');
@@ -152,6 +198,7 @@ const SlotDashboardScreen: React.FC = () => {
 
   const loadData = async () => {
     try {
+      console.log('🔄 [SlotDashboard] Loading slots...');
       setLoading(true);
       
       // Run cleanup check for Today mode before loading data
