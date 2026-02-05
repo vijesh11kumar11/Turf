@@ -17,7 +17,7 @@ interface CategoryPricing {
   selectedHours: number; // 1, 2, 3, 4...
   selectedMinutes: number; // 0, 30
   discounts: { [key: string]: string }; // discount % per duration (e.g., '1.0', '1.5', '2.0')
-  finalPrices: { [key: string]: number }; // calculated final prices
+  finalPrices: { [key: string]: number | string }; // calculated final prices (string for empty input)
 }
 
 interface DiscountConfig {
@@ -40,10 +40,16 @@ const SlotDashboardScreen: React.FC = () => {
   // Discount modal state
   const [showDiscountModal, setShowDiscountModal] = useState(false);
   const [discountConfig, setDiscountConfig] = useState<DiscountConfig>({
-    offpeak: { basePrice: '600', selectedHours: 1, selectedMinutes: 0, discounts: { '1.0': '0' }, finalPrices: { '1.0': 600 } },
-    morning: { basePrice: '800', selectedHours: 1, selectedMinutes: 0, discounts: { '1.0': '0' }, finalPrices: { '1.0': 800 } },
-    afternoon: { basePrice: '1000', selectedHours: 1, selectedMinutes: 0, discounts: { '1.0': '0' }, finalPrices: { '1.0': 1000 } },
-    evening: { basePrice: '1200', selectedHours: 1, selectedMinutes: 0, discounts: { '1.0': '0' }, finalPrices: { '1.0': 1200 } },
+    offpeak: { basePrice: '0', selectedHours: 2, selectedMinutes: 0, discounts: {}, finalPrices: {} },
+    morning: { basePrice: '0', selectedHours: 2, selectedMinutes: 0, discounts: {}, finalPrices: {} },
+    afternoon: { basePrice: '0', selectedHours: 2, selectedMinutes: 0, discounts: {}, finalPrices: {} },
+    evening: { basePrice: '0', selectedHours: 2, selectedMinutes: 0, discounts: {}, finalPrices: {} },
+  });
+  const [categoryStatus, setCategoryStatus] = useState<{ [key: string]: string }>({
+    offpeak: 'available',
+    morning: 'available',
+    afternoon: 'available',
+    evening: 'available'
   });
   const [savingDiscount, setSavingDiscount] = useState(false);
   
@@ -72,29 +78,49 @@ const SlotDashboardScreen: React.FC = () => {
         if (dbPrices) {
           console.log(`✅ [SlotDashboard] Loaded prices for ${selectedSport}:`, dbPrices);
           
-          // Update discountConfig with new prices
-          setDiscountConfig(prev => ({
+          // Update category status
+          if (dbPrices.status) {
+            setCategoryStatus(dbPrices.status);
+          }
+          
+          // Load sport-specific discounts from AsyncStorage
+          const sportKey = `categoryPricing_${selectedSport}`;
+          const savedPricingRaw = await AsyncStorage.getItem(sportKey);
+          const savedPricing = savedPricingRaw ? JSON.parse(savedPricingRaw) : null;
+          
+          console.log(`📦 [SlotDashboard] Loaded discounts for ${selectedSport}:`, savedPricing ? 'EXISTS' : 'NULL');
+          
+          // IMPORTANT: Reset discounts and finalPrices for new sport, only keep if we have saved data
+          setDiscountConfig({
             offpeak: { 
-              ...prev.offpeak, 
-              basePrice: dbPrices.offpeak ? String(dbPrices.offpeak) : prev.offpeak.basePrice,
-              finalPrices: { ...prev.offpeak.finalPrices, '1.0': dbPrices.offpeak || prev.offpeak.finalPrices['1.0'] }
+              basePrice: dbPrices.offpeak ? String(dbPrices.offpeak) : '0',
+              selectedHours: savedPricing?.offpeak?.selectedHours || 2,
+              selectedMinutes: savedPricing?.offpeak?.selectedMinutes || 0,
+              discounts: savedPricing?.offpeak?.discounts || {},
+              finalPrices: savedPricing?.offpeak?.finalPrices || {}
             },
             morning: { 
-              ...prev.morning, 
-              basePrice: dbPrices.morning ? String(dbPrices.morning) : prev.morning.basePrice,
-              finalPrices: { ...prev.morning.finalPrices, '1.0': dbPrices.morning || prev.morning.finalPrices['1.0'] }
+              basePrice: dbPrices.morning ? String(dbPrices.morning) : '0',
+              selectedHours: savedPricing?.morning?.selectedHours || 2,
+              selectedMinutes: savedPricing?.morning?.selectedMinutes || 0,
+              discounts: savedPricing?.morning?.discounts || {},
+              finalPrices: savedPricing?.morning?.finalPrices || {}
             },
             afternoon: { 
-              ...prev.afternoon, 
-              basePrice: dbPrices.afternoon ? String(dbPrices.afternoon) : prev.afternoon.basePrice,
-              finalPrices: { ...prev.afternoon.finalPrices, '1.0': dbPrices.afternoon || prev.afternoon.finalPrices['1.0'] }
+              basePrice: dbPrices.afternoon ? String(dbPrices.afternoon) : '0',
+              selectedHours: savedPricing?.afternoon?.selectedHours || 2,
+              selectedMinutes: savedPricing?.afternoon?.selectedMinutes || 0,
+              discounts: savedPricing?.afternoon?.discounts || {},
+              finalPrices: savedPricing?.afternoon?.finalPrices || {}
             },
             evening: { 
-              ...prev.evening, 
-              basePrice: dbPrices.evening ? String(dbPrices.evening) : prev.evening.basePrice,
-              finalPrices: { ...prev.evening.finalPrices, '1.0': dbPrices.evening || prev.evening.finalPrices['1.0'] }
+              basePrice: dbPrices.evening ? String(dbPrices.evening) : '0',
+              selectedHours: savedPricing?.evening?.selectedHours || 2,
+              selectedMinutes: savedPricing?.evening?.selectedMinutes || 0,
+              discounts: savedPricing?.evening?.discounts || {},
+              finalPrices: savedPricing?.evening?.finalPrices || {}
             }
-          }));
+          });
         }
       } catch (error) {
         console.error('Error reloading prices for sport:', error);
@@ -110,6 +136,7 @@ const SlotDashboardScreen: React.FC = () => {
       if (sentSport) {
         setSentSports([sentSport]);
         setSelectedSport(sentSport); // Auto-select the sent sport
+        // Note: Discount config will be loaded by the useEffect that watches selectedSport
       }
       
       console.log('[loadSentSports] Starting to load category prices...');
@@ -119,48 +146,62 @@ const SlotDashboardScreen: React.FC = () => {
       
       console.log('[loadSentSports] DB prices returned:', dbPrices);
       
-      // Then load saved discounts from AsyncStorage if exists
-      const savedPricing = await AsyncStorage.getItem('categoryPricing');
-      
-      console.log('[loadSentSports] AsyncStorage categoryPricing:', savedPricing ? 'EXISTS' : 'NULL');
-      
-      if (savedPricing && dbPrices) {
-        const saved = JSON.parse(savedPricing);
-        // Merge: keep DB prices but use saved discounts
-        setDiscountConfig(prev => ({
-          offpeak: { 
-            ...prev.offpeak, 
-            discounts: saved.offpeak?.discounts || prev.offpeak.discounts,
-            selectedHours: saved.offpeak?.selectedHours || prev.offpeak.selectedHours,
-            selectedMinutes: saved.offpeak?.selectedMinutes || prev.offpeak.selectedMinutes,
-            basePrice: dbPrices.offpeak ? String(dbPrices.offpeak) : prev.offpeak.basePrice,
-            finalPrices: { ...prev.offpeak.finalPrices, '1.0': dbPrices.offpeak || prev.offpeak.finalPrices['1.0'] }
-          },
-          morning: { 
-            ...prev.morning, 
-            discounts: saved.morning?.discounts || prev.morning.discounts,
-            selectedHours: saved.morning?.selectedHours || prev.morning.selectedHours,
-            selectedMinutes: saved.morning?.selectedMinutes || prev.morning.selectedMinutes,
-            basePrice: dbPrices.morning ? String(dbPrices.morning) : prev.morning.basePrice,
-            finalPrices: { ...prev.morning.finalPrices, '1.0': dbPrices.morning || prev.morning.finalPrices['1.0'] }
-          },
-          afternoon: { 
-            ...prev.afternoon, 
-            discounts: saved.afternoon?.discounts || prev.afternoon.discounts,
-            selectedHours: saved.afternoon?.selectedHours || prev.afternoon.selectedHours,
-            selectedMinutes: saved.afternoon?.selectedMinutes || prev.afternoon.selectedMinutes,
-            basePrice: dbPrices.afternoon ? String(dbPrices.afternoon) : prev.afternoon.basePrice,
-            finalPrices: { ...prev.afternoon.finalPrices, '1.0': dbPrices.afternoon || prev.afternoon.finalPrices['1.0'] }
-          },
-          evening: { 
-            ...prev.evening, 
-            discounts: saved.evening?.discounts || prev.evening.discounts,
-            selectedHours: saved.evening?.selectedHours || prev.evening.selectedHours,
-            selectedMinutes: saved.evening?.selectedMinutes || prev.evening.selectedMinutes,
-            basePrice: dbPrices.evening ? String(dbPrices.evening) : prev.evening.basePrice,
-            finalPrices: { ...prev.evening.finalPrices, '1.0': dbPrices.evening || prev.evening.finalPrices['1.0'] }
-          },
-        }));
+      if (dbPrices) {
+        // Update category status
+        if (dbPrices.status) {
+          setCategoryStatus(dbPrices.status);
+        }
+        
+        // Load sport-specific discounts from AsyncStorage
+        const currentSport = sentSport || selectedSport || 'all';
+        const sportKey = `categoryPricing_${currentSport}`;
+        const savedPricingRaw = await AsyncStorage.getItem(sportKey);
+        
+        console.log('[loadSentSports] Loading discounts for sport:', currentSport);
+        console.log('[loadSentSports] AsyncStorage key:', sportKey, savedPricingRaw ? 'EXISTS' : 'NULL');
+        
+        if (savedPricingRaw) {
+          const saved = JSON.parse(savedPricingRaw);
+          // Merge: keep DB prices but use saved discounts for >1 hour (sport-specific)
+          setDiscountConfig({
+            offpeak: { 
+              basePrice: dbPrices.offpeak ? String(dbPrices.offpeak) : '0',
+              discounts: saved.offpeak?.discounts || {},
+              selectedHours: saved.offpeak?.selectedHours || 2,
+              selectedMinutes: saved.offpeak?.selectedMinutes || 0,
+              finalPrices: saved.offpeak?.finalPrices || {}
+            },
+            morning: { 
+              basePrice: dbPrices.morning ? String(dbPrices.morning) : '0',
+              discounts: saved.morning?.discounts || {},
+              selectedHours: saved.morning?.selectedHours || 2,
+              selectedMinutes: saved.morning?.selectedMinutes || 0,
+              finalPrices: saved.morning?.finalPrices || {}
+            },
+            afternoon: { 
+              basePrice: dbPrices.afternoon ? String(dbPrices.afternoon) : '0',
+              discounts: saved.afternoon?.discounts || {},
+              selectedHours: saved.afternoon?.selectedHours || 2,
+              selectedMinutes: saved.afternoon?.selectedMinutes || 0,
+              finalPrices: saved.afternoon?.finalPrices || {}
+            },
+            evening: { 
+              basePrice: dbPrices.evening ? String(dbPrices.evening) : '0',
+              discounts: saved.evening?.discounts || {},
+              selectedHours: saved.evening?.selectedHours || 2,
+              selectedMinutes: saved.evening?.selectedMinutes || 0,
+              finalPrices: saved.evening?.finalPrices || {}
+            },
+          });
+        } else {
+          // No saved discounts for this sport, reset to clean state with DB prices only
+          setDiscountConfig({
+            offpeak: { basePrice: dbPrices.offpeak ? String(dbPrices.offpeak) : '0', selectedHours: 2, selectedMinutes: 0, discounts: {}, finalPrices: {} },
+            morning: { basePrice: dbPrices.morning ? String(dbPrices.morning) : '0', selectedHours: 2, selectedMinutes: 0, discounts: {}, finalPrices: {} },
+            afternoon: { basePrice: dbPrices.afternoon ? String(dbPrices.afternoon) : '0', selectedHours: 2, selectedMinutes: 0, discounts: {}, finalPrices: {} },
+            evening: { basePrice: dbPrices.evening ? String(dbPrices.evening) : '0', selectedHours: 2, selectedMinutes: 0, discounts: {}, finalPrices: {} },
+          });
+        }
       }
     } catch (error) {
       console.error('Error loading sent sports:', error);
@@ -179,14 +220,22 @@ const SlotDashboardScreen: React.FC = () => {
       console.log('[loadCategoryPricesFromDB] API response:', response.data);
       if (response.data?.categoryPrices) {
         const prices = response.data.categoryPrices;
-        console.log('Loaded prices from DB:', JSON.stringify(prices, null, 2)); // Debug log
+        const status = response.data.categoryStatus || {};
+        console.log('Loaded prices from DB:', JSON.stringify(prices, null, 2));
+        console.log('Category status:', JSON.stringify(status, null, 2));
         
-        // Return prices object to be used by caller
+        // Return prices and status object to be used by caller
         return {
           offpeak: prices.offpeak,
           morning: prices.morning,
           afternoon: prices.afternoon,
-          evening: prices.evening
+          evening: prices.evening,
+          status: {
+            offpeak: status.offpeak || 'available',
+            morning: status.morning || 'available',
+            afternoon: status.afternoon || 'available',
+            evening: status.evening || 'available'
+          }
         };
       }
       return null;
@@ -665,14 +714,14 @@ const SlotDashboardScreen: React.FC = () => {
           {/* Discount Management */}
           <View style={styles.discountCard}>
             <Text style={styles.sectionTitle}>💰 Category Pricing & Discounts</Text>
-            <Text style={styles.sectionSubtitle}>Set different prices for each time period</Text>
+            <Text style={styles.sectionSubtitle}>Set multi-hour discount prices for each time period</Text>
             
             <View style={styles.discountNote}>
               <Text style={styles.discountNoteText}>
-                🌙 Off Peak: ₹{discountConfig.offpeak.finalPrices['1.0'] || discountConfig.offpeak.basePrice}/hr  |  ☀️ Morning: ₹{discountConfig.morning.finalPrices['1.0'] || discountConfig.morning.basePrice}/hr{' '}
+                🌙 Off Peak: {categoryStatus.offpeak === 'closed' ? 'CLOSED' : `₹${discountConfig.offpeak.basePrice}/hr`}  |  ☀️ Morning: {categoryStatus.morning === 'closed' ? 'CLOSED' : `₹${discountConfig.morning.basePrice}/hr`}
               </Text>
               <Text style={styles.discountNoteText}>
-                🌤️ Afternoon: ₹{discountConfig.afternoon.finalPrices['1.0'] || discountConfig.afternoon.basePrice}/hr  |  🌆 Evening: ₹{discountConfig.evening.finalPrices['1.0'] || discountConfig.evening.basePrice}/hr
+                🌤️ Afternoon: {categoryStatus.afternoon === 'closed' ? 'CLOSED' : `₹${discountConfig.afternoon.basePrice}/hr`}  |  🌆 Evening: {categoryStatus.evening === 'closed' ? 'CLOSED' : `₹${discountConfig.evening.basePrice}/hr`}
               </Text>
             </View>
             
@@ -751,8 +800,8 @@ const SlotDashboardScreen: React.FC = () => {
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={styles.modalTitle}>💰 Configure Category Pricing</Text>
-              <Text style={styles.modalSubtitle}>Set base price and discount for each time period</Text>
+              <Text style={styles.modalTitle}>💰 Multi-Hour Discount Pricing</Text>
+              <Text style={styles.modalSubtitle}>Set discounted prices for bookings longer than 1 hour. Base prices (1hr) are set in Create Slots.</Text>
 
               {/* Off Peak */}
               {renderCategoryInput('offpeak', '🌙 Off Peak', '1 AM - 6 AM')}
@@ -797,13 +846,49 @@ const SlotDashboardScreen: React.FC = () => {
 
   // Helper function to render category input
   function renderCategoryInput(key: keyof DiscountConfig, label: string, timeRange: string) {
+    const isClosed = categoryStatus[key] === 'closed';
     const category = discountConfig[key];
+    const basePrice = parseFloat(category.basePrice) || 0;
     const hours = category.selectedHours;
     const minutes = category.selectedMinutes;
-    const durationKey = `${hours}.${minutes === 30 ? '5' : '0'}`; // 1.0, 1.5, 2.0, etc.
-    const totalHours = hours + (minutes / 60); // 1, 1.5, 2, etc.
-    const discount = category.discounts[durationKey] || '0';
-    const finalPrice = category.finalPrices[durationKey] || 0;
+    const durationKey = `${hours}.${minutes === 30 ? '5' : '0'}`; // 2.0, 2.5, 3.0, etc.
+    const totalHours = hours + (minutes / 60); // 2, 2.5, 3, etc.
+    
+    // Calculate auto price (no discount)
+    const autoPrice = Math.round(basePrice * totalHours);
+    
+    // Get saved final price for this duration
+    // Use undefined check (not falsy) so user can type 0 or empty
+    const savedPrice = category.finalPrices[durationKey];
+    const finalPrice = savedPrice !== undefined ? savedPrice : autoPrice;
+    
+    // If category is closed, show disabled state
+    if (isClosed) {
+      return (
+        <View key={key} style={[styles.categoryCard, { opacity: 0.5 }]}>
+          <Text style={styles.categoryLabel}>{label}</Text>
+          <Text style={styles.categoryTime}>{timeRange}</Text>
+          <View style={[styles.categoryInput, { backgroundColor: '#ef5350', alignItems: 'center', justifyContent: 'center', paddingVertical: 16 }]}>
+            <Text style={{ color: '#fff', fontSize: 18, fontWeight: '700' }}>🚫 CLOSED</Text>
+            <Text style={{ color: '#ffcdd2', fontSize: 12, marginTop: 4 }}>This time period is not available</Text>
+          </View>
+        </View>
+      );
+    }
+    
+    // If no base price set, show empty state
+    if (basePrice === 0) {
+      return (
+        <View key={key} style={[styles.categoryCard, { opacity: 0.6 }]}>
+          <Text style={styles.categoryLabel}>{label}</Text>
+          <Text style={styles.categoryTime}>{timeRange}</Text>
+          <View style={[styles.categoryInput, { backgroundColor: '#17364d', alignItems: 'center', justifyContent: 'center', paddingVertical: 16 }]}>
+            <Text style={{ color: '#90a4ae', fontSize: 14 }}>No price set for this category</Text>
+            <Text style={{ color: '#5a7a94', fontSize: 12, marginTop: 4 }}>Configure in Create Slots first</Text>
+          </View>
+        </View>
+      );
+    }
     
     const updateHours = (newHours: number) => {
       const newConfig = { ...discountConfig };
@@ -812,15 +897,13 @@ const SlotDashboardScreen: React.FC = () => {
       const newDurationKey = `${newHours}.${minutes === 30 ? '5' : '0'}`;
       const newTotalHours = newHours + (minutes / 60);
       
-      // Initialize discount if not exists
-      if (!newConfig[key].discounts[newDurationKey]) {
-        newConfig[key].discounts[newDurationKey] = '0';
-      }
+      // Calculate auto price for new duration
+      const newAutoPrice = Math.round(basePrice * newTotalHours);
       
-      // Recalculate final price
-      const base = parseFloat(newConfig[key].basePrice) || 0;
-      const disc = parseFloat(newConfig[key].discounts[newDurationKey]) || 0;
-      newConfig[key].finalPrices[newDurationKey] = Math.round((base * newTotalHours) - ((base * newTotalHours) * disc / 100));
+      // If no saved price for this duration, use auto price
+      if (!newConfig[key].finalPrices[newDurationKey]) {
+        newConfig[key].finalPrices[newDurationKey] = newAutoPrice;
+      }
       
       setDiscountConfig(newConfig);
     };
@@ -832,48 +915,70 @@ const SlotDashboardScreen: React.FC = () => {
       const newDurationKey = `${hours}.${newMinutes === 30 ? '5' : '0'}`;
       const newTotalHours = hours + (newMinutes / 60);
       
-      // Initialize discount if not exists
-      if (!newConfig[key].discounts[newDurationKey]) {
-        newConfig[key].discounts[newDurationKey] = '0';
-      }
+      // Calculate auto price for new duration
+      const newAutoPrice = Math.round(basePrice * newTotalHours);
       
-      // Recalculate final price
-      const base = parseFloat(newConfig[key].basePrice) || 0;
-      const disc = parseFloat(newConfig[key].discounts[newDurationKey]) || 0;
-      newConfig[key].finalPrices[newDurationKey] = Math.round((base * newTotalHours) - ((base * newTotalHours) * disc / 100));
+      // If no saved price for this duration, use auto price
+      if (!newConfig[key].finalPrices[newDurationKey]) {
+        newConfig[key].finalPrices[newDurationKey] = newAutoPrice;
+      }
       
       setDiscountConfig(newConfig);
     };
     
-    const updateDiscount = (value: string) => {
+    const updateFinalPrice = (value: string) => {
       const newConfig = { ...discountConfig };
-      newConfig[key].discounts[durationKey] = value;
       
-      // Recalculate final price
-      const base = parseFloat(newConfig[key].basePrice) || 0;
-      const disc = parseFloat(value) || 0;
-      newConfig[key].finalPrices[durationKey] = Math.round((base * totalHours) - ((base * totalHours) * disc / 100));
+      // Allow empty string - parse only if there's a value
+      if (value === '' || value === null || value === undefined) {
+        // Store empty/0 explicitly so it doesn't fallback to autoPrice
+        newConfig[key].finalPrices[durationKey] = '';
+        newConfig[key].discounts[durationKey] = '0';
+      } else {
+        const numValue = parseInt(value) || 0;
+        newConfig[key].finalPrices[durationKey] = numValue;
+        
+        // Calculate discount percentage
+        if (autoPrice > 0 && numValue < autoPrice) {
+          const discountPercent = Math.round(((autoPrice - numValue) / autoPrice) * 100);
+          newConfig[key].discounts[durationKey] = String(discountPercent);
+        } else {
+          newConfig[key].discounts[durationKey] = '0';
+        }
+      }
       
       setDiscountConfig(newConfig);
     };
+
+    // Calculate discount display - handle empty/string values
+    const numericFinalPrice = typeof finalPrice === 'number' ? finalPrice : (parseInt(String(finalPrice)) || 0);
+    const discountAmount = autoPrice - numericFinalPrice;
+    const discountPercent = autoPrice > 0 && numericFinalPrice > 0 ? Math.round((discountAmount / autoPrice) * 100) : 0;
+    
+    // Display value for input - show empty if user cleared it
+    const displayValue = finalPrice === '' ? '' : String(finalPrice);
 
     return (
       <View key={key} style={styles.categoryCard}>
         <Text style={styles.categoryLabel}>{label}</Text>
         <Text style={styles.categoryTime}>{timeRange}</Text>
         
+        {/* Base Price (read-only - from CreateSlots) */}
         <View style={styles.categoryInputRow}>
           <View style={styles.categoryInputGroup}>
             <Text style={styles.inputLabel}>Base Price (1 hr)</Text>
-            <View style={[styles.categoryInput, { backgroundColor: '#0d1c2b', opacity: 0.6 }]}>
-              <Text style={{ color: '#90a4ae', fontSize: 16, paddingVertical: 2 }}>₹{category.basePrice}</Text>
+            <View style={[styles.categoryInput, { backgroundColor: '#0d1c2b' }]}>
+              <Text style={{ color: '#4caf50', fontSize: 16, fontWeight: '600', paddingVertical: 2 }}>₹{basePrice}</Text>
             </View>
           </View>
-          
+        </View>
+        
+        {/* Duration Selection - starts from 2 hours (1 hour = base price, no discount needed) */}
+        <View style={styles.categoryInputRow}>
           <View style={styles.categoryInputGroup}>
-            <Text style={styles.inputLabel}>Hours</Text>
+            <Text style={styles.inputLabel}>Hours (for discount)</Text>
             <View style={{ flexDirection: 'row', gap: 4, flexWrap: 'wrap' }}>
-              {[1, 2, 3, 4, 5, 6].map(h => (
+              {[2, 3, 4, 5, 6].map(h => (
                 <TouchableOpacity
                   key={h}
                   onPress={() => updateHours(h)}
@@ -913,24 +1018,28 @@ const SlotDashboardScreen: React.FC = () => {
           </View>
         </View>
         
-        <View style={styles.categoryInputRow}>
-          <View style={styles.categoryInputGroup}>
-            <Text style={styles.inputLabel}>Discount ({totalHours}h)</Text>
+        {/* Price Calculation for Selected Duration */}
+        <View style={[styles.categoryInputRow, { backgroundColor: '#0d1c2b', padding: 12, borderRadius: 8, marginTop: 8 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: '#90a4ae', fontSize: 12 }}>Auto Price ({totalHours}h)</Text>
+            <Text style={{ color: '#e1f5fe', fontSize: 16 }}>₹{autoPrice}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: '#90a4ae', fontSize: 12 }}>Discounted Price</Text>
             <TextInput
-              style={styles.categoryInput}
-              value={discount}
-              onChangeText={updateDiscount}
+              style={[styles.categoryInput, { marginTop: 4 }]}
+              value={displayValue}
+              onChangeText={updateFinalPrice}
               keyboardType="numeric"
-              placeholder="0"
+              placeholder={String(autoPrice)}
               placeholderTextColor="#5a7a94"
             />
           </View>
-          
-          <View style={styles.categoryInputGroup}>
-            <Text style={styles.inputLabel}>Final Price</Text>
-            <View style={[styles.categoryInput, { backgroundColor: '#0d1c2b', opacity: 0.8 }]}>
-              <Text style={{ color: '#4caf50', fontSize: 16, fontWeight: '600', paddingVertical: 2 }}>₹{finalPrice}</Text>
-            </View>
+          <View style={{ flex: 1, alignItems: 'flex-end' }}>
+            <Text style={{ color: '#90a4ae', fontSize: 12 }}>Savings</Text>
+            <Text style={{ color: discountAmount > 0 ? '#4caf50' : '#90a4ae', fontSize: 16, fontWeight: '600' }}>
+              {discountAmount > 0 ? `₹${discountAmount} (${discountPercent}%)` : 'No discount'}
+            </Text>
           </View>
         </View>
       </View>
@@ -942,32 +1051,40 @@ const SlotDashboardScreen: React.FC = () => {
     try {
       console.log('🔵 ========== SAVE & APPLY CLICKED ==========');
       console.log('📊 Discount Config:', JSON.stringify(discountConfig, null, 2));
+      console.log('🏀 Selected Sport:', selectedSport);
       
       setSavingDiscount(true);
       
-      // Save to AsyncStorage
-      console.log('💾 Saving to AsyncStorage...');
-      await AsyncStorage.setItem('categoryPricing', JSON.stringify(discountConfig));
+      // Build payload with sport info
+      const payload = {
+        sport: selectedSport,
+        discounts: discountConfig
+      };
+      
+      // Save to AsyncStorage (with sport key for multi-sport support)
+      const storageKey = `categoryPricing_${selectedSport}`;
+      console.log('💾 Saving to AsyncStorage with key:', storageKey);
+      await AsyncStorage.setItem(storageKey, JSON.stringify(discountConfig));
       console.log('✅ Saved to AsyncStorage');
       
       // Send to backend
       console.log('🌐 Sending to backend: /owner/slots/category-discounts');
-      console.log('📦 Payload:', discountConfig);
-      const response = await SlotsService.saveCategoryDiscounts(discountConfig);
+      console.log('📦 Payload:', payload);
+      const response = await SlotsService.saveCategoryDiscounts(payload);
       console.log('✅ Backend response:', response);
       
-      toast.show('✅ Pricing updated successfully!', { kind: 'success' });
       setShowDiscountModal(false);
+      toast.show('✅ Multi-hour discounts saved!', { kind: 'success' });
       
-      // Reload dashboard to reflect changes
-      console.log('🔄 Reloading dashboard data...');
-      await loadData();
-      console.log('✅ Dashboard reloaded');
       console.log('🔵 ========================================\n');
-    } catch (error) {
+    } catch (error: any) {
       console.error('❌ Error saving discount config:', error);
       console.error('Full error:', JSON.stringify(error, null, 2));
-      toast.show('❌ Failed to save pricing', { kind: 'error' });
+      // Close modal first, then show toast so it's visible
+      setShowDiscountModal(false);
+      // Show more specific error message if available
+      const errorMsg = error?.response?.data?.error || error?.message || 'Failed to save discounts';
+      toast.show(`❌ ${errorMsg}`, { kind: 'error' });
     } finally {
       setSavingDiscount(false);
     }

@@ -60,8 +60,8 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 };
 
 const styles = StyleSheet.create({
-  wrapper:{ position:'absolute', left:0, right:0, bottom: Platform.select({ ios:70, default:40 }), alignItems:'center', paddingHorizontal:16 },
-  toast:{ minWidth:180, maxWidth:'90%', borderRadius:14, paddingVertical:10, paddingHorizontal:14, shadowColor:'#000', shadowOpacity:0.25, shadowRadius:8, elevation:4 },
+  wrapper:{ position:'absolute', left:0, right:0, bottom: Platform.select({ ios:70, default:40 }), alignItems:'center', paddingHorizontal:16, zIndex:99999, elevation:99999 },
+  toast:{ minWidth:180, maxWidth:'90%', borderRadius:14, paddingVertical:10, paddingHorizontal:14, shadowColor:'#000', shadowOpacity:0.25, shadowRadius:8, elevation:99999, zIndex:99999 },
   text:{ color:'#fff', fontSize:13, fontWeight:'600' },
   toast_info:{ backgroundColor:'#1976d2' },
   toast_success:{ backgroundColor:'#2e7d32' },

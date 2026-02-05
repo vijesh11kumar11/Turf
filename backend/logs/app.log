@@ -12739,3 +12739,212 @@
 2026-02-04T12:36:15.657Z [INFO]: GET /owner/layout/units
 2026-02-04T12:36:18.300Z [INFO]: GET /turf/feed
 2026-02-04T12:36:18.302Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T04:24:29.636Z [INFO]: ✅ DB Connected
+2026-02-05T04:24:29.647Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-02-05T04:24:29.648Z [INFO]: Cron job scheduled: Slot archival @ 00:05 daily
+2026-02-05T04:24:29.650Z [INFO]: Server running on port 5000
+2026-02-05T04:30:53.161Z [INFO]: [SlotArchival] Starting daily slot archival job
+2026-02-05T04:30:53.287Z [INFO]: [SlotArchival] No slots to archive
+2026-02-05T04:37:27.285Z [INFO]: GET /turf/feed
+2026-02-05T04:37:27.345Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T04:37:27.429Z [INFO]: GET /turf/feed
+2026-02-05T04:37:27.488Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T04:37:33.432Z [INFO]: GET /auth/check-username/123123
+2026-02-05T04:37:37.518Z [INFO]: POST /auth/owner-login
+2026-02-05T04:37:37.692Z [INFO]: GET /turf/feed
+2026-02-05T04:37:37.700Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T04:37:37.719Z [INFO]: GET /turf/feed
+2026-02-05T04:37:37.734Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T04:37:39.153Z [INFO]: GET /owner/slot-rules
+2026-02-05T04:37:39.158Z [INFO]: GET /owner/layout/units
+2026-02-05T04:37:39.343Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T04:37:39.428Z [INFO]: POST /owner/layout/sport-counts
+2026-02-05T04:37:39.433Z [INFO]: GET /owner/slots
+2026-02-05T04:37:39.492Z [INFO]: GET /owner/slots
+2026-02-05T04:37:50.806Z [INFO]: POST /owner/slot-rules
+2026-02-05T04:37:50.855Z [INFO]: POST /owner/slots/sync-from-rules
+2026-02-05T04:37:51.412Z [INFO]: GET /owner/slot-rules
+2026-02-05T04:38:01.195Z [INFO]: POST /owner/slot-rules
+2026-02-05T04:38:01.216Z [INFO]: POST /owner/slots/sync-from-rules
+2026-02-05T04:38:01.339Z [INFO]: GET /owner/slot-rules
+2026-02-05T04:38:10.413Z [INFO]: POST /owner/slot-rules
+2026-02-05T04:38:10.433Z [INFO]: POST /owner/slots/sync-from-rules
+2026-02-05T04:38:10.596Z [INFO]: GET /owner/slot-rules
+2026-02-05T04:38:16.178Z [INFO]: GET /turf/feed
+2026-02-05T04:38:16.184Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T04:38:16.209Z [INFO]: GET /turf/feed
+2026-02-05T04:38:16.222Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T04:38:17.848Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T04:38:17.855Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T04:38:17.912Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T04:38:17.936Z [INFO]: GET /owner/slots
+2026-02-05T04:38:18.096Z [INFO]: GET /owner/layout/units
+2026-02-05T04:38:20.087Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T04:38:31.708Z [INFO]: GET /turf/feed
+2026-02-05T04:38:31.713Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T04:38:33.053Z [INFO]: GET /owner/slot-rules
+2026-02-05T04:38:33.073Z [INFO]: GET /owner/layout/units
+2026-02-05T04:38:33.150Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T04:38:33.272Z [INFO]: POST /owner/layout/sport-counts
+2026-02-05T04:38:33.277Z [INFO]: GET /owner/slots
+2026-02-05T04:38:33.384Z [INFO]: GET /owner/slots
+2026-02-05T04:39:44.967Z [INFO]: GET /turf/feed
+2026-02-05T04:39:44.972Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T04:39:44.993Z [INFO]: GET /turf/feed
+2026-02-05T04:39:45.010Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T04:39:45.827Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T04:39:45.832Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T04:39:45.870Z [INFO]: GET /owner/slots
+2026-02-05T04:39:45.877Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T04:39:46.021Z [INFO]: GET /owner/layout/units
+2026-02-05T04:39:47.536Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:02:48.409Z [INFO]: GET /turf/feed
+2026-02-05T05:02:48.457Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:02:49.714Z [INFO]: GET /owner/slot-rules
+2026-02-05T05:02:49.718Z [INFO]: GET /owner/layout/units
+2026-02-05T05:02:49.783Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T05:02:49.898Z [INFO]: POST /owner/layout/sport-counts
+2026-02-05T05:02:49.905Z [INFO]: GET /owner/slots
+2026-02-05T05:02:50.023Z [INFO]: GET /owner/slots
+2026-02-05T05:08:57.538Z [INFO]: ✅ DB Connected
+2026-02-05T05:12:53.153Z [INFO]: ✅ DB Connected
+2026-02-05T05:12:53.163Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-02-05T05:12:53.163Z [INFO]: Cron job scheduled: Slot archival @ 00:05 daily
+2026-02-05T05:12:53.165Z [INFO]: Server running on port 5000
+2026-02-05T05:13:05.898Z [INFO]: ✅ DB Connected
+2026-02-05T05:13:05.908Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-02-05T05:13:05.909Z [INFO]: Cron job scheduled: Slot archival @ 00:05 daily
+2026-02-05T05:13:05.910Z [INFO]: Server running on port 5000
+2026-02-05T05:13:22.435Z [INFO]: GET /turf/feed
+2026-02-05T05:13:22.469Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:13:22.480Z [INFO]: GET /turf/feed
+2026-02-05T05:13:22.497Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:13:23.610Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T05:13:23.618Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:13:23.661Z [INFO]: GET /owner/slots
+2026-02-05T05:13:23.674Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:13:23.786Z [INFO]: GET /owner/layout/units
+2026-02-05T05:13:25.672Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:17:46.449Z [INFO]: GET /turf/feed
+2026-02-05T05:17:46.454Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:17:46.471Z [INFO]: GET /turf/feed
+2026-02-05T05:17:46.491Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:17:47.701Z [INFO]: GET /owner/slot-rules
+2026-02-05T05:17:47.707Z [INFO]: GET /owner/layout/units
+2026-02-05T05:17:47.788Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T05:17:47.942Z [INFO]: POST /owner/layout/sport-counts
+2026-02-05T05:17:47.950Z [INFO]: GET /owner/slots
+2026-02-05T05:17:48.111Z [INFO]: GET /owner/slots
+2026-02-05T05:17:51.134Z [INFO]: GET /turf/feed
+2026-02-05T05:17:51.140Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:17:51.155Z [INFO]: GET /turf/feed
+2026-02-05T05:17:51.163Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:17:52.289Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T05:17:52.294Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:17:52.340Z [INFO]: GET /owner/slots
+2026-02-05T05:17:52.351Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:17:52.463Z [INFO]: GET /owner/layout/units
+2026-02-05T05:17:54.263Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:19:16.078Z [INFO]: POST /owner/slots/category-discounts
+2026-02-05T05:19:27.536Z [INFO]: POST /owner/slots/category-discounts
+2026-02-05T05:20:23.296Z [INFO]: POST /owner/slots/category-discounts
+2026-02-05T05:20:55.948Z [INFO]: POST /owner/slots/category-discounts
+2026-02-05T05:28:35.802Z [INFO]: ✅ DB Connected
+2026-02-05T05:28:35.814Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-02-05T05:28:35.815Z [INFO]: Cron job scheduled: Slot archival @ 00:05 daily
+2026-02-05T05:28:35.816Z [INFO]: Server running on port 5000
+2026-02-05T05:28:41.919Z [INFO]: GET /turf/feed
+2026-02-05T05:28:41.983Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:28:42.011Z [INFO]: GET /turf/feed
+2026-02-05T05:28:42.027Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:28:45.275Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T05:28:45.285Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:28:45.353Z [INFO]: GET /owner/slots
+2026-02-05T05:28:45.380Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:28:45.540Z [INFO]: GET /owner/layout/units
+2026-02-05T05:28:47.441Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:29:00.571Z [INFO]: POST /owner/slots/category-discounts
+2026-02-05T05:29:31.962Z [INFO]: GET /turf/feed
+2026-02-05T05:29:31.968Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:29:33.196Z [INFO]: GET /owner/slot-rules
+2026-02-05T05:29:33.200Z [INFO]: GET /owner/layout/units
+2026-02-05T05:29:33.262Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T05:29:33.353Z [INFO]: POST /owner/layout/sport-counts
+2026-02-05T05:29:33.357Z [INFO]: GET /owner/slots
+2026-02-05T05:29:33.506Z [INFO]: GET /owner/slots
+2026-02-05T05:29:38.935Z [INFO]: POST /owner/slot-rules
+2026-02-05T05:29:39.029Z [INFO]: POST /owner/slots/sync-from-rules
+2026-02-05T05:29:39.571Z [INFO]: GET /owner/slot-rules
+2026-02-05T05:29:43.780Z [INFO]: POST /owner/slot-rules
+2026-02-05T05:29:43.798Z [INFO]: POST /owner/slots/sync-from-rules
+2026-02-05T05:29:43.896Z [INFO]: GET /owner/slot-rules
+2026-02-05T05:29:45.761Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:29:45.772Z [INFO]: GET /turf/feed
+2026-02-05T05:29:45.787Z [INFO]: GET /turf/feed
+2026-02-05T05:29:45.791Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:29:46.564Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T05:29:46.569Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:29:46.601Z [INFO]: GET /owner/slots
+2026-02-05T05:29:46.629Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:29:46.805Z [INFO]: GET /owner/layout/units
+2026-02-05T05:29:47.917Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:30:34.252Z [INFO]: GET /turf/feed
+2026-02-05T05:30:34.259Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:30:35.980Z [INFO]: GET /owner/slot-rules
+2026-02-05T05:30:35.984Z [INFO]: GET /owner/layout/units
+2026-02-05T05:30:36.049Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T05:30:36.170Z [INFO]: POST /owner/layout/sport-counts
+2026-02-05T05:30:36.175Z [INFO]: GET /owner/slots
+2026-02-05T05:30:36.354Z [INFO]: GET /owner/slots
+2026-02-05T05:30:54.966Z [INFO]: ✅ DB Connected
+2026-02-05T05:31:16.357Z [INFO]: GET /turf/feed
+2026-02-05T05:31:16.366Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:31:16.383Z [INFO]: GET /turf/feed
+2026-02-05T05:31:16.399Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:31:19.149Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T05:31:19.158Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:31:19.197Z [INFO]: GET /owner/slots
+2026-02-05T05:31:19.267Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:31:19.472Z [INFO]: GET /owner/layout/units
+2026-02-05T05:31:21.393Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:33:36.234Z [INFO]: ✅ DB Connected
+2026-02-05T05:33:57.406Z [INFO]: ✅ DB Connected
+2026-02-05T05:34:50.190Z [INFO]: ✅ DB Connected
+2026-02-05T05:34:50.199Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-02-05T05:34:50.200Z [INFO]: Cron job scheduled: Slot archival @ 00:05 daily
+2026-02-05T05:34:50.201Z [INFO]: Server running on port 5000
+2026-02-05T05:38:09.572Z [INFO]: ✅ DB Connected
+2026-02-05T05:38:09.581Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-02-05T05:38:09.581Z [INFO]: Cron job scheduled: Slot archival @ 00:05 daily
+2026-02-05T05:38:09.583Z [INFO]: Server running on port 5000
+2026-02-05T05:38:12.892Z [INFO]: GET /turf/feed
+2026-02-05T05:38:12.941Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:38:12.956Z [INFO]: GET /turf/feed
+2026-02-05T05:38:12.981Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:38:14.042Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T05:38:14.050Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:38:14.088Z [INFO]: GET /owner/slots
+2026-02-05T05:38:14.117Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:38:14.353Z [INFO]: GET /owner/layout/units
+2026-02-05T05:38:15.705Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:38:28.423Z [INFO]: POST /owner/slots/category-discounts
+2026-02-05T05:38:49.189Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:39:06.550Z [INFO]: POST /owner/slots/category-discounts
+2026-02-05T05:40:30.175Z [INFO]: ✅ DB Connected
+2026-02-05T05:42:21.797Z [INFO]: ✅ DB Connected
+2026-02-05T05:42:21.806Z [INFO]: Cron job scheduled: Notification cleanup @ 02:30 daily
+2026-02-05T05:42:21.807Z [INFO]: Cron job scheduled: Slot archival @ 00:05 daily
+2026-02-05T05:42:21.809Z [INFO]: Server running on port 5000
+2026-02-05T05:42:24.592Z [INFO]: GET /turf/feed
+2026-02-05T05:42:24.642Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:42:24.657Z [INFO]: GET /turf/feed
+2026-02-05T05:42:24.683Z [INFO]: GET /turf/owner-1769513056938-kfgimqe1h/profile
+2026-02-05T05:42:25.686Z [INFO]: GET /owner/slots/check-today-cleanup
+2026-02-05T05:42:25.692Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:42:25.742Z [INFO]: GET /owner/slots
+2026-02-05T05:42:25.774Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:42:26.032Z [INFO]: GET /owner/layout/units
+2026-02-05T05:42:27.583Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:42:37.152Z [INFO]: POST /owner/slots/category-discounts
+2026-02-05T05:42:41.548Z [INFO]: GET /owner/slots/category-prices
+2026-02-05T05:42:52.604Z [INFO]: POST /owner/slots/category-discounts

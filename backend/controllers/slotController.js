@@ -1,6 +1,7 @@
 const Slot = require('../models/Slot');
 const Owner = require('../models/Owner');
 const User = require('../models/User');
+const CategoryPricing = require('../models/CategoryPricing');
 const mongoose = require('mongoose');
 
 // Rule-based management additions
@@ -697,7 +698,8 @@ exports.checkTodayRulesCleanup = async (req, res) => {
   } catch(e){ console.error('checkTodayRulesCleanup', e); res.status(500).json({ error: e.message }); }
 };
 
-// Get category prices (1-hour prices from SlotRules for Today mode)
+// Get category prices (hourly prices from actual Slot documents for Today mode)
+// Price stored in each slot IS the hourly rate (regardless of slot duration)
 exports.getCategoryPrices = async (req, res) => {
   console.log('========================================');
   console.log('[getCategoryPrices] ENDPOINT HIT!');
@@ -723,68 +725,88 @@ exports.getCategoryPrices = async (req, res) => {
 
     console.log(`[getCategoryPrices] Fetching prices for sport: ${sport || 'all'}, date: ${todayISO}`);
 
-    // Query ACTUAL SLOTS (not rules) to get real prices by category
-    const slotQuery = {
+    // Query ALL slots for today (including closed to determine category status)
+    const baseQuery = {
       owner: ownerModel._id,
-      date: { $gte: todayDate, $lt: new Date(todayDate.getTime() + 86400000) }, // Today only
-      status: { $in: ['available', 'booked'] } // Exclude closed slots from price calculation
+      date: { $gte: todayDate, $lt: new Date(todayDate.getTime() + 86400000) } // Today only
     };
 
-    // Filter by sport if specified (use sportType field, not metadata.sport)
+    // Filter by sport if specified
     if (sport && sport !== 'all') {
-      slotQuery.sportType = sport;
+      baseQuery.sportType = sport;
     }
 
-    console.log('[getCategoryPrices] 📝 Querying ACTUAL SLOTS for prices');
-    console.log('[getCategoryPrices] 🔍 Query:', JSON.stringify(slotQuery, null, 2));
+    console.log('[getCategoryPrices] 📝 Querying ALL SLOTS for prices and status');
+    console.log('[getCategoryPrices] 🔍 Query:', JSON.stringify(baseQuery, null, 2));
     
-    // Aggregate actual slot prices by category - ONLY from 60-minute duration slots for accurate hourly pricing
-    const slots = await Slot.find(slotQuery).select('category price durationMinutes').lean();
-    console.log(`[getCategoryPrices] ✅ Found ${slots.length} actual slots`);
+    // Get all slots (price field stores HOURLY rate regardless of duration)
+    const allSlots = await Slot.find(baseQuery).select('category price status').lean();
+    console.log(`[getCategoryPrices] ✅ Found ${allSlots.length} total slots`);
 
-    // Filter to ONLY 60-minute slots for accurate hourly pricing
-    const hourlySlots = slots.filter(s => s.durationMinutes === 60);
-    console.log(`[getCategoryPrices] 🕐 Filtered to ${hourlySlots.length} 60-minute slots (ignoring 30min/120min for pricing)`);
+    // Group slots by category
+    const categoryData = {
+      offpeak: { prices: [], closedCount: 0, totalCount: 0 },
+      morning: { prices: [], closedCount: 0, totalCount: 0 },
+      afternoon: { prices: [], closedCount: 0, totalCount: 0 },
+      evening: { prices: [], closedCount: 0, totalCount: 0 }
+    };
 
-    // Group by category and calculate average price (or most common price)
+    allSlots.forEach(slot => {
+      const cat = slot.category;
+      if (cat && categoryData[cat]) {
+        categoryData[cat].totalCount++;
+        if (slot.status === 'closed') {
+          categoryData[cat].closedCount++;
+        } else if (slot.price > 0) {
+          // Price is the hourly rate (same for 30/60/120 min slots)
+          categoryData[cat].prices.push(slot.price);
+        }
+      }
+    });
+
+    // Build response with prices and closed status
     const categoryPrices = {
       offpeak: null,
       morning: null,
       afternoon: null,
       evening: null
     };
-
-    // Count prices per category (from 60-min slots only)
-    const categoryPriceMap = {
-      offpeak: [],
-      morning: [],
-      afternoon: [],
-      evening: []
+    
+    const categoryStatus = {
+      offpeak: 'available',
+      morning: 'available',
+      afternoon: 'available',
+      evening: 'available'
     };
 
-    hourlySlots.forEach(slot => {
-      const cat = slot.category;
-      if (cat && categoryPriceMap[cat]) {
-        categoryPriceMap[cat].push(slot.price);
+    Object.keys(categoryData).forEach(cat => {
+      const data = categoryData[cat];
+      
+      // Determine if category is closed (all slots in category are closed)
+      if (data.totalCount > 0 && data.closedCount === data.totalCount) {
+        categoryStatus[cat] = 'closed';
+        console.log(`[getCategoryPrices] ${cat}: CLOSED (${data.closedCount}/${data.totalCount} slots closed)`);
+      } else if (data.prices.length > 0) {
+        // Get the most common price (mode) for accuracy
+        const priceFreq = {};
+        data.prices.forEach(p => { priceFreq[p] = (priceFreq[p] || 0) + 1; });
+        const mostCommonPrice = Object.entries(priceFreq).sort((a, b) => b[1] - a[1])[0];
+        categoryPrices[cat] = parseInt(mostCommonPrice[0]);
+        console.log(`[getCategoryPrices] ${cat}: ₹${categoryPrices[cat]}/hour (from ${data.prices.length} priced slots)`);
+      } else if (data.totalCount === 0) {
+        categoryStatus[cat] = 'no_slots';
+        console.log(`[getCategoryPrices] ${cat}: NO SLOTS`);
       }
     });
 
-    // Calculate average price for each category
-    Object.keys(categoryPriceMap).forEach(cat => {
-      const prices = categoryPriceMap[cat];
-      if (prices.length > 0) {
-        const avgPrice = Math.round(prices.reduce((sum, p) => sum + p, 0) / prices.length);
-        categoryPrices[cat] = avgPrice;
-        console.log(`[getCategoryPrices] ${cat}: ₹${avgPrice}/hour (avg of ${prices.length} 60-min slots, range: ₹${Math.min(...prices)}-₹${Math.max(...prices)})`);
-      }
-    });
-
-    console.log('[getCategoryPrices] Final prices from ACTUAL SLOTS:', categoryPrices);
+    console.log('[getCategoryPrices] Final prices:', categoryPrices);
+    console.log('[getCategoryPrices] Category status:', categoryStatus);
 
     res.json({ 
       success: true, 
       categoryPrices,
-      slotCount: slots.length,
+      categoryStatus,
+      slotCount: allSlots.length,
       timestamp: new Date().toISOString()
     });
   } catch (e) {
@@ -814,75 +836,133 @@ exports.saveCategoryDiscounts = async (req, res) => {
     }
     console.log('✅ Found owner:', ownerModel.email);
 
-    const { discountConfig } = req.body;
-    if (!discountConfig) {
-      console.log('❌ No discountConfig in request');
+    // Support both old and new payload formats
+    const { sport, discounts: discountConfig } = req.body;
+    const config = discountConfig || req.body; // Fallback for old format
+    
+    if (!config || (!config.offpeak && !config.morning && !config.afternoon && !config.evening)) {
+      console.log('❌ No valid discount config in request');
       return res.status(400).json({ error: 'discountConfig required' });
     }
     
-    console.log('📊 Discount config received:', Object.keys(discountConfig));
+    const sportKey = sport || 'all';
+    console.log('🏀 Sport:', sportKey);
+    console.log('📊 Discount config received:', Object.keys(config).filter(k => ['offpeak','morning','afternoon','evening'].includes(k)));
 
-    const todayISO = new Date().toISOString().slice(0, 10);
-    const todayDate = startOfDay(new Date());
-    console.log('📅 Today date:', todayISO, todayDate);
+    // Find or create CategoryPricing document for this owner/sport
+    let categoryPricing = await CategoryPricing.findOne({ 
+      owner: ownerModel._id, 
+      sport: sportKey 
+    });
 
-    // For each category, update 1-hour slots if discount is set
-    const updates = [];
-    
-    for (const [category, config] of Object.entries(discountConfig)) {
-      console.log(`\n🔄 Processing category: ${category}`);
-      console.log('   Config:', JSON.stringify(config, null, 2));
-      
-      const oneHourDiscount = config.discounts?.['1.0'];
-      const oneHourFinalPrice = config.finalPrices?.['1.0'];
-      
-      console.log(`   1-hour discount: ${oneHourDiscount}`);
-      console.log(`   1-hour final price: ${oneHourFinalPrice}`);
-      
-      // If 1-hour discount exists and is different from base price, update Today mode slots
-      if (oneHourDiscount && parseFloat(oneHourDiscount) > 0 && oneHourFinalPrice) {
-        console.log(`   ✅ Updating slots for ${category}...`);
-        
-        const updateResult = await Slot.updateMany(
-          {
-            owner: ownerModel._id,
-            date: todayDate,
-            durationMinutes: 60,
-            category: category,
-            status: { $ne: 'closed' }
-          },
-          {
-            $set: { price: oneHourFinalPrice }
-          }
-        );
-        
-        console.log(`   📊 Updated ${updateResult.modifiedCount} slots`);
-        
-        updates.push({
-          category,
-          duration: 1,
-          slotsUpdated: updateResult.modifiedCount,
-          newPrice: oneHourFinalPrice
-        });
-      } else {
-        console.log(`   ⏭️  Skipping ${category} (no discount or price)`);
-      }
-      
-      // For 2+ hour durations, store in database for booking policy (future enhancement)
-      // This would go to a CategoryPricing collection or BookingPolicy
+    if (!categoryPricing) {
+      console.log('📝 Creating new CategoryPricing document...');
+      categoryPricing = new CategoryPricing({
+        owner: ownerModel._id,
+        sport: sportKey,
+        categories: {}
+      });
+    } else {
+      console.log('📝 Updating existing CategoryPricing document...');
     }
 
-    const totalUpdated = updates.reduce((sum, u) => sum + u.slotsUpdated, 0);
+    // Process and save each category's discounts
+    const savedDiscounts = [];
+    
+    for (const category of ['offpeak', 'morning', 'afternoon', 'evening']) {
+      const categoryConfig = config[category];
+      if (!categoryConfig) continue;
+      
+      const basePrice = parseFloat(categoryConfig.basePrice) || 0;
+      const finalPrices = categoryConfig.finalPrices || {};
+      const discountsMap = categoryConfig.discounts || {};
+      
+      console.log(`\n🔄 Processing category: ${category}`);
+      console.log('   Base price:', basePrice);
+      console.log('   Final prices:', JSON.stringify(finalPrices, null, 2));
+      console.log('   Discounts:', JSON.stringify(discountsMap, null, 2));
+      
+      // Update the category in the document
+      if (!categoryPricing.categories) {
+        categoryPricing.categories = {};
+      }
+      if (!categoryPricing.categories[category]) {
+        categoryPricing.categories[category] = {};
+      }
+      
+      // Update fields
+      categoryPricing.categories[category].basePrice = basePrice;
+      categoryPricing.categories[category].selectedHours = categoryConfig.selectedHours || 2;
+      categoryPricing.categories[category].selectedMinutes = categoryConfig.selectedMinutes || 0;
+      
+      // Store finalPrices as plain object (Mixed type in schema allows keys with dots like "2.0")
+      const finalPricesObj = {};
+      for (const [key, value] of Object.entries(finalPrices)) {
+        const numericValue = typeof value === 'string' ? parseFloat(value) : value;
+        if (!isNaN(numericValue)) {
+          finalPricesObj[key] = numericValue;
+        }
+      }
+      categoryPricing.categories[category].finalPrices = finalPricesObj;
+      
+      // Store discounts as plain object (Mixed type in schema allows keys with dots like "2.0")
+      const discountsObj = {};
+      for (const [key, value] of Object.entries(discountsMap)) {
+        const numericValue = typeof value === 'string' ? parseFloat(value) : value;
+        if (!isNaN(numericValue)) {
+          discountsObj[key] = numericValue;
+        }
+      }
+      categoryPricing.categories[category].discounts = discountsObj;
+
+      // Track saved discounts for response
+      for (const [durationKey, finalPrice] of Object.entries(finalPrices)) {
+        const totalHours = parseFloat(durationKey);
+        if (totalHours <= 1) continue; // Skip 1 hour - that's base price
+        
+        const numericFinalPrice = typeof finalPrice === 'string' ? parseFloat(finalPrice) : finalPrice;
+        const autoPrice = Math.round(basePrice * totalHours);
+        const discountAmount = autoPrice - numericFinalPrice;
+        
+        if (discountAmount > 0) {
+          savedDiscounts.push({
+            sport: sportKey,
+            category,
+            durationHours: totalHours,
+            basePrice,
+            autoPrice,
+            finalPrice: numericFinalPrice,
+            discountAmount,
+            discountPercent: Math.round((discountAmount / autoPrice) * 100)
+          });
+          console.log(`   ✅ Saved ${totalHours}h: ₹${numericFinalPrice} (was ₹${autoPrice}, save ₹${discountAmount})`);
+        }
+      }
+    }
+
+    // Mark nested object as modified (required for Mongoose to detect changes in Maps)
+    categoryPricing.markModified('categories');
+    
+    // Save to database
+    await categoryPricing.save();
+    console.log('\n💾 SAVED TO DATABASE: CategoryPricing document updated');
+    console.log('   Document ID:', categoryPricing._id);
+
     console.log('\n📊 SUMMARY:');
-    console.log('   Total slots updated:', totalUpdated);
-    console.log('   Updates:', JSON.stringify(updates, null, 2));
+    console.log('   Sport:', sportKey);
+    console.log('   Discounts saved:', savedDiscounts.length);
+    savedDiscounts.forEach(d => {
+      console.log(`   - ${d.category} ${d.durationHours}h: ₹${d.finalPrice} (${d.discountPercent}% off)`);
+    });
     console.log('🔵 ========================================\n');
 
     res.json({
       success: true,
-      message: 'Category discounts saved',
-      updates,
-      totalSlotsUpdated: totalUpdated
+      message: 'Multi-hour discounts saved to database',
+      sport: sportKey,
+      documentId: categoryPricing._id,
+      discountsSaved: savedDiscounts.length,
+      discounts: savedDiscounts
     });
 
   } catch (e) {

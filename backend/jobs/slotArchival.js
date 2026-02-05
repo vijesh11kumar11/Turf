@@ -7,13 +7,22 @@ const logger = require('../utils/logger');
 /**
  * Archives old slots (before today) to TodaySlotHistory collection
  * Runs daily to clean up past slots and maintain database performance
+ * 
+ * Flow:
+ * 1. Find all Slot documents with date < today (available/closed only - preserve booked)
+ * 2. Group by owner + date + sport for TodaySlotHistory records
+ * 3. Insert history records
+ * 4. Delete archived slots
+ * 5. Delete old SlotRules where date_end < today (entire rule is in the past)
  */
 async function runSlotArchival() {
   try {
     logger.info('[SlotArchival] Starting daily slot archival job');
 
+    // Use UTC midnight for consistent timezone handling
+    // Slots store 'date' as IST midnight which maps to UTC, so we use UTC here
     const cutoffDate = new Date();
-    cutoffDate.setHours(0, 0, 0, 0); // Start of today
+    cutoffDate.setUTCHours(0, 0, 0, 0); // Start of today in UTC
 
     // Find all old slots (available/closed, not booked) from all owners
     const oldSlots = await Slot.find({
@@ -70,13 +79,16 @@ async function runSlotArchival() {
 
     logger.info(`[SlotArchival] Deleted ${deleteResult.deletedCount} archived slots`);
 
-    // Also clean up old SlotRules (before today)
+    // Clean up old SlotRules where the ENTIRE rule is in the past (date_end < today)
+    // This ensures we don't delete rules that are still active for today or future
     const oldRules = await SlotRule.deleteMany({
-      'metadata.date': { $lt: cutoffDate }
+      date_end: { $lt: cutoffDate }
     });
 
     if (oldRules.deletedCount > 0) {
-      logger.info(`[SlotArchival] Deleted ${oldRules.deletedCount} old slot rules`);
+      logger.info(`[SlotArchival] Deleted ${oldRules.deletedCount} old slot rules (date_end < ${cutoffDate.toISOString().split('T')[0]})`);
+    } else {
+      logger.info('[SlotArchival] No old slot rules to delete');
     }
 
     logger.info('[SlotArchival] Archival job completed successfully');

@@ -37,7 +37,8 @@ export const SlotsService = {
   getCategoryPrices: (sport?: string) => api.get('/owner/slots/category-prices', { params: { sport } }),
   
   // Save category discounts (multi-hour pricing)
-  saveCategoryDiscounts: (discountConfig: any) => api.post('/owner/slots/category-discounts', { discountConfig }),
+  // Expects: { sport: string, discounts: { offpeak: {...}, morning: {...}, ... } }
+  saveCategoryDiscounts: (payload: { sport: string; discounts: any }) => api.post('/owner/slots/category-discounts', payload),
 
   // Category Pricing Configuration (Database storage with flexible hours)
   getCategoryPricing: (sport?: string) => api.get('/owner/category-pricing', { params: { sport } }),

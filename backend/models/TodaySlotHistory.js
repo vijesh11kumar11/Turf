@@ -13,9 +13,9 @@ const TodaySlotHistorySchema = new mongoose.Schema({
 
 // Index for efficient querying and cleanup
 TodaySlotHistorySchema.index({ owner: 1, date: 1 });
-TodaySlotHistorySchema.index({ archived_at: 1 }); // For cleanup queries
 
 // TTL index - automatically delete documents older than 15 days
+// This also serves as an index for archived_at queries
 TodaySlotHistorySchema.index({ archived_at: 1 }, { expireAfterSeconds: 15 * 24 * 60 * 60 }); // 15 days
 
 module.exports = mongoose.model('TodaySlotHistory', TodaySlotHistorySchema);
