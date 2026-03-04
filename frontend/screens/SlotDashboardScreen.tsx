@@ -4,6 +4,7 @@ import TouchableOpacity from '../components/common/TouchableOpacity';
 import { useToast } from '../components/common/ToastProvider';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import SlotsService from '../services/slots';
+import WeekDashboardPanel from '../components/dashboard/WeekDashboardPanel';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
@@ -250,15 +251,21 @@ const SlotDashboardScreen: React.FC = () => {
       console.log('🔄 [SlotDashboard] Loading slots...');
       setLoading(true);
       
-      // Run cleanup check for Today mode before loading data
+      // Run cleanup checks before loading data
       let cleanupHappened = false;
       try {
-        const cleanupRes = await SlotsService.checkTodayCleanup();
-        if (cleanupRes.data?.deleted > 0) {
-          // Clear sent sports when cleanup happens (fresh start for new day)
+        // Today mode cleanup
+        const todayCleanupRes = await SlotsService.checkTodayCleanup();
+        if (todayCleanupRes.data?.deleted > 0) {
           await AsyncStorage.removeItem('dashboardSentSport');
-          console.log(`Cleanup: ${cleanupRes.data.deleted} old Today rules archived`);
+          console.log(`Cleanup: ${todayCleanupRes.data.deleted} old Today rules archived`);
           cleanupHappened = true;
+        }
+        
+        // Week mode cleanup (delete past week rules)
+        const weekCleanupRes = await SlotsService.checkWeekCleanup();
+        if (weekCleanupRes.data?.deletedRules > 0) {
+          console.log(`Cleanup: ${weekCleanupRes.data.deletedRules} past Week rules deleted`);
         }
       } catch (cleanupError) {
         console.error('Error during cleanup check:', cleanupError);
@@ -780,10 +787,17 @@ const SlotDashboardScreen: React.FC = () => {
             <Text style={styles.refreshButtonText}>🔄 Refresh Dashboard</Text>
           </TouchableOpacity>
         </View>
+      ) : mode === 'week' ? (
+        <WeekDashboardPanel
+          layoutUnits={layoutUnits}
+          selectedSport={selectedSport}
+          setSelectedSport={setSelectedSport}
+          availableSports={availableSports}
+        />
       ) : (
         <View style={styles.comingSoonContainer}>
           <Text style={styles.comingSoonIcon}>🚧</Text>
-          <Text style={styles.comingSoonTitleLarge}>{mode === 'week' ? 'Week' : 'Custom'} Mode</Text>
+          <Text style={styles.comingSoonTitleLarge}>Custom Mode</Text>
           <Text style={styles.comingSoonDescription}>
             This feature is coming soon! Stay tuned for updates.
           </Text>

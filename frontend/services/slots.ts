@@ -33,6 +33,9 @@ export const SlotsService = {
   // Today mode cleanup check
   checkTodayCleanup: () => api.get('/owner/slots/check-today-cleanup'),
   
+  // Week mode cleanup check (delete past week rules)
+  checkWeekCleanup: () => api.get('/owner/slots/check-week-cleanup'),
+  
   // Get category prices from existing slots
   getCategoryPrices: (sport?: string) => api.get('/owner/slots/category-prices', { params: { sport } }),
   

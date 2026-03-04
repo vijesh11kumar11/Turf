@@ -30,6 +30,7 @@ router.get('/search', ownerController.searchVerifiedOwners);
 // Slot management (owner)
 router.post('/slots/generate', authenticate, slotController.generateSlots);
 router.get('/slots/check-today-cleanup', authenticate, slotController.checkTodayRulesCleanup);
+router.get('/slots/check-week-cleanup', authenticate, slotController.checkWeekRulesCleanup);
 router.get('/slots/category-prices', authenticate, slotController.getCategoryPrices);
 router.post('/slots/category-discounts', authenticate, slotController.saveCategoryDiscounts);
 router.patch('/slots/:id/status', authenticate, slotController.setSlotStatus);

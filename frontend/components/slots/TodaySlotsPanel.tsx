@@ -50,6 +50,7 @@ export interface TodaySlotsPanelProps {
   applyCategoryPricing?: (category: 'offpeak' | 'morning' | 'afternoon' | 'evening') => void;
   categoryPricing?: any; // Category pricing configuration from Dashboard
   selectBlock: (from:number,to:number)=> void;
+  selectEveningFull?: ()=> void; // Evening: 6 PM - 1 AM (indices 36-47 + 0-1, non-contiguous)
   toggleTodayHour: (idx:number)=> void;
   clearTodaySelection: ()=> void;
   addStagedToday: (action:'CLOSE'|'PRICE'|'OPEN')=> void;
@@ -275,9 +276,9 @@ const TodaySlotsPanel: React.FC<TodaySlotsPanelProps> = (props) => {
           <PeakIcon size={14} color={isStadium? '#ef5350':'#e53935'} />
           <Text style={[styles.presetText, isStadium && darkChipText]}>Afternoon</Text>
         </TouchableOpacity>
-        {/* Evening: 6 PM - 12 AM => indices 36 .. 47 */}
+        {/* Evening: 6 PM - 1 AM => indices 36 .. 47 + 0 .. 1 */}
         <TouchableOpacity 
-          onPress={() => selectBlock(36,47)} 
+          onPress={() => props.selectEveningFull ? props.selectEveningFull() : selectBlock(36,47)} 
           style={[styles.presetBtn, isStadium && darkChip,{flexDirection:'row', alignItems:'center', gap:6}]}
         >
           <EveningIcon size={14} color={isStadium? '#ffb300':'#ffa000'} />

@@ -512,6 +512,13 @@ exports.createRules = async (req,res)=> {
       await doc.validate();
       docs.push(doc);
     }
+    
+    // NOTE: Do NOT bulk-delete existing rules by date range here.
+    // The frontend (saveWeekChanges / saveTodayChanges) explicitly deletes only the specific
+    // rule IDs that need to be removed (via deleteIds) BEFORE calling createRules.
+    // A bulk delete by unit+date range would destroy rules (e.g., a CLOSE rule for morning)
+    // that were intentionally preserved from a prior save when only a subset is being updated.
+    
     await SlotRule.insertMany(docs);
     res.json({ success:true, created: docs.length });
   } catch(e){ console.error('createRules', e); res.status(500).json({ error: e.message }); }
@@ -696,6 +703,77 @@ exports.checkTodayRulesCleanup = async (req, res) => {
     });
 
   } catch(e){ console.error('checkTodayRulesCleanup', e); res.status(500).json({ error: e.message }); }
+};
+
+// Check and cleanup old Week mode rules (weeks that have ended)
+exports.checkWeekRulesCleanup = async (req, res) => {
+  try {
+    const ownerJwt = req.user;
+    if(ownerJwt?.role !== 'owner') return res.status(403).json({ error:'Owner role required'});
+    const ownerModel = await Owner.findOne({ ownerId: ownerJwt.ownerId });
+    if(!ownerModel) return res.status(404).json({ error:'Owner model not found'});
+
+    const today = startOfDay(new Date());
+
+    // Find all week rules that have ended (date_end < today)
+    const pastWeekRules = await SlotRule.find({
+      owner: ownerModel._id,
+      mode: 'week',
+      date_end: { $lt: today }
+    });
+
+    console.log(`🔍 Found ${pastWeekRules.length} past week rules to clean`);
+
+    if (pastWeekRules.length > 0) {
+      // Group by date range and sport for logging
+      const grouped = {};
+      pastWeekRules.forEach(rule => {
+        const start = new Date(rule.date_start).toISOString().slice(0, 10);
+        const end = new Date(rule.date_end).toISOString().slice(0, 10);
+        const sport = rule.metadata?.sport || 'unknown';
+        const key = `${start}_${end}_${sport}`;
+        if (!grouped[key]) grouped[key] = { start, end, sport, count: 0 };
+        grouped[key].count++;
+      });
+
+      console.log('📦 Week rules by range:');
+      Object.values(grouped).forEach(g => {
+        console.log(`   ${g.start} to ${g.end} (${g.sport}): ${g.count} rules`);
+      });
+
+      // Delete past week rules
+      const deleteIds = pastWeekRules.map(r => r._id);
+      await SlotRule.deleteMany({ _id: { $in: deleteIds } });
+      console.log(`🗑️  Deleted ${deleteIds.length} past week rules`);
+
+      // Also clean associated Slot documents
+      const pastDates = [...new Set(pastWeekRules.flatMap(r => {
+        const dates = [];
+        const start = new Date(r.date_start);
+        const end = new Date(r.date_end);
+        for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+          dates.push(new Date(d));
+        }
+        return dates;
+      }))];
+
+      if (pastDates.length > 0) {
+        const deletedSlots = await Slot.deleteMany({
+          owner: ownerModel._id,
+          date: { $in: pastDates },
+          status: { $in: ['available', 'closed'] } // Preserve booked/reserved
+        });
+        console.log(`🧹 Cleaned ${deletedSlots.deletedCount} old Slot documents`);
+      }
+    }
+
+    res.json({
+      success: true,
+      deletedRules: pastWeekRules.length,
+      message: pastWeekRules.length > 0 ? 'Past week rules cleaned' : 'No cleanup needed'
+    });
+
+  } catch(e){ console.error('checkWeekRulesCleanup', e); res.status(500).json({ error: e.message }); }
 };
 
 // Get category prices (hourly prices from actual Slot documents for Today mode)

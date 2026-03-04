@@ -160,9 +160,10 @@ export const buildTodayRanges = (indices: number[]) => {
     if (endNormalized === startNormalized && endLocalMinutes - startLocalMinutes >= 24 * 60) {
       console.log('   → Full day range detected, splitting at midnight');
       
+      // Use '24:00' instead of '23:59' to avoid 1-minute gap when converting back to IST
       const range1 = {
         start: `${sH.toString().padStart(2, '0')}:${sM.toString().padStart(2, '0')}`,
-        end: '23:59',
+        end: '24:00',
       };
       const range2 = {
         start: '00:00',
@@ -212,12 +213,13 @@ export const buildTodayRanges = (indices: number[]) => {
   if (endNormalized === startNormalized && endLocalMinutes - startLocalMinutes >= 24 * 60) {
     console.log('   → Full day range detected, splitting at midnight');
     // First range: from start to midnight
+    // Use '24:00' instead of '23:59' to avoid 1-minute gap when converting back to IST
     const sH = Math.floor(startNormalized / 60);
     const sM = startNormalized % 60;
     
     const range1 = {
       start: `${sH.toString().padStart(2, '0')}:${sM.toString().padStart(2, '0')}`,
-      end: '23:59',
+      end: '24:00',
     };
     const range2 = {
       start: '00:00',

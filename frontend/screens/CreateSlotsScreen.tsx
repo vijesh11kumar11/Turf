@@ -136,6 +136,57 @@ const CreateSlotsScreen: React.FC = () => {
   const [weekStaged,setWeekStaged] = useState<StagedToday[]>([]);
   const [weekEditingId,setWeekEditingId] = useState<string|undefined>();
   const [confirmWeekChanges,setConfirmWeekChanges] = useState<boolean>(true);
+  const [weekDateRestored,setWeekDateRestored] = useState(false); // Track if date was auto-restored
+  
+  // Restore startDate from AsyncStorage when entering week mode
+  useEffect(()=> {
+    if(mode !== 'week') return;
+    (async()=> {
+      try {
+        const savedDate = await AsyncStorage.getItem('weekModeStartDate');
+        if(savedDate && !startDate) {
+          // Only restore if current startDate is empty
+          const d = new Date(savedDate);
+          if(!isNaN(d.getTime())) {
+            setStartDate(savedDate);
+            setWeekDateRestored(true);
+            console.log('📅 Restored week start date:', savedDate);
+          }
+        }
+      } catch(e) { console.warn('Failed to restore week date:', e); }
+    })();
+  }, [mode]); // Only run when mode changes
+  
+  // Persist startDate to AsyncStorage when it changes in week mode
+  useEffect(()=> {
+    if(mode !== 'week' || !startDate) return;
+    (async()=> {
+      try {
+        await AsyncStorage.setItem('weekModeStartDate', startDate);
+        console.log('💾 Saved week start date:', startDate);
+      } catch(e) { console.warn('Failed to save week date:', e); }
+    })();
+  }, [mode, startDate]);
+  
+  // Clear restored flag when user manually changes date
+  const handleStartDateChange = (newDate: string) => {
+    setWeekDateRestored(false);
+    setStartDate(newDate);
+  };
+  
+  // Clear saved date and reset (for "Use Different Week" action)
+  const clearWeekDate = async () => {
+    try {
+      await AsyncStorage.removeItem('weekModeStartDate');
+      setStartDate('');
+      setWeekDateRestored(false);
+      setWeekRanges([]);
+      setWeekStaged([]);
+      setActiveRangeId(undefined);
+      console.log('🗑️ Cleared saved week date');
+    } catch(e) { console.warn('Failed to clear week date:', e); }
+  };
+  
   useEffect(()=> { // per-week toggling of confirmation via AsyncStorage
     if(mode!== 'week') return;
     (async()=> { try { const key = `suppressConfirmWeek:${startDate||'__'}`; const v = await AsyncStorage.getItem(key); setConfirmWeekChanges(!v); } catch{} })();
@@ -1090,6 +1141,8 @@ const CreateSlotsScreen: React.FC = () => {
   // Week helpers mirroring Today behaviour
   const weekToggleHour=(i:number)=> { setWeekSelected(prev=> prev.includes(i)? prev.filter(x=> x!==i): [...prev,i].sort((a,b)=>a-b)); };
   const weekSelectBlock=(from:number,to:number)=> { const range= from<=to? Array.from({length:(to-from+1)},(_,i)=> from+i): Array.from({length:(from-to+1)},(_,i)=> to+i); setWeekSelected(range); };
+  // Evening: 6 PM - 1 AM = indices 36-47 + 0-1 (non-contiguous)
+  const weekSelectEveningFull=()=> { setWeekSelected([...Array.from({length:12},(_,i)=>36+i), 0, 1].sort((a,b)=>a-b)); };
   const weekClearSelection=()=> { setWeekSelected([]); setWeekEditingId(undefined); };
   const addStagedWeek= async (action:'CLOSE'|'PRICE'|'OPEN')=> {
     console.log('addStagedWeek called', { action, activeRangeId, activeRangeExists: !!activeRange, weekSelectedLen: weekSelected.length, selectedSports, selectedSportTypes, weekEditorMode });
@@ -1180,31 +1233,54 @@ const CreateSlotsScreen: React.FC = () => {
     try { toast.show('Staged week changes', { kind:'success' }); } catch(e) { /* noop */ }
 
     // Prepare a local copy of hourStates for the active range (apply changes locally)
-    const activeRangeCurrent = activeRange;
-    const localHs: { [hour:number]: any } = { ...(activeRangeCurrent?.hourStates || {}) };
-    hours.forEach(h => {
-      if(action === 'CLOSE') {
-        localHs[h] = { close: true, sport: currentSport };
-      } else if(action === 'OPEN') {
-        delete localHs[h];
-      } else if(action === 'PRICE' && priceVal !== undefined && priceVal !== null && !Number.isNaN(priceVal)) {
-        localHs[h] = { prices: { '60': String(priceVal) }, sport: currentSport };
-      }
+    // 🔧 FIX: Use activeRangeId instead of captured object to ensure we read from latest state
+    const rangeIdToUpdate = activeRange?.id;
+    if (!rangeIdToUpdate) return;
+
+    // Persist changes using functional update to ensure we have latest hourStates
+    setWeekRanges(prev => {
+      const currentRange = prev.find(r => r.id === rangeIdToUpdate);
+      if (!currentRange) return prev;
+      
+      // Build localHs from LATEST hourStates (from prev, not stale activeRange)
+      const localHs: { [hour:number]: any } = { ...(currentRange.hourStates || {}) };
+      hours.forEach(h => {
+        if(action === 'CLOSE') {
+          localHs[h] = { close: true, sport: currentSport };
+        } else if(action === 'OPEN') {
+          delete localHs[h];
+        } else if(action === 'PRICE' && priceVal !== undefined && priceVal !== null && !Number.isNaN(priceVal)) {
+          localHs[h] = { prices: { '60': String(priceVal) }, sport: currentSport };
+        }
+      });
+      
+      return prev.map(r => r.id === rangeIdToUpdate ? { ...r, hourStates: localHs } : r);
     });
 
-    // Persist localHs into the canonical weekRanges state
-    setWeekRanges(prev => prev.map(r => r.id === (activeRangeCurrent?.id) ? { ...r, hourStates: localHs } : r));
-
-    // Immediately update weekSlots using localHs so UI shows CLOSED/PRICE right away
+    // Immediately update weekSlots using the hours being modified
     setWeekSlots(prev => {
       const next = prev.map(s => ({ ...s }));
-      Object.entries(localHs).forEach(([hourStr, state]) => {
-        const h = parseInt(hourStr, 10);
-        if(isNaN(h) || h<0 || h>= next.length) return;
-        const slot = next[h]; if(!slot) return;
+      hours.forEach(h => {
+        if(h < 0 || h >= next.length) return;
+        const slot = next[h];
+        if(!slot) return;
         slot.pending = true;
-        if(state.close){ slot.status = 'closed'; slot.pendingAction = 'CLOSE'; delete slot.price; delete slot.pendingPrice; }
-        else if(state.prices && state.prices['60']){ const p = parseFloat(state.prices['60']); slot.status = 'priced'; slot.pendingAction = 'PRICE'; slot.pendingPrice = p; slot.price = p; }
+        if(action === 'CLOSE') {
+          slot.status = 'closed';
+          slot.pendingAction = 'CLOSE';
+          delete slot.price;
+          delete slot.pendingPrice;
+        } else if(action === 'OPEN') {
+          slot.status = 'open';
+          slot.pendingAction = 'OPEN';
+          delete slot.price;
+          delete slot.pendingPrice;
+        } else if(action === 'PRICE' && priceVal !== undefined) {
+          slot.status = 'priced';
+          slot.pendingAction = 'PRICE';
+          slot.pendingPrice = priceVal;
+          slot.price = priceVal;
+        }
       });
       return next;
     });
@@ -1306,21 +1382,97 @@ const CreateSlotsScreen: React.FC = () => {
   const quickCloseAllWeek=()=> { 
     if(!activeRange || activeRange.locked) return;
     const currentSport = selectedSports.length === 1 ? selectedSports[0] : null;
+    // If hours are selected, only close those hours; otherwise close all open hours
+    const hoursToClose = weekSelected.length > 0 
+      ? weekSelected 
+      : weekSlots.filter(s => s.status !== 'closed').map(s => s.idx);
+    
+    if(hoursToClose.length === 0) return;
+    
+    // Update hourStates
     setWeekRanges(prev => prev.map(r=> {
       if(r.id !== activeRange.id) return r;
       const hs = { ...r.hourStates };
-      for(let i=0; i<HALF_SEGMENTS; i++) {
+      hoursToClose.forEach(i => {
         hs[i] = { close: true, sport: currentSport };
-      }
+      });
       return { ...r, hourStates: hs };
     }));
+    
+    // Add staged entry so save captures it
+    const stagedId = `close_${Date.now()}`;
+    const groups = contiguousGroups(hoursToClose);
+    const labelRanges = groups.map(g => `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`);
+    setWeekStaged(prev => [...prev, {
+      id: stagedId,
+      action: 'CLOSE' as const,
+      hours: hoursToClose,
+      scopeLabel: `${labelRanges.join(', ')} Closed`
+    }]);
+    
+    // Update visual state immediately
+    setWeekSlots(prev => {
+      const next = prev.map(s => ({ ...s }));
+      hoursToClose.forEach(h => {
+        if(h >= 0 && h < next.length && next[h]) {
+          next[h].status = 'closed';
+          next[h].pending = true;
+          next[h].pendingAction = 'CLOSE';
+          delete next[h].price;
+          delete next[h].pendingPrice;
+        }
+      });
+      return next;
+    });
+    
+    setWeekSelected([]);
   };
   const quickOpenAllWeek=()=> { 
     if(!activeRange || activeRange.locked) return;
+    // If hours are selected, only open those hours; otherwise open all closed hours
+    const hoursToOpen = weekSelected.length > 0 
+      ? weekSelected 
+      : weekSlots.filter(s => s.status === 'closed').map(s => s.idx);
+    
+    if(hoursToOpen.length === 0) return;
+    
+    // Update hourStates - remove close state for these hours
     setWeekRanges(prev => prev.map(r=> {
       if(r.id !== activeRange.id) return r;
-      return { ...r, hourStates: {} }; // Clear all hour states = all open
+      const hs = { ...r.hourStates };
+      hoursToOpen.forEach(i => {
+        delete hs[i];
+      });
+      return { ...r, hourStates: hs };
     }));
+    
+    // Add staged entry so save captures it
+    const stagedId = `open_${Date.now()}`;
+    const groups = contiguousGroups(hoursToOpen);
+    const labelRanges = groups.map(g => `${idxToLabel(g[0])}–${idxToLabel(g[g.length-1]+1)}`);
+    setWeekStaged(prev => [...prev, {
+      id: stagedId,
+      action: 'OPEN' as const,
+      hours: hoursToOpen,
+      scopeLabel: `Open ${labelRanges.join(', ')}`
+    }]);
+    
+    // Update visual state immediately
+    setWeekSlots(prev => {
+      const next = prev.map(s => ({ ...s }));
+      hoursToOpen.forEach(h => {
+        if(h >= 0 && h < next.length && next[h]) {
+          next[h].status = 'open';
+          next[h].pending = true;
+          next[h].pendingAction = 'OPEN';
+          delete next[h].price;
+          delete next[h].pendingPrice;
+        }
+      });
+      return next;
+    });
+    
+    setWeekSelected([]);
   };
   const quickSetBasePriceWeek=()=> { 
     if(!activeRange) return;
@@ -1341,40 +1493,94 @@ const CreateSlotsScreen: React.FC = () => {
       return;
     }
     if(!weekBasePrice.trim()) return; 
-    const openSegs = weekSlots.filter(s=> s.status!=='closed').map(s=> s.idx);
-    setWeekRanges(prev => prev.map(r=> {
-      if(r.id !== activeRange.id) return r;
-      // Deep copy hourStates to preserve other sports' data
+    const priceValue = parseFloat(weekBasePrice) || 0;
+    
+    // 🔧 FIX: Use functional update to read LATEST hourStates and determine closed hours from there
+    // This avoids stale closure issues with weekSlots
+    setWeekRanges(prev => {
+      const currentRange = prev.find(r => r.id === activeRange.id);
+      if (!currentRange) return prev;
+      
+      // Deep copy hourStates to preserve existing data
       const hs: { [hour: number]: HourState } = {};
-      // First, copy all existing hour states
-      Object.keys(r.hourStates || {}).forEach(hourKey => {
+      Object.keys(currentRange.hourStates || {}).forEach(hourKey => {
         const hourNum = parseInt(hourKey, 10);
-        hs[hourNum] = { ...r.hourStates[hourNum] };
+        hs[hourNum] = { ...currentRange.hourStates[hourNum] };
       });
-      // Then, update only the current sport's hours
-      openSegs.forEach(h=> {
+      
+      // Determine which hours to price:
+      // - If weekSelected is populated, use those hours
+      // - Otherwise, price all non-closed hours (determined from hourStates, NOT stale weekSlots)
+      let hoursToPrice: number[];
+      if (weekSelected.length > 0) {
+        hoursToPrice = [...weekSelected];
+      } else {
+        // Get all hours that are NOT closed in hourStates
+        hoursToPrice = [];
+        for (let i = 0; i < HALF_SEGMENTS; i++) {
+          const state = hs[i];
+          // Skip if this hour is closed for current sport
+          if (state?.close && (!state.sport || state.sport === currentSport)) {
+            continue;
+          }
+          hoursToPrice.push(i);
+        }
+      }
+      
+      // Update only the selected hours with price
+      hoursToPrice.forEach(h => {
         const existing = hs[h] || {};
         // Only update if this hour belongs to current sport or is unassigned
+        // AND is not closed
+        if (existing.close && (!existing.sport || existing.sport === currentSport)) {
+          return; // Skip closed hours
+        }
         if (!existing.sport || existing.sport === currentSport) {
           hs[h] = { prices: { '60': weekBasePrice }, sport: currentSport };
         }
       });
-      return { ...r, hourStates: hs };
-    }));
+      
+      return prev.map(r => r.id === activeRange.id ? { ...r, hourStates: hs } : r);
+    });
     
-    // 🔧 FIX: Add a staged entry so the Save button appears
-    // Without this, the Save button doesn't render because stagedToday.length === 0
+    // Also update weekSlots visually using functional update
+    setWeekSlots(prev => {
+      const next = prev.map(s => ({ ...s }));
+      // If weekSelected is populated, use those; otherwise use non-closed slots
+      const hoursToUpdate = weekSelected.length > 0 
+        ? weekSelected 
+        : next.filter(s => s.status !== 'closed').map(s => s.idx);
+      
+      hoursToUpdate.forEach(h => {
+        if (h < 0 || h >= next.length) return;
+        const slot = next[h];
+        if (!slot || slot.status === 'closed') return; // Don't overwrite closed slots
+        slot.status = 'priced';
+        slot.price = priceValue;
+        slot.pendingPrice = priceValue;
+        slot.pending = true;
+        slot.pendingAction = 'PRICE';
+      });
+      return next;
+    });
+    
+    // Add a staged entry so the Save button appears
     const stagedId = `base_price_${Date.now()}`;
+    const hoursForStaged = weekSelected.length > 0 
+      ? weekSelected 
+      : Array.from({ length: HALF_SEGMENTS }, (_, i) => i);
     setWeekStaged(prev => [...prev, {
       id: stagedId,
       action: 'PRICE' as const,
-      contiguousGroups: [[openSegs[0], openSegs[openSegs.length - 1]]] as [number, number][],
-      hours: openSegs,
-      prices: { '60': weekBasePrice },
-      scopeLabel: `${currentSport} - All Open (₹${weekBasePrice})`
+      hours: hoursForStaged,
+      price: priceValue,
+      scopeLabel: weekSelected.length > 0 
+        ? `Selected Hours - ₹${weekBasePrice}` 
+        : `${currentSport} - All Open (₹${weekBasePrice})`
     }]);
     
-    setWeekBasePrice(''); 
+    setWeekBasePrice('');
+    setWeekSelected([]); // Clear selection after applying
   };
   const deleteAllWeekRules = async () => {
     if(!isValidISODate(startDate)) { Alert.alert('Week','Set a valid Start Date (YYYY-MM-DD) before resetting.'); return; }
@@ -1394,6 +1600,8 @@ const CreateSlotsScreen: React.FC = () => {
       }
 
       const rulesToDelete = existingRules.filter(r=> {
+        // Only delete week mode rules
+        if(r.mode && r.mode !== 'week') return false;
         const rs = new Date(r.date_start); const re = new Date(r.date_end);
         if(re < weekStart || rs > weekEnd) return false; // no overlap
         if(layoutEnabled && filteredUnitIds.length){
@@ -1444,14 +1652,15 @@ const CreateSlotsScreen: React.FC = () => {
     } catch(e){ console.warn('deleteAllWeekRules', e); }
   };
   // Build time ranges from half-hour indices with UTC timezone conversion
-  // Uses shared utility to ensure consistency across Today/Week/Custom modes
+  // FIXED: Now matches buildTodayRanges logic with full-day wrap detection
   const buildWeekRanges=(indices:number[])=> { 
     if(!indices.length) return []; 
     const sorted=[...indices].sort((a,b)=>a-b); 
     const ranges:any[]=[]; 
     
-    // Get timezone offset once
-    const timezoneOffsetMinutes = new Date().getTimezoneOffset();
+    // Use fixed IST offset like buildTodayRanges for consistency
+    // IST is UTC+5:30, so subtract 330 minutes to convert IST → UTC
+    const timezoneOffsetMinutes = -330;
     
     let rs=sorted[0]; 
     let prev=sorted[0]; 
@@ -1462,25 +1671,39 @@ const CreateSlotsScreen: React.FC = () => {
         continue;
       } 
       
-      // Convert local time indices to UTC
+      // Convert local (IST) time indices to UTC
       const startLocalMinutes = rs * 30;
       const endLocalMinutes = (prev + 1) * 30;
-      const startUTCMinutes = startLocalMinutes + timezoneOffsetMinutes;
+      const startUTCMinutes = startLocalMinutes + timezoneOffsetMinutes; // IST - 330 = UTC
       const endUTCMinutes = endLocalMinutes + timezoneOffsetMinutes;
       
       // Normalize to 0-1439 range (handle day wrapping)
-      const startUTCMinutesNormalized = ((startUTCMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
-      const endUTCMinutesNormalized = ((endUTCMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
+      const startNormalized = ((startUTCMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
+      const endNormalized = ((endUTCMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
       
-      const sH = Math.floor(startUTCMinutesNormalized / 60);
-      const sM = startUTCMinutesNormalized % 60;
-      const eH = Math.floor(endUTCMinutesNormalized / 60);
-      const eM = endUTCMinutesNormalized % 60;
+      const sH = Math.floor(startNormalized / 60);
+      const sM = startNormalized % 60;
+      const eH = Math.floor(endNormalized / 60);
+      const eM = endNormalized % 60;
       
-      ranges.push({ 
-        start: `${sH.toString().padStart(2,'0')}:${sM.toString().padStart(2,'0')}`, 
-        end: `${eH.toString().padStart(2,'0')}:${eM.toString().padStart(2,'0')}` 
-      }); 
+      // Handle full-day wrap detection (same as buildTodayRanges)
+      if (endNormalized === startNormalized && endLocalMinutes - startLocalMinutes >= 24 * 60) {
+        // Full day: split into two ranges at midnight
+        // Use "24:00" instead of "23:59" to avoid 1-minute gap when converting back to IST
+        ranges.push({ 
+          start: `${sH.toString().padStart(2,'0')}:${sM.toString().padStart(2,'0')}`, 
+          end: '24:00' 
+        });
+        ranges.push({ 
+          start: '00:00', 
+          end: `${sH.toString().padStart(2,'0')}:${sM.toString().padStart(2,'0')}` 
+        });
+      } else {
+        ranges.push({ 
+          start: `${sH.toString().padStart(2,'0')}:${sM.toString().padStart(2,'0')}`, 
+          end: `${eH.toString().padStart(2,'0')}:${eM.toString().padStart(2,'0')}` 
+        }); 
+      }
       rs=sorted[i]; 
       prev=sorted[i]; 
     } 
@@ -1490,18 +1713,32 @@ const CreateSlotsScreen: React.FC = () => {
     const endLocalMinutes = (prev + 1) * 30;
     const startUTCMinutes = startLocalMinutes + timezoneOffsetMinutes;
     const endUTCMinutes = endLocalMinutes + timezoneOffsetMinutes;
-    const startUTCMinutesNormalized = ((startUTCMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
-    const endUTCMinutesNormalized = ((endUTCMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
+    const startNormalized = ((startUTCMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
+    const endNormalized = ((endUTCMinutes % (24 * 60)) + (24 * 60)) % (24 * 60);
     
-    const sH = Math.floor(startUTCMinutesNormalized / 60);
-    const sM = startUTCMinutesNormalized % 60;
-    const eH = Math.floor(endUTCMinutesNormalized / 60);
-    const eM = endUTCMinutesNormalized % 60;
+    const sH = Math.floor(startNormalized / 60);
+    const sM = startNormalized % 60;
+    const eH = Math.floor(endNormalized / 60);
+    const eM = endNormalized % 60;
     
-    ranges.push({ 
-      start: `${sH.toString().padStart(2,'0')}:${sM.toString().padStart(2,'0')}`, 
-      end: `${eH.toString().padStart(2,'0')}:${eM.toString().padStart(2,'0')}` 
-    }); 
+    // Handle full-day wrap detection for final range
+    if (endNormalized === startNormalized && endLocalMinutes - startLocalMinutes >= 24 * 60) {
+      // Full day: split into two ranges at midnight
+      // Use "24:00" instead of "23:59" to avoid 1-minute gap when converting back to IST
+      ranges.push({ 
+        start: `${sH.toString().padStart(2,'0')}:${sM.toString().padStart(2,'0')}`, 
+        end: '24:00' 
+      });
+      ranges.push({ 
+        start: '00:00', 
+        end: `${sH.toString().padStart(2,'0')}:${sM.toString().padStart(2,'0')}` 
+      });
+    } else {
+      ranges.push({ 
+        start: `${sH.toString().padStart(2,'0')}:${sM.toString().padStart(2,'0')}`, 
+        end: `${eH.toString().padStart(2,'0')}:${eM.toString().padStart(2,'0')}` 
+      }); 
+    }
     return ranges; 
   };
   const saveWeekChanges= async ()=> {
@@ -1574,6 +1811,8 @@ const CreateSlotsScreen: React.FC = () => {
       if(openIdx.size || priceIdx.size){
         existingRules.forEach(r=> {
           if(r.action!=='CLOSE') return;
+          // Only process week mode rules
+          if(r.mode && r.mode !== 'week') return;
           if(new Date(r.date_end) < new Date(startDate) || new Date(weekEnd) < new Date(r.date_start)) return; // no date overlap
           // SPORT FILTERED: Only process rules for selected sport units
           if(layoutEnabled && filteredUnitIds.length && r.unit && !filteredUnitIds.includes(r.unit)) return;
@@ -1585,11 +1824,19 @@ const CreateSlotsScreen: React.FC = () => {
             const [sh,sm]=istStart.split(':').map(Number); 
             const [eh,em]=istEnd.split(':').map(Number); 
             const sIdx=sh*2 + (sm>=30?1:0); 
-            const eIdx=eh*2 + (em>0? (em>=30?1:0):0); 
-            for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++) covered.push(i); 
+            let eIdx=eh*2 + (em>0? (em>=30?1:0):0); 
+            // Handle midnight boundary - if end is 00:00, treat as end of day
+            if (istEnd === '00:00') eIdx = HALF_SEGMENTS;
+            // Handle wrap-around: if start >= end after IST conversion, it spans midnight
+            if (eIdx <= sIdx && eIdx !== 0) {
+              for(let i=sIdx;i<HALF_SEGMENTS;i++) covered.push(i);
+              for(let i=0;i<eIdx;i++) covered.push(i);
+            } else {
+              for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++) covered.push(i);
+            }
           });
           const remaining = covered.filter(i=> !openIdx.has(i) && !priceIdx.has(i));
-          if(remaining.length !== covered.length){ deleteIds.add(r._id); if(remaining.length){ reconstructedClose.push({ action:'CLOSE', date_start:startDate, date_end:weekEnd, days_of_week: r.days_of_week || bitMaskAll, time_ranges: buildWeekRanges(remaining), exclusions: r.exclusions||[], ...(r.unit? {unit:r.unit}: {}) }); }
+          if(remaining.length !== covered.length){ deleteIds.add(r._id); if(remaining.length){ reconstructedClose.push({ action:'CLOSE', mode:'week', date_start:startDate, date_end:weekEnd, days_of_week: r.days_of_week || bitMaskAll, time_ranges: buildWeekRanges(remaining), exclusions: r.exclusions||[], ...(r.unit? {unit:r.unit}: {}) }); }
           }
         });
       }
@@ -1597,6 +1844,8 @@ const CreateSlotsScreen: React.FC = () => {
       if(stagedCloseIdx.size){
         existingRules.forEach(r=> {
           if(r.action!=='PRICE') return;
+          // Only process week mode rules
+          if(r.mode && r.mode !== 'week') return;
           if(new Date(r.date_end) < new Date(startDate) || new Date(weekEnd) < new Date(r.date_start)) return; // no date overlap
           if(layoutEnabled && filteredUnitIds.length && r.unit && !filteredUnitIds.includes(r.unit)) return;
           const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
@@ -1607,14 +1856,58 @@ const CreateSlotsScreen: React.FC = () => {
             const [sh,sm]=istStart.split(':').map(Number); 
             const [eh,em]=istEnd.split(':').map(Number); 
             const sIdx=sh*2 + (sm>=30?1:0); 
-            const eIdx=eh*2 + (em>0? (em>=30?1:0):0); 
-            for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++) covered.push(i); 
+            let eIdx=eh*2 + (em>0? (em>=30?1:0):0); 
+            // Handle midnight boundary - if end is 00:00, treat as end of day
+            if (istEnd === '00:00') eIdx = HALF_SEGMENTS;
+            // Handle wrap-around: if start >= end after IST conversion, it spans midnight
+            if (eIdx <= sIdx && eIdx !== 0) {
+              for(let i=sIdx;i<HALF_SEGMENTS;i++) covered.push(i);
+              for(let i=0;i<eIdx;i++) covered.push(i);
+            } else {
+              for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++) covered.push(i);
+            }
           });
           const remaining = covered.filter(i=> !stagedCloseIdx.has(i));
           if(remaining.length !== covered.length){
             deleteIds.add(r._id);
             if(remaining.length){
-              reconstructedClose.push({ action:'PRICE', price: r.price, date_start:startDate, date_end:weekEnd, days_of_week: r.days_of_week || bitMaskAll, time_ranges: buildWeekRanges(remaining), exclusions: r.exclusions||[], ...(r.unit? {unit:r.unit}: {}) });
+              reconstructedClose.push({ action:'PRICE', mode:'week', price: r.price, date_start:startDate, date_end:weekEnd, days_of_week: r.days_of_week || bitMaskAll, time_ranges: buildWeekRanges(remaining), exclusions: r.exclusions||[], ...(r.unit? {unit:r.unit}: {}) });
+            }
+          }
+        });
+      }
+      // If user staged PRICE hours, ensure we also remove overlapping existing PRICE rules (carve them) - PRICE can override PRICE
+      if(priceIdx.size){
+        existingRules.forEach(r=> {
+          if(r.action!=='PRICE') return;
+          // Only process week mode rules
+          if(r.mode && r.mode !== 'week') return;
+          if(new Date(r.date_end) < new Date(startDate) || new Date(weekEnd) < new Date(r.date_start)) return; // no date overlap
+          if(layoutEnabled && filteredUnitIds.length && r.unit && !filteredUnitIds.includes(r.unit)) return;
+          const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
+          const covered:number[] = [];
+          ranges.forEach((tr:any)=> { 
+            const istStart = convertUTCTimeToIST(tr.start); 
+            const istEnd = convertUTCTimeToIST(tr.end); 
+            const [sh,sm]=istStart.split(':').map(Number); 
+            const [eh,em]=istEnd.split(':').map(Number); 
+            const sIdx=sh*2 + (sm>=30?1:0); 
+            let eIdx=eh*2 + (em>0? (em>=30?1:0):0); 
+            // Handle midnight boundary - if end is 00:00, treat as end of day
+            if (istEnd === '00:00') eIdx = HALF_SEGMENTS;
+            // Handle wrap-around: if start >= end after IST conversion, it spans midnight
+            if (eIdx <= sIdx && eIdx !== 0) {
+              for(let i=sIdx;i<HALF_SEGMENTS;i++) covered.push(i);
+              for(let i=0;i<eIdx;i++) covered.push(i);
+            } else {
+              for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++) covered.push(i);
+            }
+          });
+          const remaining = covered.filter(i=> !priceIdx.has(i));
+          if(remaining.length !== covered.length){
+            deleteIds.add(r._id);
+            if(remaining.length){
+              reconstructedClose.push({ action:'PRICE', mode:'week', price: r.price, date_start:startDate, date_end:weekEnd, days_of_week: r.days_of_week || bitMaskAll, time_ranges: buildWeekRanges(remaining), exclusions: r.exclusions||[], ...(r.unit? {unit:r.unit}: {}) });
             }
           }
         });
@@ -1629,7 +1922,7 @@ const CreateSlotsScreen: React.FC = () => {
           console.log('    Built time ranges:', ranges);
           // Extract price from prices object (e.g., prices['60']) or use st.price directly
           const price = st.prices ? parseFloat(st.prices['60'] || '0') : st.price;
-          const rule:any = { action:'PRICE', price, date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: ranges, exclusions: [] };
+          const rule:any = { action:'PRICE', mode:'week', price, date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: ranges, exclusions: [] };
           if((st as any).sport) rule._sport = (st as any).sport;
           baseRules.push(rule);
         }
@@ -1637,11 +1930,11 @@ const CreateSlotsScreen: React.FC = () => {
       console.log('📦 baseRules built:', baseRules.length, 'rules');
       // Aggregate CLOSE after excluding OPEN and PRICE overlaps
       const effectiveCloseIdx:number[] = Array.from(stagedCloseIdx).filter(i=> !openIdx.has(i) && !priceIdx.has(i)).sort((a,b)=> a-b);
-      if(effectiveCloseIdx.length){ const closeRanges = buildWeekRanges(effectiveCloseIdx); baseRules.push({ action:'CLOSE', date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: closeRanges, exclusions: [] }); }
+      if(effectiveCloseIdx.length){ const closeRanges = buildWeekRanges(effectiveCloseIdx); baseRules.push({ action:'CLOSE', mode:'week', date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: closeRanges, exclusions: [] }); }
       // Also add sport-scoped CLOSE rules for any staged CLOSE items that specify a sport
       effectiveStaged.filter(s=> s.action==='CLOSE' && (s as any).sport).forEach(s=> {
         const ranges = buildWeekRanges(s.hours);
-        const r:any = { action:'CLOSE', date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: ranges, exclusions: [] };
+        const r:any = { action:'CLOSE', mode:'week', date_start:startDate, date_end:weekEnd, days_of_week: bitMaskAll, time_ranges: ranges, exclusions: [] };
         r._sport = (s as any).sport;
         baseRules.push(r);
       });
@@ -1768,6 +2061,10 @@ const CreateSlotsScreen: React.FC = () => {
         });
       }
       
+      // Clear hourStates after save so stale pending data doesn't persist into future operations
+      if(activeRange) {
+        setWeekRanges(prev => prev.map(r => r.id === activeRange.id ? { ...r, hourStates: {} } : r));
+      }
       setWeekStaged([]); setWeekSelected([]);
       toast.show('Week changes saved', { kind:'success' });
     } catch(e:any){ Alert.alert('Week Save', e.response?.data?.error || e.message); }
@@ -1800,6 +2097,8 @@ const CreateSlotsScreen: React.FC = () => {
 
   const toggleTodayHour=(i:number)=> { setTodaySelected(prev=> prev.includes(i)? prev.filter(x=> x!==i): [...prev,i].sort((a,b)=>a-b)); setShowTodayEditor(true); };
   const selectBlock=(from:number,to:number)=> { const range= from<=to? Array.from({length:(to-from+1)},(_,i)=> from+i): Array.from({length:(from-to+1)},(_,i)=> to+i); setTodaySelected(range); setShowTodayEditor(true); };
+  // Evening: 6 PM - 1 AM = indices 36-47 + 0-1 (non-contiguous)
+  const selectEveningFull=()=> { setTodaySelected([...Array.from({length:12},(_,i)=>36+i), 0, 1].sort((a,b)=>a-b)); setShowTodayEditor(true); };
   const clearTodaySelection=()=> { setTodaySelected([]); setEditingTodayId(undefined); if(stagedToday.length===0) setShowTodayEditor(false); };
   // moved: idxToLabel, contiguousGroups to utils/slots
   // Warn if staged PRICE overlaps staged CLOSE before save (non-blocking)
@@ -3562,7 +3861,12 @@ const CreateSlotsScreen: React.FC = () => {
       console.log('  🎯 Atomic unit set:', Array.from(atomicSet));
       
       const includeRule=(r:any)=> {
-        console.log('    🔍 Checking rule:', r._id, 'Action:', r.action, 'Unit:', r.unit, 'Start:', r.date_start, 'End:', r.date_end);
+        console.log('    🔍 Checking rule:', r._id, 'Action:', r.action, 'Mode:', r.mode, 'Unit:', r.unit, 'Start:', r.date_start, 'End:', r.date_end);
+        // 🔧 FIX: Only include rules with mode='week' - ignore 'today' and 'custom' rules
+        if(r.mode && r.mode !== 'week') {
+          console.log('      ❌ Mode is not week:', r.mode);
+          return false;
+        }
         const ruleStart = new Date(r.date_start);
         const ruleEnd = new Date(r.date_end);
         if(ruleStart > e || ruleEnd < s) {
@@ -3606,8 +3910,15 @@ const CreateSlotsScreen: React.FC = () => {
       relevant.forEach(r=> {
         const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
         ranges.forEach((tr:any)=> {
-          const [sh,sm]=tr.start.split(':').map(Number); const [eh,em]=tr.end.split(':').map(Number);
-          const sIdx = toHalfIdx(sh,sm); const eIdx = toHalfIdx(eh, em>0? em:0);
+          // FIX: Convert UTC times to IST for correct display
+          const istStart = convertUTCTimeToIST(tr.start);
+          const istEnd = convertUTCTimeToIST(tr.end);
+          const [sh,sm]=istStart.split(':').map(Number); const [eh,em]=istEnd.split(':').map(Number);
+          const sIdx = toHalfIdx(sh,sm); let eIdx = toHalfIdx(eh, em>0? em:0);
+          // Handle midnight boundary - if end is 00:00, treat as 24:00 (end of day)
+          if (istEnd === '00:00') eIdx = HALF_SEGMENTS;
+          // Handle wrap-around: if istStart === istEnd after conversion, it's a full day
+          if (istStart === istEnd && sIdx === eIdx) eIdx = HALF_SEGMENTS;
           for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++){
             const slot = base[i]; if(!slot) continue;
             if(r.action==='PRICE'){ slot.status='priced'; slot.price=r.price; }
@@ -3780,10 +4091,17 @@ const CreateSlotsScreen: React.FC = () => {
         }
         const ranges = (r.time_ranges && r.time_ranges.length)? r.time_ranges : [{start:'00:00', end:'24:00'}];
         ranges.forEach((tr:any)=> {
-          const [sh,sm]=tr.start.split(':').map(Number);
-          const [eh,em]=tr.end.split(':').map(Number);
+          // FIX: Convert UTC times to IST for correct display
+          const istStart = convertUTCTimeToIST(tr.start);
+          const istEnd = convertUTCTimeToIST(tr.end);
+          const [sh,sm]=istStart.split(':').map(Number);
+          const [eh,em]=istEnd.split(':').map(Number);
           const sIdx = toHalfIdx(sh, sm);
-          const eIdx = toHalfIdx(eh, em>0?em:0);
+          let eIdx = toHalfIdx(eh, em>0?em:0);
+          // Handle midnight boundary - if end is 00:00, treat as 24:00 (end of day)
+          if (istEnd === '00:00') eIdx = HALF_SEGMENTS;
+          // Handle wrap-around: if istStart === istEnd after conversion, it's a full day
+          if (istStart === istEnd && sIdx === eIdx) eIdx = HALF_SEGMENTS;
           for(let i=sIdx;i<eIdx && i<HALF_SEGMENTS;i++){
             if(!base[i].multiSportData) base[i].multiSportData = {};
             if(!base[i].multiSportData![sportName]) base[i].multiSportData![sportName] = { status: 'open' } as any;
@@ -3861,11 +4179,18 @@ const CreateSlotsScreen: React.FC = () => {
         const ranges = (r.time_ranges && r.time_ranges.length) ? r.time_ranges : [{ start: '00:00', end: '24:00' }];
         console.log('  🎯 Applying rule', r._id, 'action:', r.action, 'price:', r.price, 'ranges:', ranges.length);
         ranges.forEach((tr: any) => {
-          const [sh, sm] = tr.start.split(':').map(Number);
-          const [eh, em] = tr.end.split(':').map(Number);
+          // FIX: Convert UTC times to IST for correct display
+          const istStart = convertUTCTimeToIST(tr.start);
+          const istEnd = convertUTCTimeToIST(tr.end);
+          const [sh, sm] = istStart.split(':').map(Number);
+          const [eh, em] = istEnd.split(':').map(Number);
           const sIdx = toHalfIdx(sh, sm);
-          const eIdx = toHalfIdx(eh, em > 0 ? em : 0);
-          console.log('    Range:', tr.start, '-', tr.end, '→ hours', sIdx, '-', eIdx);
+          let eIdx = toHalfIdx(eh, em > 0 ? em : 0);
+          // Handle midnight boundary - if end is 00:00, treat as 24:00 (end of day)
+          if (istEnd === '00:00') eIdx = HALF_SEGMENTS;
+          // Handle wrap-around: if istStart === istEnd after conversion, it's a full day
+          if (istStart === istEnd && sIdx === eIdx) eIdx = HALF_SEGMENTS;
+          console.log('    Range UTC:', tr.start, '-', tr.end, '→ IST:', istStart, '-', istEnd, '→ hours', sIdx, '-', eIdx);
           
           for (let i = sIdx; i < eIdx && i < HALF_SEGMENTS; i++) {
             const slot = base[i];
@@ -3883,34 +4208,83 @@ const CreateSlotsScreen: React.FC = () => {
       });
       console.log('  ✅ Applied', filteredRules.length, 'rules from database');
     } else {
-      console.log('  📝 Loading from LOCAL hourStates (sport not locked)');
-      // Load from local hourStates for unlocked/editing sports
-      Object.entries(activeRange.hourStates || {}).forEach(([hourStr, state]) => {
-      const hour = parseInt(hourStr);
-      if (hour < 0 || hour >= HALF_SEGMENTS) return;
+      console.log('  📝 Loading from DATABASE first, then overlay LOCAL hourStates');
       
-      // Only load hourStates that belong to the current sport
-      if (state.sport && state.sport !== currentSport) {
-        console.log(`    ⏭️ Skipping hour ${hour} - belongs to sport: ${state.sport} (current: ${currentSport})`);
-        return;
+      // STEP 1: Load from database as baseline (so saved rules show on reload)
+      const currentSportKey = sportKey(currentSport);
+      let filteredUnitIds: string[] = [];
+      
+      if (layoutEnabled && layoutUnits.length > 0) {
+        filteredUnitIds = selectedUnitIds.filter(unitId => {
+          const unit = layoutUnits.find((u: any) => u._id === unitId);
+          if (!unit) return false;
+          const unitSport = unit.sportId?.name || unit.metadata?.sport || 'football';
+          const unitSportKey = sportKey(unitSport.toLowerCase());
+          return unitSportKey === currentSportKey;
+        });
+      } else {
+        filteredUnitIds = selectedUnitIds;
       }
       
+      const filteredRules = existingRules.filter((r: any) => {
+        const rStart = new Date(r.date_start);
+        const rEnd = new Date(r.date_end);
+        const wStart = new Date(activeRange.startDate);
+        const wEnd = new Date(activeRange.endDate);
+        const overlap = rStart <= wEnd && rEnd >= wStart;
+        if (!overlap) return false;
+        if (!r.unit) return true;
+        return filteredUnitIds.includes(r.unit);
+      });
+      
+      console.log('    📋 Database rules found:', filteredRules.length);
+      
+      const toHalfIdx = (H: number, M: number) => H * 2 + (M >= 30 ? 1 : 0);
+      filteredRules.forEach((r: any) => {
+        const ranges = (r.time_ranges && r.time_ranges.length) ? r.time_ranges : [{ start: '00:00', end: '24:00' }];
+        ranges.forEach((tr: any) => {
+          const istStart = convertUTCTimeToIST(tr.start);
+          const istEnd = convertUTCTimeToIST(tr.end);
+          const [sh, sm] = istStart.split(':').map(Number);
+          const [eh, em] = istEnd.split(':').map(Number);
+          const sIdx = toHalfIdx(sh, sm);
+          let eIdx = toHalfIdx(eh, em > 0 ? em : 0);
+          // Handle midnight boundary - if end is 00:00, treat as 24:00 (end of day)
+          if (istEnd === '00:00') eIdx = HALF_SEGMENTS;
+          // Handle wrap-around: if istStart === istEnd after conversion, it's a full day
+          if (istStart === istEnd && sIdx === eIdx) eIdx = HALF_SEGMENTS;
+          
+          for (let i = sIdx; i < eIdx && i < HALF_SEGMENTS; i++) {
+            const slot = base[i];
+            if (!slot) continue;
+            if (r.action === 'PRICE') { slot.status = 'priced'; slot.price = r.price; }
+            else if (r.action === 'CLOSE' && slot.status !== 'priced') { slot.status = 'closed'; delete slot.price; }
+          }
+        });
+      });
+      
+    }
+    
+    // Always overlay hourStates for BOTH locked and unlocked paths.
+    // After save, hourStates is cleared (empty) so this is a no-op → pure DB state.
+    // During editing (before save), hourStates holds pending changes → shows them correctly.
+    Object.entries(activeRange.hourStates || {}).forEach(([hourStr, state]) => {
+      const hour = parseInt(hourStr);
+      if (hour < 0 || hour >= HALF_SEGMENTS) return;
+      if (state.sport && state.sport !== currentSport) return;
       const slot = base[hour];
       if (!slot) return;
-      
       if (state.close) {
         slot.status = 'closed';
         delete slot.price;
       } else if (state.prices) {
         slot.status = 'priced';
-        // Use 60min price if available, otherwise 120min
         const price60 = state.prices['60'];
         const price120 = state.prices['120'];
         if (price60) slot.price = parseFloat(price60);
         else if (price120) slot.price = parseFloat(price120);
       }
     });
-    }
     
     console.log('  📊 Final slot counts - Open:', base.filter(s => s.status === 'open').length, 'Priced:', base.filter(s => s.status === 'priced').length, 'Closed:', base.filter(s => s.status === 'closed').length);
     const pricedSlots = base.filter(s => s.status === 'priced' && s.price !== undefined);
@@ -3921,6 +4295,8 @@ const CreateSlotsScreen: React.FC = () => {
   }, [mode, activeRange, selectedSports, existingRules, selectedUnitIds, layoutUnits, layoutEnabled, sportDisplayCounts, sportKey]);
 
   // Check if current sport is locked in active week range
+  // FIX: Only check activeRange.lockedSports - do NOT auto-lock based on existing database rules
+  // This allows users to set base price first, then apply category changes without losing staged data
   const isCurrentSportLocked = React.useMemo(() => {
     if (selectedSports.length !== 1) {
       console.log('🔒 isCurrentSportLocked = false (multiple sports or none selected)');
@@ -3929,31 +4305,15 @@ const CreateSlotsScreen: React.FC = () => {
     
     const currentSport = selectedSports[0];
     
-    // First check activeRange if it exists
+    // Only check activeRange - sport is locked ONLY when explicitly saved and locked
     if (activeRange && activeRange.lockedSports?.includes(currentSport)) {
       console.log('🔒 isCurrentSportLocked = true (from activeRange)');
       return true;
     }
     
-    // Fallback: Check if rules exist for this sport in the current week range
-    // This handles the case when user reloads and hasn't explicitly selected a week range yet
-    if (mode === 'week' && startDate && computedWeekEnd && existingRules.length > 0) {
-      const sportRules = existingRules.filter(r => {
-        // Check if rule applies to current sport's units
-        const unitSport = layoutUnits.find(u => u._id === r.unit)?.sport?.toLowerCase() ||
-                         layoutUnits.find(u => u._id === r.unit)?.metadata?.sport?.toLowerCase();
-        return unitSport === currentSport.toLowerCase();
-      });
-      
-      if (sportRules.length > 0) {
-        console.log('🔒 isCurrentSportLocked = true (from existingRules)', {currentSport, rulesCount: sportRules.length});
-        return true;
-      }
-    }
-    
     console.log('🔒 isCurrentSportLocked = false (no locks found)');
     return false;
-  }, [activeRange, selectedSports, mode, startDate, computedWeekEnd, existingRules, layoutUnits]);
+  }, [activeRange, selectedSports]);
   
   // Unlock current sport for editing
   const unlockWeekSport = () => {
@@ -4346,6 +4706,15 @@ const CreateSlotsScreen: React.FC = () => {
         <Text style={[styles.subTitle,{color:'#fff'}]}>Stadium View</Text>
           {mode==='week' && (
             <View style={{marginTop:8}}>
+              {/* Show "Use Different Week" option when date was auto-restored */}
+              {weekDateRestored && startDate && (
+                <View style={{flexDirection:'row', alignItems:'center', justifyContent:'space-between', marginBottom:8, backgroundColor:'#1a3a52', padding:10, borderRadius:8}}>
+                  <Text style={{color:'#90caf9', fontSize:12}}>📅 Restored: {new Date(startDate).toLocaleDateString(undefined, {weekday:'short', month:'short', day:'numeric', year:'numeric'})}</Text>
+                  <TouchableOpacity onPress={clearWeekDate} style={{backgroundColor:'#37474f', paddingHorizontal:10, paddingVertical:4, borderRadius:6}}>
+                    <Text style={{color:'#ef9a9a', fontSize:11, fontWeight:'600'}}>Use Different Week</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
               <WeekRangesManager
                 styles={styles}
                 parsedStart={parsedStart}
@@ -4353,7 +4722,7 @@ const CreateSlotsScreen: React.FC = () => {
                 computedWeekEnd={computedWeekEnd}
                 startDayName={startDayName}
                 endDayName={endDayName}
-                setStartDate={setStartDate}
+                setStartDate={handleStartDateChange}
                 showManage={showManage}
                 setShowManage={setShowManage as any}
                 weekRanges={weekRanges}
@@ -4368,6 +4737,56 @@ const CreateSlotsScreen: React.FC = () => {
               />
               {/* Week editor (reusing Today panel UI) */}
               <View style={{marginTop:8, backgroundColor:'#0f2234', borderRadius:18, padding:14, borderWidth:1, borderColor:'#1d3c56'}}>
+                {/* Week: Save Changes Button */}
+                <View style={{marginBottom:12}}>
+                  <TouchableOpacity
+                    style={{
+                      backgroundColor: weekStaged.length > 0 ? '#1976d2' : '#2c3e50',
+                      paddingVertical: 16,
+                      paddingHorizontal: 24,
+                      borderRadius: 12,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      opacity: weekStaged.length > 0 ? 1 : 0.5,
+                      borderWidth: 2,
+                      borderColor: weekStaged.length > 0 ? '#2196f3' : '#34495e'
+                    }}
+                    disabled={weekStaged.length === 0}
+                    onPress={async () => {
+                      console.log('🚀 Week Save & Apply Changes clicked! weekStaged.length:', weekStaged.length);
+                      await saveWeekChanges();
+                    }}
+                  >
+                    <Text style={{
+                      color: '#ffffff',
+                      fontSize: 18,
+                      fontWeight: '700',
+                      marginRight: weekStaged.length > 0 ? 8 : 0
+                    }}>
+                      {weekStaged.length > 0 ? 'Save & Apply Changes' : 'No Changes to Save'}
+                    </Text>
+                    {weekStaged.length > 0 && (
+                      <View style={{
+                        backgroundColor: '#ff9800',
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        borderRadius: 12,
+                        minWidth: 28,
+                        alignItems: 'center'
+                      }}>
+                        <Text style={{color: '#fff', fontSize: 14, fontWeight: '700'}}>
+                          {weekStaged.length}
+                        </Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                  {weekStaged.length > 0 && (
+                    <Text style={{color: '#90a4ae', fontSize: 12, marginTop: 8, textAlign: 'center'}}>
+                      This will save your changes to the database and update all affected slots
+                    </Text>
+                  )}
+                </View>
                 <View style={{flexDirection:'row', alignItems:'center', justifyContent:'flex-end', marginBottom:6}}>
                   <Text style={{color:'#bcd3e6', fontSize:11, marginRight:8}}>Confirm changes</Text>
                   <Switch
@@ -4405,6 +4824,7 @@ const CreateSlotsScreen: React.FC = () => {
                   quickOpenAll={quickOpenAllWeek}
                   quickSetBasePrice={quickSetBasePriceWeek}
                   selectBlock={weekSelectBlock}
+                  selectEveningFull={weekSelectEveningFull}
                   toggleTodayHour={weekToggleHour}
                   clearTodaySelection={weekClearSelection}
                   addStagedToday={addStagedWeek}
@@ -4522,6 +4942,7 @@ const CreateSlotsScreen: React.FC = () => {
                 applyCategoryPricing={applyCategoryPricing}
                 categoryPricing={categoryPricing}
                 selectBlock={selectBlock}
+                selectEveningFull={selectEveningFull}
                 toggleTodayHour={toggleTodayHour}
                 clearTodaySelection={clearTodaySelection}
                 addStagedToday={addStagedToday}
