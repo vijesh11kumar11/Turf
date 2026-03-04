@@ -1,9 +1,41 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, StyleSheet, TextInput, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, TextInput, ActivityIndicator, Modal } from 'react-native';
 import TouchableOpacity from '../common/TouchableOpacity';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import SlotsService from '../../services/slots';
 
+interface DiscountCatConfig {
+  basePrice: string;
+  selectedHours: number;
+  selectedMinutes: number;
+  finalPrices: { [k: string]: number | string };
+  discounts: { [k: string]: number };
+}
+
+const EMPTY_DISCOUNT_CAT = (): DiscountCatConfig => ({
+  basePrice: '0', selectedHours: 2, selectedMinutes: 0, finalPrices: {}, discounts: {},
+});
+
 const HALF_SEGMENTS = 48;
+
+// Convert stored UTC time string to IST (UTC+5:30) for correct slot index mapping
+const convertUTCTimeToIST = (utcTime: string): string => {
+  if (!utcTime || utcTime === '24:00') return '00:00';
+  const [hours, minutes] = utcTime.split(':').map(Number);
+  const totalMinutes = hours * 60 + minutes + 330; // +5:30 IST offset
+  const normalizedMinutes = ((totalMinutes % 1440) + 1440) % 1440;
+  const istHours = Math.floor(normalizedMinutes / 60);
+  const istMinutes = normalizedMinutes % 60;
+  return `${String(istHours).padStart(2, '0')}:${String(istMinutes).padStart(2, '0')}`;
+};
+
+// Infer time-of-day category from half-hour slot index
+const inferCategoryFromIdx = (idx: number): string => {
+  if (idx >= 2 && idx <= 11) return 'offpeak';   // 1AM–6AM
+  if (idx >= 12 && idx <= 23) return 'morning';   // 6AM–12PM
+  if (idx >= 24 && idx <= 35) return 'afternoon'; // 12PM–6PM
+  return 'evening'; // 36–47 (6PM–12AM) and 0–1 (12AM–1AM)
+};
 
 interface WeekDashboardPanelProps {
   layoutUnits: any[];
@@ -53,6 +85,17 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
   const [selectedWeek, setSelectedWeek] = useState<WeekSummary | null>(null);
   const [dayData, setDayData] = useState<DayData[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
+
+  // Multi-hour discount pricing state
+  const [showWeekDiscountModal, setShowWeekDiscountModal] = useState(false);
+  const [savingWeekDiscount, setSavingWeekDiscount] = useState(false);
+  const [weekDiscountConfig, setWeekDiscountConfig] = useState<{ [key: string]: DiscountCatConfig }>({
+    offpeak: EMPTY_DISCOUNT_CAT(), morning: EMPTY_DISCOUNT_CAT(),
+    afternoon: EMPTY_DISCOUNT_CAT(), evening: EMPTY_DISCOUNT_CAT(),
+  });
+  const [weekCategoryStatus, setWeekCategoryStatus] = useState<{ [key: string]: string }>({
+    offpeak: 'available', morning: 'available', afternoon: 'available', evening: 'available',
+  });
 
   // Load all week rules on mount
   useEffect(() => {
@@ -127,7 +170,8 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
     : weekSummaries;
 
   // Load detailed data for selected week
-  const loadWeekDetails = async (week: WeekSummary) => {
+  const loadWeekDetails = async (week: WeekSummary, sportOverride?: string) => {
+    const activeSport = sportOverride ?? selectedSport;
     setSelectedWeek(week);
     setDetailLoading(true);
     
@@ -151,9 +195,9 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
 
         const applicableRules = weekRules.filter((r: any) => {
           if ((r.days_of_week & dowMask) === 0) return false;
-          if (selectedSport !== 'all') {
+          if (activeSport !== 'all') {
             const ruleSport = (r.metadata?.sport || r.sport || 'football').toLowerCase();
-            if (ruleSport !== selectedSport.toLowerCase()) return false;
+            if (ruleSport !== activeSport.toLowerCase()) return false;
           }
           return true;
         });
@@ -178,12 +222,30 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
             ? r.time_ranges
             : [{ start: '00:00', end: '24:00' }];
 
+          // Track whether we've recorded the price for this rule already (once per rule, not per slot)
+          let ruleCategoryRecorded = false;
+
           timeRanges.forEach((tr: any) => {
-            const [sh, sm] = tr.start.split(':').map(Number);
-            const [eh, em] = tr.end.split(':').map(Number);
+            // Convert stored UTC times to IST for correct local display
+            const istStart = convertUTCTimeToIST(tr.start);
+            const istEnd = (tr.end === '24:00') ? '00:00' : convertUTCTimeToIST(tr.end);
+            const [sh, sm] = istStart.split(':').map(Number);
+            const [eh, em] = istEnd.split(':').map(Number);
             let sIdx = sh * 2 + (sm >= 30 ? 1 : 0);
-            let eIdx = eh * 2 + (em > 0 ? (em >= 30 ? 1 : 0) : 0);
-            if (tr.end === '24:00' || (eh === 0 && em === 0)) eIdx = HALF_SEGMENTS;
+            let eIdx = eh * 2 + (em >= 30 ? 1 : 0);
+            // Original end was 24:00 or converted IST wraps to 00:00 → treat as end of day
+            if (tr.end === '24:00' || (istEnd === '00:00' && istStart !== '00:00')) eIdx = HALF_SEGMENTS;
+            // Handle midnight wrap-around (e.g. 23:00 IST → 00:00 next day)
+            if (eIdx <= sIdx && eIdx !== 0 && eIdx !== HALF_SEGMENTS) eIdx = HALF_SEGMENTS;
+
+            // Record price category once per rule using the start index of the first time range
+            if (!ruleCategoryRecorded && r.action === 'PRICE') {
+              const inferredCategory = inferCategoryFromIdx(sIdx);
+              if (!sportsData[sport].prices[inferredCategory]) {
+                sportsData[sport].prices[inferredCategory] = r.price;
+              }
+              ruleCategoryRecorded = true;
+            }
 
             for (let i = sIdx; i < eIdx && i < HALF_SEGMENTS; i++) {
               const currentValue = sportsData[sport].slots[i];
@@ -198,10 +260,6 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
                 sportsData[sport].slots[i] = -1;
               } else if (r.action === 'PRICE') {
                 sportsData[sport].slots[i] = r.price;
-                const category = r.metadata?.category || 'base';
-                if (!sportsData[sport].prices[category] || sportsData[sport].prices[category] < r.price) {
-                  sportsData[sport].prices[category] = r.price;
-                }
               }
             }
           });
@@ -222,6 +280,72 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
       }
 
       setDayData(days);
+
+      // Derive base prices from built day slots and load saved discount config
+      if (activeSport !== 'all') {
+        const sportKey = activeSport.toLowerCase();
+        const sportPrices: { [cat: string]: number[] } = { offpeak: [], morning: [], afternoon: [], evening: [] };
+        const sportCounts: { [cat: string]: { total: number; closed: number } } = {
+          offpeak: { total: 0, closed: 0 }, morning: { total: 0, closed: 0 },
+          afternoon: { total: 0, closed: 0 }, evening: { total: 0, closed: 0 },
+        };
+        days.forEach(day => {
+          const data = day.sports[sportKey];
+          if (data) {
+            data.slots.forEach((v, idx) => {
+              const cat = inferCategoryFromIdx(idx);
+              sportCounts[cat].total++;
+              if (v === -1) sportCounts[cat].closed++;
+              else if (v > 0) sportPrices[cat].push(v);
+            });
+          }
+        });
+        const basePrices: { [cat: string]: number } = {};
+        const catStatus: { [cat: string]: string } = {};
+        const allCats = ['offpeak', 'morning', 'afternoon', 'evening'];
+        allCats.forEach(cat => {
+          const prices = sportPrices[cat];
+          const counts = sportCounts[cat];
+          if (prices.length > 0) {
+            const freq: { [p: number]: number } = {};
+            prices.forEach(p => { freq[p] = (freq[p] || 0) + 1; });
+            basePrices[cat] = parseInt(String(Object.entries(freq).sort((a, b) => Number(b[1]) - Number(a[1]))[0][0]));
+            catStatus[cat] = 'available';
+          } else if (counts.total > 0 && counts.closed === counts.total) {
+            basePrices[cat] = 0; catStatus[cat] = 'closed';
+          } else {
+            basePrices[cat] = 0; catStatus[cat] = 'no_slots';
+          }
+        });
+        // Load previously saved discount from AsyncStorage
+        const storageKey = `categoryPricing_week_${week.dateStart}_${activeSport}`;
+        let savedDiscount: any = null;
+        try {
+          const raw = await AsyncStorage.getItem(storageKey);
+          if (raw) savedDiscount = JSON.parse(raw);
+        } catch { /* ignore */ }
+        const newConfig: { [key: string]: DiscountCatConfig } = {
+          offpeak:   { ...EMPTY_DISCOUNT_CAT(), basePrice: String(basePrices.offpeak   ?? 0) },
+          morning:   { ...EMPTY_DISCOUNT_CAT(), basePrice: String(basePrices.morning   ?? 0) },
+          afternoon: { ...EMPTY_DISCOUNT_CAT(), basePrice: String(basePrices.afternoon ?? 0) },
+          evening:   { ...EMPTY_DISCOUNT_CAT(), basePrice: String(basePrices.evening   ?? 0) },
+        };
+        if (savedDiscount) {
+          allCats.forEach(cat => {
+            if (savedDiscount[cat]) {
+              newConfig[cat] = {
+                ...newConfig[cat],
+                selectedHours: savedDiscount[cat].selectedHours ?? 2,
+                selectedMinutes: savedDiscount[cat].selectedMinutes ?? 0,
+                finalPrices: savedDiscount[cat].finalPrices ?? {},
+                discounts: savedDiscount[cat].discounts ?? {},
+              };
+            }
+          });
+        }
+        setWeekDiscountConfig(newConfig);
+        setWeekCategoryStatus(catStatus);
+      }
     } catch (error) {
       console.error('Error loading week details:', error);
     } finally {
@@ -229,14 +353,141 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
     }
   };
 
-  const getSlotColor = (value: number, hasConflict: boolean): string => {
-    if (hasConflict) return '#ff5722';
-    if (value === -1) return '#ef5350';
-    if (value === 0) return '#37474f';
-    if (value > 0 && value <= 200) return '#4caf50';
-    if (value > 200 && value <= 400) return '#2196f3';
-    if (value > 400 && value <= 600) return '#9c27b0';
-    return '#ff9800';
+  // ─── Multi-hour discount helpers ────────────────────────────────────────────
+
+  const handleSaveWeekDiscount = async () => {
+    if (!selectedWeek) return;
+    try {
+      setSavingWeekDiscount(true);
+      const storageKey = `categoryPricing_week_${selectedWeek.dateStart}_${selectedSport}`;
+      await AsyncStorage.setItem(storageKey, JSON.stringify(weekDiscountConfig));
+      // Use a week-scoped sport key so it's stored separately from Today mode discounts
+      const sportDbKey = `${selectedSport}_week_${selectedWeek.dateStart}`;
+      await SlotsService.saveCategoryDiscounts({ sport: sportDbKey, discounts: weekDiscountConfig });
+      setShowWeekDiscountModal(false);
+    } catch (error: any) {
+      console.error('Error saving week discount:', error);
+      setShowWeekDiscountModal(false);
+    } finally {
+      setSavingWeekDiscount(false);
+    }
+  };
+
+  const renderWeekCategoryInput = (key: string) => {
+    const cfg = weekDiscountConfig[key];
+    const status = weekCategoryStatus[key];
+    const bp = parseFloat(cfg.basePrice) || 0;
+    const { selectedHours: hours, selectedMinutes: minutes, finalPrices } = cfg;
+    const totalHours = hours + minutes / 60;
+    const durationKey = `${hours}.${minutes === 30 ? '5' : '0'}`;
+    // Week rule price is a flat session price (not per-hour), so base price = auto price for any duration
+    const autoPrice = bp;
+    const storedValue = finalPrices[durationKey];
+    const displayValue = storedValue === undefined || storedValue === '' ? '' : String(storedValue);
+    const finalPrice = storedValue === undefined || storedValue === '' ? autoPrice : parseFloat(String(storedValue)) || 0;
+    const discountAmt = autoPrice - finalPrice;
+    const discountPct = autoPrice > 0 ? Math.round((discountAmt / autoPrice) * 100) : 0;
+    const CAT_LABEL: { [k: string]: string } = { offpeak: '🌙 Off Peak', morning: '☀️ Morning', afternoon: '🌤️ Afternoon', evening: '🌆 Evening' };
+    const CAT_COLOR: { [k: string]: string } = { offpeak: '#7986cb', morning: '#ff9800', afternoon: '#9c27b0', evening: '#1976d2' };
+
+    const updHours = (h: number) => setWeekDiscountConfig(p => ({ ...p, [key]: { ...p[key], selectedHours: h } }));
+    const updMinutes = (m: number) => setWeekDiscountConfig(p => ({ ...p, [key]: { ...p[key], selectedMinutes: m } }));
+    const updPrice = (val: string) => {
+      const dk = `${hours}.${minutes === 30 ? '5' : '0'}`;
+      setWeekDiscountConfig(p => ({ ...p, [key]: { ...p[key], finalPrices: { ...p[key].finalPrices, [dk]: val } } }));
+    };
+
+    if (status === 'closed') {
+      return (
+        <View key={key} style={wStyles.categoryCard}>
+          <View style={[wStyles.categoryHeader, { borderLeftColor: '#ef5350' }]}>
+            <Text style={wStyles.categoryTitle}>{CAT_LABEL[key]}</Text>
+            <View style={wStyles.closedBadge}><Text style={wStyles.closedBadgeText}>CLOSED</Text></View>
+          </View>
+        </View>
+      );
+    }
+    if (bp === 0) {
+      return (
+        <View key={key} style={wStyles.categoryCard}>
+          <View style={[wStyles.categoryHeader, { borderLeftColor: CAT_COLOR[key] }]}>
+            <Text style={wStyles.categoryTitle}>{CAT_LABEL[key]}</Text>
+          </View>
+          <Text style={wStyles.noPriceText}>No price set — configure in Create Slots first</Text>
+        </View>
+      );
+    }
+    return (
+      <View key={key} style={wStyles.categoryCard}>
+        <View style={[wStyles.categoryHeader, { borderLeftColor: CAT_COLOR[key] }]}>
+          <Text style={wStyles.categoryTitle}>{CAT_LABEL[key]}</Text>
+          <Text style={wStyles.basePriceLabel}>Base: ₹{bp}/hr</Text>
+        </View>
+        {/* Duration selector */}
+        <View style={wStyles.durationRow}>
+          <View style={wStyles.durationGroup}>
+            <Text style={wStyles.durationLabel}>Hours</Text>
+            <View style={{ flexDirection: 'row', gap: 4 }}>
+              {[2, 3, 4, 5, 6].map(h => (
+                <TouchableOpacity key={h} onPress={() => updHours(h)}
+                  style={[wStyles.durationChip, hours === h && wStyles.durationChipActive]}>
+                  <Text style={[wStyles.durationChipText, hours === h && wStyles.durationChipTextActive]}>{h}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+          <View style={wStyles.durationGroup}>
+            <Text style={wStyles.durationLabel}>Min</Text>
+            <View style={{ flexDirection: 'row', gap: 4 }}>
+              {[0, 30].map(m => (
+                <TouchableOpacity key={m} onPress={() => updMinutes(m)}
+                  style={[wStyles.durationChip, minutes === m && wStyles.durationChipActive]}>
+                  <Text style={[wStyles.durationChipText, minutes === m && wStyles.durationChipTextActive]}>{m}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        </View>
+        {/* Price calculation row */}
+        <View style={wStyles.priceCalcRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={wStyles.calcLabel}>Base Price ({totalHours}h)</Text>
+            <Text style={wStyles.calcValue}>₹{autoPrice}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={wStyles.calcLabel}>Discounted Price</Text>
+            <TextInput
+              style={wStyles.discountInput}
+              value={displayValue}
+              onChangeText={updPrice}
+              keyboardType="numeric"
+              placeholder={String(autoPrice)}
+              placeholderTextColor="#5a7a94"
+            />
+          </View>
+          <View style={{ flex: 1, alignItems: 'flex-end' }}>
+            <Text style={wStyles.calcLabel}>Savings</Text>
+            <Text style={{ color: discountAmt > 0 ? '#4caf50' : '#90a4ae', fontSize: 14, fontWeight: '600' }}>
+              {discountAmt > 0 ? `₹${discountAmt} (${discountPct}%)` : 'No discount'}
+            </Text>
+          </View>
+        </View>
+      </View>
+    );
+  };
+
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  // Color slots by time-of-day category (matches CreateSlotsScreen category definitions)
+  const getSlotColor = (value: number, hasConflict: boolean, idx: number): string => {
+    if (hasConflict) return '#ff5722';  // Overlap — red-orange
+    if (value === -1) return '#ef5350'; // Closed — red
+    if (value === 0) return '#37474f';  // No config — grey
+    // Priced: color by category (time of day)
+    if (idx >= 2 && idx <= 11) return '#7986cb';  // Offpeak (1AM–6AM) — indigo
+    if (idx >= 12 && idx <= 23) return '#ff9800'; // Morning (6AM–12PM) — orange
+    if (idx >= 24 && idx <= 35) return '#9c27b0'; // Afternoon (12PM–6PM) — purple
+    return '#1976d2'; // Evening (6PM–12AM) + midnight — blue
   };
 
   const renderTimeline = (slots: number[], conflictSlots: boolean[]) => (
@@ -252,7 +503,7 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
         {slots.map((value, idx) => (
           <View
             key={idx}
-            style={[styles.slotBlock, { backgroundColor: getSlotColor(value, conflictSlots[idx]) }]}
+            style={[styles.slotBlock, { backgroundColor: getSlotColor(value, conflictSlots[idx], idx) }]}
           />
         ))}
       </View>
@@ -370,7 +621,7 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           <TouchableOpacity
             style={[styles.sportChip, selectedSport === 'all' && styles.sportChipActive]}
-            onPress={() => { setSelectedSport('all'); loadWeekDetails(selectedWeek!); }}
+            onPress={() => { setSelectedSport('all'); loadWeekDetails(selectedWeek!, 'all'); }}
           >
             <Text style={[styles.sportChipText, selectedSport === 'all' && styles.sportChipTextActive]}>All</Text>
           </TouchableOpacity>
@@ -378,7 +629,7 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
             <TouchableOpacity
               key={sport}
               style={[styles.sportChip, selectedSport === sport && styles.sportChipActive]}
-              onPress={() => { setSelectedSport(sport); loadWeekDetails(selectedWeek!); }}
+              onPress={() => { setSelectedSport(sport); loadWeekDetails(selectedWeek!, sport); }}
             >
               <Text style={[styles.sportChipText, selectedSport === sport && styles.sportChipTextActive]}>
                 {sport.charAt(0).toUpperCase() + sport.slice(1)}
@@ -388,6 +639,29 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
         </ScrollView>
       </View>
 
+      {/* Multi-Hour Discount Pricing summary (only when a specific sport is selected) */}
+      {selectedSport !== 'all' && (
+        <View style={wStyles.discountBar}>
+          <View style={{ flex: 1 }}>
+            <Text style={wStyles.discountBarTitle}>💰 Multi-Hour Discount Pricing</Text>
+            <Text style={wStyles.discountBarSub} numberOfLines={1}>
+              {(['offpeak', 'morning', 'afternoon', 'evening'] as const).map(cat => {
+                const cfg = weekDiscountConfig[cat];
+                const st = weekCategoryStatus[cat];
+                const emoji = cat === 'offpeak' ? '🌙' : cat === 'morning' ? '☀️' : cat === 'afternoon' ? '🌤️' : '🌆';
+                const label = cat === 'offpeak' ? 'Off Peak' : cat.charAt(0).toUpperCase() + cat.slice(1);
+                if (st === 'closed') return `${emoji}${label}:CLOSED`;
+                if (!cfg || parseFloat(cfg.basePrice) === 0) return `${emoji}${label}:—`;
+                return `${emoji}${label}:₹${cfg.basePrice}/hr`;
+              }).join('  ')}
+            </Text>
+          </View>
+          <TouchableOpacity style={wStyles.discountConfigBtn} onPress={() => setShowWeekDiscountModal(true)}>
+            <Text style={wStyles.discountConfigBtnText}>⚙️ Configure</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Legend */}
       <View style={styles.legend}>
         <View style={styles.legendItem}>
@@ -395,16 +669,20 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
           <Text style={styles.legendText}>No Config</Text>
         </View>
         <View style={styles.legendItem}>
-          <View style={[styles.legendColor, { backgroundColor: '#4caf50' }]} />
-          <Text style={styles.legendText}>₹1-200</Text>
+          <View style={[styles.legendColor, { backgroundColor: '#7986cb' }]} />
+          <Text style={styles.legendText}>🌙 Off Peak</Text>
         </View>
         <View style={styles.legendItem}>
-          <View style={[styles.legendColor, { backgroundColor: '#2196f3' }]} />
-          <Text style={styles.legendText}>₹201-400</Text>
+          <View style={[styles.legendColor, { backgroundColor: '#ff9800' }]} />
+          <Text style={styles.legendText}>☀️ Morning</Text>
         </View>
         <View style={styles.legendItem}>
           <View style={[styles.legendColor, { backgroundColor: '#9c27b0' }]} />
-          <Text style={styles.legendText}>₹401-600</Text>
+          <Text style={styles.legendText}>🌤️ Afternoon</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendColor, { backgroundColor: '#1976d2' }]} />
+          <Text style={styles.legendText}>🌆 Evening</Text>
         </View>
         <View style={styles.legendItem}>
           <View style={[styles.legendColor, { backgroundColor: '#ef5350' }]} />
@@ -503,6 +781,44 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
       ) : (
         renderWeekList()
       )}
+
+      {/* ─── Multi-Hour Discount Modal ─────────────────────────────────── */}
+      <Modal
+        visible={showWeekDiscountModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowWeekDiscountModal(false)}
+      >
+        <View style={wStyles.modalOverlay}>
+          <View style={wStyles.modalContainer}>
+            <View style={wStyles.modalHeader}>
+              <Text style={wStyles.modalTitle}>⚙️ Multi-Hour Discount Pricing</Text>
+              <Text style={wStyles.modalSubtitle}>
+                {selectedSport.charAt(0).toUpperCase() + selectedSport.slice(1)}
+                {selectedWeek ? `  ·  ${formatDateRange(selectedWeek.dateStart, selectedWeek.dateEnd)}` : ''}
+              </Text>
+              <TouchableOpacity onPress={() => setShowWeekDiscountModal(false)} style={wStyles.modalCloseBtn}>
+                <Text style={wStyles.modalCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ padding: 16 }} keyboardShouldPersistTaps="handled">
+              {(['offpeak', 'morning', 'afternoon', 'evening'] as const).map(k => renderWeekCategoryInput(k))}
+            </ScrollView>
+            <View style={wStyles.modalFooter}>
+              <TouchableOpacity
+                style={[wStyles.saveBtn, savingWeekDiscount && { opacity: 0.6 }]}
+                onPress={handleSaveWeekDiscount}
+                disabled={savingWeekDiscount}
+              >
+                {savingWeekDiscount
+                  ? <ActivityIndicator size="small" color="#fff" />
+                  : <Text style={wStyles.saveBtnText}>💾 Save & Apply</Text>
+                }
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -820,6 +1136,47 @@ const styles = StyleSheet.create({
     borderRightWidth: 0.5,
     borderRightColor: '#0a1929',
   },
+});
+
+const wStyles = StyleSheet.create({
+  // Discount summary bar
+  discountBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0d2137', borderRadius: 10, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: '#275372' },
+  discountBarTitle: { color: '#e1f5fe', fontSize: 13, fontWeight: '700', marginBottom: 3 },
+  discountBarSub: { color: '#90a4ae', fontSize: 11 },
+  discountConfigBtn: { backgroundColor: '#1976d2', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, marginLeft: 8 },
+  discountConfigBtnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  // Modal shell
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'flex-end' },
+  modalContainer: { backgroundColor: '#0d1c2b', borderTopLeftRadius: 18, borderTopRightRadius: 18, maxHeight: '90%' },
+  modalHeader: { padding: 16, borderBottomWidth: 1, borderBottomColor: '#1e3a52' },
+  modalTitle: { color: '#e1f5fe', fontSize: 18, fontWeight: '700' },
+  modalSubtitle: { color: '#90a4ae', fontSize: 12, marginTop: 4 },
+  modalCloseBtn: { position: 'absolute', right: 14, top: 14, padding: 6 },
+  modalCloseText: { color: '#90a4ae', fontSize: 20, fontWeight: '600' },
+  modalFooter: { padding: 16, borderTopWidth: 1, borderTopColor: '#1e3a52' },
+  saveBtn: { backgroundColor: '#1976d2', borderRadius: 10, paddingVertical: 14, alignItems: 'center' },
+  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  // Category cards inside modal
+  categoryCard: { backgroundColor: '#10293d', borderRadius: 10, padding: 14, marginBottom: 12 },
+  categoryHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderLeftWidth: 3, paddingLeft: 8, marginBottom: 10 },
+  categoryTitle: { color: '#e1f5fe', fontSize: 14, fontWeight: '700' },
+  basePriceLabel: { color: '#90a4ae', fontSize: 12 },
+  closedBadge: { backgroundColor: '#b71c1c', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
+  closedBadgeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  noPriceText: { color: '#546e7a', fontSize: 12, fontStyle: 'italic' },
+  // Duration selector
+  durationRow: { flexDirection: 'row', gap: 16, marginBottom: 10 },
+  durationGroup: { flex: 1 },
+  durationLabel: { color: '#90a4ae', fontSize: 11, marginBottom: 4 },
+  durationChip: { paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#17364d', borderRadius: 6, borderWidth: 1, borderColor: '#275372' },
+  durationChipActive: { backgroundColor: '#1976d2', borderColor: '#1976d2' },
+  durationChipText: { color: '#90a4ae', fontSize: 13 },
+  durationChipTextActive: { color: '#fff', fontWeight: '600' },
+  // Price calc row
+  priceCalcRow: { flexDirection: 'row', gap: 8, backgroundColor: '#0a1929', borderRadius: 8, padding: 10 },
+  calcLabel: { color: '#90a4ae', fontSize: 11, marginBottom: 2 },
+  calcValue: { color: '#e1f5fe', fontSize: 15, fontWeight: '600' },
+  discountInput: { backgroundColor: '#17364d', borderRadius: 6, padding: 8, color: '#e1f5fe', fontSize: 14, borderWidth: 1, borderColor: '#275372', marginTop: 2 },
 });
 
 export default WeekDashboardPanel;
