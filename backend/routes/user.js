@@ -16,6 +16,7 @@ router.get('/profile/:userId', verifyToken, userController.getUserProfileById);
 router.patch('/update-profile', verifyToken, upload.single('profilePhoto'), userController.updateProfile);
 
 // Location update — works for both user and owner roles
+router.get('/location', authenticate, userController.getLocation);
 router.patch('/location', authenticate, userController.updateLocation);
 
 // ✅ NEST the /user-post routes here under /user

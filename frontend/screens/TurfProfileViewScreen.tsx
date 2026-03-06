@@ -32,6 +32,7 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
 
   const [ownerId, setOwnerId] = useState<string | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [userRole, setUserRole] = useState<string | null>(null);
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [editMode, setEditMode] = useState(false);
@@ -51,7 +52,9 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
     const loadOwnerId = async () => {
       // Get current logged-in user's ID
       const storedCurrentUserId = await AsyncStorage.getItem('ownerId');
+      const storedRole = await AsyncStorage.getItem('userRole');
       setCurrentUserId(storedCurrentUserId);
+      setUserRole(storedRole);
 
       if (route.params?.ownerId) {
         // Viewing another owner's profile
@@ -397,6 +400,17 @@ const TurfProfileViewScreen: React.FC<TurfProfileViewScreenProps> = ({ navigatio
             )}
           </View>
         )}
+
+        {/* Book Now — only for regular users viewing another owner's profile */}
+        {userRole === 'user' && currentUserId !== ownerId && ownerId && (
+          <TouchableOpacity
+            style={styles.bookNowBtn}
+            onPress={() => navigation.navigate('BookSlots', { ownerId })}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.bookNowText}>🏟️  Book Now</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       <View style={styles.bioSection}>
@@ -542,6 +556,27 @@ const styles = StyleSheet.create({
   },
   messageButtonText: {
     color: '#fff',
+  },
+  bookNowBtn: {
+    marginTop: 16,
+    backgroundColor: '#e65100',
+    paddingVertical: 14,
+    paddingHorizontal: 40,
+    borderRadius: 30,
+    shadowColor: '#e65100',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 6,
+    alignSelf: 'stretch',
+    marginHorizontal: 20,
+  },
+  bookNowText: {
+    color: '#fff',
+    fontSize: 17,
+    fontWeight: '800',
+    textAlign: 'center',
+    letterSpacing: 0.5,
   },
   buttonRow: {
     flexDirection: 'row',

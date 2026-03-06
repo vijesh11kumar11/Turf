@@ -32,7 +32,10 @@ export const logout = async () => {
       "username", 
       "currentScreen",
       "bio",
-      "profilePhoto"
+      "profilePhoto",
+      "userLocation",
+      "ownerId",
+      "userEmail"
     ])
 
   if(__DEV__) console.log("Auth - User logged out successfully, all data cleared")

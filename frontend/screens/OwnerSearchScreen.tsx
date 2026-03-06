@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { SafeAreaView, View, Text, TextInput, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../services/api';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -13,6 +14,7 @@ import { RootStackParamList } from '../types/navigation';
   turfName: string;
   phone: string;
   verified: boolean;
+  nearUser?: boolean;
  }
 
 const OwnerSearchScreen: React.FC = () => {
@@ -20,8 +22,15 @@ const OwnerSearchScreen: React.FC = () => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<OwnerItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [userLocation, setUserLocation] = useState('');
   const mountedRef = useRef(true);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    AsyncStorage.getItem('userLocation').then(loc => {
+      if (loc) setUserLocation(loc.toLowerCase());
+    });
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -54,7 +63,7 @@ const OwnerSearchScreen: React.FC = () => {
     }
     if (mountedRef.current) setLoading(true);
     try {
-      const res = await api.get(`/owner/search`, { params: { query: q } });
+      const res = await api.get(`/owner/search`, { params: { query: q, userLocation } });
       if (!mountedRef.current) return;
       setResults(res.data?.owners || []);
     } catch (e) {
@@ -88,17 +97,34 @@ const OwnerSearchScreen: React.FC = () => {
       <FlatList
         data={results}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <TouchableOpacity
-            style={styles.item}
-            onPress={() => navigation.navigate('TurfProfileView', { ownerId: item.id })}
-          >
-            <View>
-              <Text style={styles.username}>{item.username} {item.verified ? '✔️' : ''}</Text>
-              <Text style={styles.turfName}>{item.turfName}</Text>
-            </View>
-          </TouchableOpacity>
-        )}
+        renderItem={({ item, index }) => {
+          const prevItem = results[index - 1];
+          const showNearHeader = index === 0 && item.nearUser;
+          const showOtherHeader = !item.nearUser && (index === 0 || (prevItem && prevItem.nearUser));
+          return (
+            <>
+              {showNearHeader && (
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionHeaderText}>📍 Near You</Text>
+                </View>
+              )}
+              {showOtherHeader && (
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionHeaderText}>🌐 Other Locations</Text>
+                </View>
+              )}
+              <TouchableOpacity
+                style={styles.item}
+                onPress={() => navigation.navigate('TurfProfileView', { ownerId: item.id })}
+              >
+                <View>
+                  <Text style={styles.username}>{item.username} {item.verified ? '✔️' : ''}</Text>
+                  <Text style={styles.turfName}>{item.turfName}</Text>
+                </View>
+              </TouchableOpacity>
+            </>
+          );
+        }}
         ListEmptyComponent={!loading ? (
           <View style={styles.empty}><Text style={styles.emptyText}>No owners found</Text></View>
         ) : null}
@@ -136,6 +162,8 @@ const styles = StyleSheet.create({
   turfName: { fontSize: 14, color: '#666', marginTop: 2 },
   empty: { alignItems: 'center', padding: 30 },
   emptyText: { color: '#999' },
+  sectionHeader: { paddingHorizontal: 20, paddingVertical: 8, backgroundColor: '#f7f7f7', borderBottomWidth: 1, borderBottomColor: '#eee' },
+  sectionHeaderText: { fontSize: 13, fontWeight: '700', color: '#888', textTransform: 'uppercase', letterSpacing: 0.5 },
 });
 
 export default OwnerSearchScreen;

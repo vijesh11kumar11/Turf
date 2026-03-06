@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react"
+import { View, ActivityIndicator, StyleSheet } from "react-native"
 import { NavigationContainer } from "@react-navigation/native"
 import { createNativeStackNavigator } from "@react-navigation/native-stack"
 import type { RootStackParamList } from "../types/navigation"
-import { getAuthStatus } from "../utils/auth"
+import { logout } from "../utils/auth"
 import CustomRulesBuilder from "../components/CustomRulesBuilder"
 import ToastProvider from "../components/common/ToastProvider"
 import LocationModal from "../components/LocationModal"
@@ -34,6 +35,7 @@ import SlotDashboardScreen from "../screens/SlotDashboardScreen"
 import OwnerSlotsScreen from "../screens/OwnerSlotsScreen"
 import ManageSportsScreen from "../screens/ManageSportsScreen"
 import BookingPolicyScreen from "../screens/BookingPolicyScreen"
+import BookSlotsScreen from "../screens/BookSlotsScreen"
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
 
@@ -48,68 +50,75 @@ const AppNavigator = () => {
 
   const checkInitialRoute = async () => {
     try {
-      console.log('=== RESTORATION PHASE START ===');
-      const authStatus = await getAuthStatus()
+      console.log('=== AUTH CHECK START ===');
+      const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+      const token = await AsyncStorage.getItem('authToken');
 
-      console.log("Navigation - Auth status:", authStatus)
-
-      if (authStatus.isLoggedIn) {
-        // Check user role to determine which welcome screen to show
-        const AsyncStorage = require('@react-native-async-storage/async-storage').default
-        const userRole = await AsyncStorage.getItem('userRole')
-
-        // Check if location has been set — mandatory for all users/owners
-        const savedLocation = await AsyncStorage.getItem('userLocation')
-        if (!savedLocation) {
-          setShowLocationModal(true)
-        }
-        
-        // Check if we should restore to a saved screen
-        const savedScreen = await AsyncStorage.getItem('currentScreen')
-        console.log('Navigation - Saved screen:', savedScreen)
-        console.log('Navigation - User role:', userRole)
-        
-  // Define valid screens for restoration based on role
-  const validUserScreens = ['Welcome', 'Profile', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'Notifications', 'Search', 'ChatList', 'Chat']
-  const validOwnerScreens = ['OwnerWelcome', 'TurfProfileView', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'OwnerDetails', 'OwnerSearch']
-        const allValidScreens = [...validUserScreens, ...validOwnerScreens]
-        
-        console.log('Navigation - All valid screens:', allValidScreens)
-        console.log('Navigation - Is saved screen valid?', savedScreen && allValidScreens.includes(savedScreen))
-        
-        if (savedScreen && allValidScreens.includes(savedScreen)) {
-          // If last screen was Chat (which requires params), restore to ChatList instead
-          const restore = savedScreen === 'Chat' ? 'ChatList' : savedScreen;
-          console.log('Navigation - ✅ RESTORING to screen:', restore)
-          setInitialRoute(restore as keyof RootStackParamList)
-          console.log('Navigation - ✅ Initial route set to:', restore)
-          return
-        }
-        
-        console.log('Navigation - ❌ NOT RESTORING - Using default route')
-        // Default route based on user role if no saved screen
-        if (userRole === 'owner') {
-          setInitialRoute("OwnerWelcome")
-        } else {
-          setInitialRoute("Welcome")
-        }
-      } else if (authStatus.hasSeenWelcome) {
-        // User has seen welcome animation, go to role select
-        setInitialRoute("RoleSelect")
-      } else {
-        // First time user, show welcome animation
-        setInitialRoute("AnimatedWelcome")
+      // No token — not logged in, always go to login/role select
+      if (!token) {
+        setInitialRoute('RoleSelect');
+        return;
       }
+
+      // Token exists — validate with backend (also fetches location in one call)
+      let dbLocation = '';
+      try {
+        const api = require('../services/api').default;
+        const res = await api.get('/user/location');
+        dbLocation = res.data?.location || '';
+        // Token is valid — sync location to AsyncStorage
+        if (dbLocation) {
+          await AsyncStorage.setItem('userLocation', dbLocation);
+        } else {
+          await AsyncStorage.removeItem('userLocation');
+          setShowLocationModal(true);
+        }
+      } catch (err: any) {
+        const status = err?.response?.status;
+        if (status === 401 || status === 403) {
+          // Token expired or invalid — clear everything and force login
+          console.log('Navigation - Token invalid/expired, redirecting to login');
+          await logout();
+          setInitialRoute('RoleSelect');
+          return;
+        }
+        // Network error — trust cached values, don't block the user
+        console.log('Navigation - Network error during token check, using cache');
+        const savedLocation = await AsyncStorage.getItem('userLocation');
+        if (!savedLocation) setShowLocationModal(true);
+      }
+
+      // Token is valid — determine screen
+      const userRole = await AsyncStorage.getItem('userRole');
+      const savedScreen = await AsyncStorage.getItem('currentScreen');
+      console.log('Navigation - Role:', userRole, 'Saved screen:', savedScreen);
+
+      const validUserScreens = ['Welcome', 'Profile', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'Notifications', 'Search', 'ChatList', 'Chat'];
+      const validOwnerScreens = ['OwnerWelcome', 'TurfProfileView', 'PostUpload', 'PostFeed', 'FollowersFollowing', 'OwnerDetails', 'OwnerSearch'];
+      const allValidScreens = [...validUserScreens, ...validOwnerScreens];
+
+      if (savedScreen && allValidScreens.includes(savedScreen)) {
+        const restore = savedScreen === 'Chat' ? 'ChatList' : savedScreen;
+        console.log('Navigation - ✅ Restoring to:', restore);
+        setInitialRoute(restore as keyof RootStackParamList);
+        return;
+      }
+
+      setInitialRoute(userRole === 'owner' ? 'OwnerWelcome' : 'Welcome');
     } catch (error) {
-      console.error("Error checking initial route:", error)
-      setInitialRoute("AnimatedWelcome")
+      console.error("Error in auth check:", error);
+      setInitialRoute('AnimatedWelcome');
     } finally {
-      setIsLoading(false)
+      setIsLoading(false);
     }
   }
 
   if (isLoading) {
-    return null // You can add a loading screen here
+    return (
+      <View style={splashStyles.container}>
+        <ActivityIndicator size="large" color="#1976d2" />
+      </View>
+    )
   }
 
   return (
@@ -133,6 +142,14 @@ const AppNavigator = () => {
               const AsyncStorage = require('@react-native-async-storage/async-storage').default;
               await AsyncStorage.setItem('currentScreen', currentRoute.name);
               console.log('Navigation - Saved current screen:', currentRoute.name);
+
+              // Check location whenever user lands on a home screen (covers fresh registrations)
+              if (['Welcome', 'OwnerWelcome'].includes(currentRoute.name)) {
+                const savedLocation = await AsyncStorage.getItem('userLocation');
+                if (!savedLocation) {
+                  setShowLocationModal(true);
+                }
+              }
             }
           }
         }}
@@ -210,6 +227,7 @@ const AppNavigator = () => {
   {/* Sports & Policy Management */}
   <Stack.Screen name="ManageSports" component={ManageSportsScreen} options={{ headerShown: true, title: 'Manage Sports' }} />
   <Stack.Screen name="BookingPolicy" component={BookingPolicyScreen} options={{ headerShown: true, title: 'Booking Policies' }} />
+  <Stack.Screen name="BookSlots" component={BookSlotsScreen} options={{ headerShown: false }} />
   
         {/* Custom Rules Builder */}
         <Stack.Screen name="CustomRules" component={CustomRulesBuilder} />
@@ -220,3 +238,12 @@ const AppNavigator = () => {
 }
 
 export default AppNavigator
+
+const splashStyles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#0a1929',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+})

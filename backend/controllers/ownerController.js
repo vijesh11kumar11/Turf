@@ -103,35 +103,44 @@ const sanitizeQuery = (query) => {
   return query.trim().slice(0, 50); // Limit length to 50 characters
 };
 
-// Search verified owners
+// Search verified owners — sorted by location match (near user first)
 exports.searchVerifiedOwners = async (req, res) => {
   try {
     const query = sanitizeQuery(req.query.query);
+    const userLocation = typeof req.query.userLocation === 'string'
+      ? req.query.userLocation.trim().toLowerCase()
+      : '';
+
     if (!query) {
       return res.json({ owners: [] });
     }
 
+    const searchRegex = new RegExp(query, 'i');
 
-    const searchRegex = new RegExp(query, 'i'); // Case-insensitive search
-   
     const verifiedOwners = await Owner.find({
       verified: true,
       $or: [
         { username: { $regex: searchRegex } },
         { turfName: { $regex: searchRegex } }
       ]
-    }).select('_id username turfName phone verified').limit(20);
+    }).select('_id username turfName phone verified location').limit(20);
 
+    const mapped = verifiedOwners.map(owner => ({
+      id: owner._id,
+      username: owner.username,
+      turfName: owner.turfName,
+      phone: owner.phone,
+      verified: owner.verified,
+      location: owner.location || '',
+      nearUser: userLocation
+        ? (owner.location || '').toLowerCase() === userLocation
+        : false,
+    }));
 
-    res.json({
-      owners: verifiedOwners.map(owner => ({
-        id: owner._id,
-        username: owner.username,
-        turfName: owner.turfName,
-        phone: owner.phone,
-        verified: owner.verified
-      }))
-    });
+    // Sort: nearUser first, then rest
+    mapped.sort((a, b) => (b.nearUser ? 1 : 0) - (a.nearUser ? 1 : 0));
+
+    res.json({ owners: mapped });
   } catch (error) {
     console.error('Search error:', error);
     res.status(500).json({ error: 'Internal server error' });

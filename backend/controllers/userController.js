@@ -479,6 +479,24 @@ exports.getUserConnections = async (req, res) => {
 };
 
 // Update location for user or owner (used by mandatory location modal)
+exports.getLocation = async (req, res) => {
+  try {
+    const role = req.auth?.role;
+    if (role === 'owner') {
+      const ownerId = req.auth?.ownerId;
+      const owner = await Owner.findOne({ ownerId }).select('location');
+      return res.json({ success: true, location: owner?.location || '' });
+    } else {
+      const userId = req.userId;
+      const user = await User.findOne({ userId }).select('location');
+      return res.json({ success: true, location: user?.location || '' });
+    }
+  } catch (err) {
+    console.error('Error getting location:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
 exports.updateLocation = async (req, res) => {
   try {
     const { location } = req.body;

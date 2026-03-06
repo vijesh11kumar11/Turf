@@ -40,4 +40,5 @@ export type RootStackParamList = {
   CustomRules: undefined
   ManageSports: undefined
   BookingPolicy: undefined
+  BookSlots: { ownerId: string }
 }

@@ -19,6 +19,7 @@ interface OwnerItem {
   username: string;
   turfName?: string;
   verified?: boolean;
+  nearUser?: boolean;
 }
 
 interface CommunityItem {
@@ -35,7 +36,14 @@ const SearchComponent: React.FC<Props> = ({ mode = 'users' }) => {
   const navigation = useNavigation<NavigationProp>();
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState<Array<UserItem | OwnerItem | CommunityItem>>([]);
+  const [userLocation, setUserLocation] = useState('');
   const [myCommunity, setMyCommunity] = useState<CommunityItem & { members?: any[]; role?: string; head?: any; capacity?: number } | null>(null);
+
+  useEffect(() => {
+    AsyncStorage.getItem('userLocation').then(loc => {
+      if (loc) setUserLocation(loc.toLowerCase());
+    });
+  }, []);
   const [communityLoading, setCommunityLoading] = useState(false);
   const [newArenaName, setNewArenaName] = useState('');
   const [creating, setCreating] = useState(false);
@@ -135,7 +143,7 @@ const SearchComponent: React.FC<Props> = ({ mode = 'users' }) => {
         const response = await api.get(`/user/search`, { params: { query } });
         setSuggestions(response.data.users || []);
       } else if (mode === 'turfs') {
-        const response = await api.get(`/owner/search`, { params: { query } });
+        const response = await api.get(`/owner/search`, { params: { query, userLocation } });
         setSuggestions(response.data.owners || []);
       } else if (mode === 'arenas') {
         const response = await api.get(`/community/search`, { params: { query } });
@@ -239,16 +247,33 @@ const SearchComponent: React.FC<Props> = ({ mode = 'users' }) => {
             }
             if (mode === 'turfs') {
               const o = item as OwnerItem;
+              const turfSuggestions = suggestions.filter(s => 'nearUser' in s || 'id' in s) as OwnerItem[];
+              const idx = turfSuggestions.findIndex(s => s.id === o.id);
+              const prevItem = turfSuggestions[idx - 1];
+              const showNearHeader = idx === 0 && o.nearUser;
+              const showOtherHeader = !o.nearUser && (idx === 0 || (prevItem && prevItem.nearUser));
               return (
-                <TouchableOpacity
-                  style={styles.userItem}
-                  onPress={() => navigation.navigate('TurfProfileView', { ownerId: o.id })}
-                >
-                  <View>
-                    <Text style={styles.username}>{o.turfName || o.username} {o.verified ? '✔️' : ''}</Text>
-                    {o.turfName && <Text style={styles.subText}>@{o.username}</Text>}
-                  </View>
-                </TouchableOpacity>
+                <>
+                  {showNearHeader && (
+                    <View style={styles.sectionHeader}>
+                      <Text style={styles.sectionHeaderText}>📍 Near You</Text>
+                    </View>
+                  )}
+                  {showOtherHeader && (
+                    <View style={styles.sectionHeader}>
+                      <Text style={styles.sectionHeaderText}>🌐 Other Locations</Text>
+                    </View>
+                  )}
+                  <TouchableOpacity
+                    style={styles.userItem}
+                    onPress={() => navigation.navigate('TurfProfileView', { ownerId: o.id })}
+                  >
+                    <View>
+                      <Text style={styles.username}>{o.turfName || o.username} {o.verified ? '✔️' : ''}</Text>
+                      {o.turfName && <Text style={styles.subText}>@{o.username}</Text>}
+                    </View>
+                  </TouchableOpacity>
+                </>
               );
             }
             // arenas
@@ -310,6 +335,8 @@ const styles = StyleSheet.create({
   createBtnText: { color: '#fff', fontWeight: '700' },
   helpText: { fontSize: 11, color: '#555', marginTop: 8, lineHeight: 14 },
   infoText: { fontSize: 13, color: '#444' },
+  sectionHeader: { paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#f7f7f7', borderBottomWidth: 1, borderBottomColor: '#eee' },
+  sectionHeaderText: { fontSize: 12, fontWeight: '700', color: '#888', textTransform: 'uppercase', letterSpacing: 0.5 },
 });
 
 export default SearchComponent;

@@ -298,10 +298,14 @@ exports.generateSlots = async (req,res) => {
 // Public list slots for a turf/date range
 exports.listPublicSlots = async (req,res) => {
   try {
-    const { turfId, from, to, date } = req.query;
+    const { turfId, ownerId, from, to, date } = req.query;
     const ownerView = false; // future flag
   let q = { status: { $in:['available','reserved','booked'] } };
     if(turfId) q.turf = turfId;
+    if(ownerId) {
+      const ownerDoc = await Owner.findOne({ ownerId });
+      if(ownerDoc) q.owner = ownerDoc._id;
+    }
     let fromDate, toDate;
     if(date){
       fromDate = startOfDay(new Date(date));
