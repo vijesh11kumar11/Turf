@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const Owner = require('../models/Owner');
 const Notification = require('../models/Notification');
 const path = require('path');
 const fs = require('fs');
@@ -473,6 +474,41 @@ exports.getUserConnections = async (req, res) => {
 
   } catch (err) {
     console.error('Error getting user connections:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// Update location for user or owner (used by mandatory location modal)
+exports.updateLocation = async (req, res) => {
+  try {
+    const { location } = req.body;
+    if (!location || typeof location !== 'string' || !location.trim()) {
+      return res.status(400).json({ error: 'Location is required' });
+    }
+    const city = location.trim();
+    const role = req.auth?.role;
+
+    if (role === 'owner') {
+      const ownerId = req.auth?.ownerId;
+      const owner = await Owner.findOneAndUpdate(
+        { ownerId },
+        { location: city },
+        { new: true }
+      );
+      if (!owner) return res.status(404).json({ error: 'Owner not found' });
+      return res.json({ success: true, location: owner.location });
+    } else {
+      const userId = req.userId;
+      const user = await User.findOneAndUpdate(
+        { userId },
+        { location: city },
+        { new: true }
+      );
+      if (!user) return res.status(404).json({ error: 'User not found' });
+      return res.json({ success: true, location: user.location });
+    }
+  } catch (err) {
+    console.error('Error updating location:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 };

@@ -40,6 +40,7 @@ const UserSchema = new mongoose.Schema({
 
   bio: { type: String, default: '' }, // Bio field
   profilePhoto: { type: String, default: '/uploads/default-profile.jpg' },
+  location: { type: String, default: '' }, // City name (e.g. "Coimbatore")
   connectedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   
   followers: [{ 

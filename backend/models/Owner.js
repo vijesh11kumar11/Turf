@@ -20,6 +20,7 @@ const ownerSchema = new mongoose.Schema({
   profileCompleted: { type: Boolean, default: false }, // Indicates profile setup completion
   verified: { type: Boolean, default: false },
   role: { type: String, default: 'owner' },
+  location: { type: String, default: '' }, // City name (e.g. "Coimbatore")
   profilePicture: { type: String }, // Add profile picture field
 
 

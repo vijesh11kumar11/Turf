@@ -5,6 +5,7 @@ import type { RootStackParamList } from "../types/navigation"
 import { getAuthStatus } from "../utils/auth"
 import CustomRulesBuilder from "../components/CustomRulesBuilder"
 import ToastProvider from "../components/common/ToastProvider"
+import LocationModal from "../components/LocationModal"
 
 // Import all screens
 import SafeWelcomeScreen from "../screens/WelcomeScreen"
@@ -39,6 +40,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>()
 const AppNavigator = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [initialRoute, setInitialRoute] = useState<keyof RootStackParamList>("AnimatedWelcome")
+  const [showLocationModal, setShowLocationModal] = useState(false)
 
   useEffect(() => {
     checkInitialRoute()
@@ -55,6 +57,12 @@ const AppNavigator = () => {
         // Check user role to determine which welcome screen to show
         const AsyncStorage = require('@react-native-async-storage/async-storage').default
         const userRole = await AsyncStorage.getItem('userRole')
+
+        // Check if location has been set — mandatory for all users/owners
+        const savedLocation = await AsyncStorage.getItem('userLocation')
+        if (!savedLocation) {
+          setShowLocationModal(true)
+        }
         
         // Check if we should restore to a saved screen
         const savedScreen = await AsyncStorage.getItem('currentScreen')
@@ -106,6 +114,10 @@ const AppNavigator = () => {
 
   return (
     <ToastProvider>
+      <LocationModal
+        visible={showLocationModal}
+        onLocationSaved={() => setShowLocationModal(false)}
+      />
       <NavigationContainer
         onStateChange={async (state) => {
           // Save current screen to AsyncStorage for state persistence
