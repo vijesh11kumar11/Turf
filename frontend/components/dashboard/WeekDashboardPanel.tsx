@@ -380,8 +380,7 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
     const { selectedHours: hours, selectedMinutes: minutes, finalPrices } = cfg;
     const totalHours = hours + minutes / 60;
     const durationKey = `${hours}.${minutes === 30 ? '5' : '0'}`;
-    // Week rule price is a flat session price (not per-hour), so base price = auto price for any duration
-    const autoPrice = bp;
+    const autoPrice = Math.round(bp * totalHours);
     const storedValue = finalPrices[durationKey];
     const displayValue = storedValue === undefined || storedValue === '' ? '' : String(storedValue);
     const finalPrice = storedValue === undefined || storedValue === '' ? autoPrice : parseFloat(String(storedValue)) || 0;
@@ -451,7 +450,7 @@ const WeekDashboardPanel: React.FC<WeekDashboardPanelProps> = ({
         {/* Price calculation row */}
         <View style={wStyles.priceCalcRow}>
           <View style={{ flex: 1 }}>
-            <Text style={wStyles.calcLabel}>Base Price ({totalHours}h)</Text>
+            <Text style={wStyles.calcLabel}>Auto Price ({totalHours}h)</Text>
             <Text style={wStyles.calcValue}>₹{autoPrice}</Text>
           </View>
           <View style={{ flex: 1 }}>
