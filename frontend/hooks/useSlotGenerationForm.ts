@@ -158,34 +158,47 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
         body.eveningCutoff = eveningCutoff;
         body.closeHours = closeHours;
       }
-      if (mode === 'week') {
-        if (!startDate) {
-          alert('Validation: Provide start date (YYYY-MM-DD) for week generation');
-          return;
-        }
-        const cleaned = startDate.trim().replace(/-+/g, '-');
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) {
-          alert('Validation: Invalid start date format');
-          return;
-        }
-        body.startDate = cleaned;
-      }
+
       if (mode === 'today') body.singleDayPricing = singleDayPricing;
       else body.patternPricing = patternPricing;
 
-      if (mode === 'week' && weekRanges?.length) {
-        const mr: any[] = [];
-        weekRanges.forEach((r: any) => {
-          const dayFrom = new Date(r.startDate).getDay();
-          const dayTo = new Date(r.endDate).getDay();
-          const hours = Object.keys(r.hourStates || {})
-            .map((h) => parseInt(h, 10))
-            .sort((a, b) => a - b);
+      // Week mode: generate slots for EACH week range separately
+      if (mode === 'week') {
+        if (!weekRanges?.length) {
+          alert('Validation: No week ranges configured');
+          return;
+        }
+
+        let totalCreated = 0;
+        let totalDuplicates = 0;
+        let totalSkipped = 0;
+        let totalErrors = 0;
+        const rangeCount = weekRanges.length;
+
+        console.log(`\n📅 Week mode: generating slots for ${rangeCount} week range(s)`);
+
+        for (let ri = 0; ri < weekRanges.length; ri++) {
+          const range = weekRanges[ri];
+          const rangeStart = range.startDate?.trim();
+          const rangeEnd = range.endDate?.trim();
+
+          if (!rangeStart) {
+            console.warn(`⚠️ Skipping week range ${ri + 1}: no startDate`);
+            continue;
+          }
+
+          // Build manageRanges from this specific range's hourStates
+          const mr: any[] = [];
+          const dayFrom = new Date(rangeStart).getUTCDay();
+          const dayTo = new Date(rangeEnd || rangeStart).getUTCDay();
+          const hours = Object.keys(range.hourStates || {})
+            .map((h: string) => parseInt(h, 10))
+            .sort((a: number, b: number) => a - b);
           if (hours.length === 0) {
             mr.push({ fromDayIndex: dayFrom, toDayIndex: dayTo, fromHour: 0, toHour: 24, prices: {}, close: false });
           } else {
-            hours.forEach((h) => {
-              const st = r.hourStates[h];
+            hours.forEach((h: number) => {
+              const st = range.hourStates[h];
               mr.push({
                 fromDayIndex: dayFrom,
                 toDayIndex: dayTo,
@@ -196,9 +209,59 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
               });
             });
           }
-        });
-        body.manageRanges = mr;
-      }
+
+          const rangeBody = {
+            ...body,
+            startDate: rangeStart,
+            manageRanges: mr,
+          };
+
+          console.log(`\n📤 Generating week range ${ri + 1}/${rangeCount}: ${rangeStart} → ${rangeEnd}`);
+          console.log('📦 Range body:', JSON.stringify(rangeBody, null, 2));
+
+          try {
+            const resp = await SlotsService.generate(rangeBody);
+            const created = resp?.data?.created ?? 0;
+            const dups = resp?.data?.duplicates ?? 0;
+            const skipped = resp?.data?.skippedNoPrice ?? 0;
+            const errs = resp?.data?.otherErrors ?? 0;
+            totalCreated += created;
+            totalDuplicates += dups;
+            totalSkipped += skipped;
+            totalErrors += errs;
+            console.log(`✅ Range ${ri + 1} result: ${created} created, ${dups} duplicates, ${skipped} skipped`);
+          } catch (rangeErr: any) {
+            console.error(`❌ Range ${ri + 1} failed:`, rangeErr?.response?.data || rangeErr?.message);
+            totalErrors++;
+          }
+        }
+
+        console.log(`\n📊 Week mode totals: ${totalCreated} created, ${totalDuplicates} duplicates, ${totalSkipped} skipped, ${totalErrors} errors`);
+
+        if (totalCreated === 0 && totalDuplicates > 0) {
+          toast?.show?.('Generation failed: Slots already exist. Delete old slots first.', { kind: 'error' });
+        } else if (totalCreated > 0) {
+          toast?.show?.(`${totalCreated} slots generated across ${rangeCount} week(s)`, { kind: 'success' });
+        } else if (totalCreated === 0 && totalSkipped > 0) {
+          toast?.show?.('No slots created: all slots had no price set', { kind: 'error' });
+        } else {
+          toast?.show?.('No slots were generated', { kind: 'error' });
+        }
+
+        // Lock the current sport for these week ranges
+        setWeekRanges?.((prev: any[]) => prev.map((r) => {
+          const currentLockedSports = r.lockedSports || [];
+          const updatedLockedSports = selectedSport && !currentLockedSports.includes(selectedSport)
+            ? [...currentLockedSports, selectedSport]
+            : currentLockedSports;
+          return { ...r, lockedSports: updatedLockedSports };
+        }));
+
+      } else {
+        // Today / other modes: single generate call
+        if (mode === 'today') {
+          body.startDate = startDate || undefined;
+        }
 
       console.log('\n📤 Step 2: Sending generate request to backend...');
       console.log('📦 Full request body:');
@@ -223,78 +286,31 @@ export const useSlotGenerationForm = (args: UseSlotGenerationFormArgs) => {
       
       // Critical error detection
       if (slotsCreated === 0 && duplicates > 0) {
-        console.error('\n🚨 ========== CRITICAL: DUPLICATE ERROR ==========');
-        console.error('❌ ZERO SLOTS CREATED!');
-        console.error('🔄 Duplicate conflicts:', duplicates);
-        console.error('📋 This means ALL slots already exist in database!');
-        console.error('\n💡 ROOT CAUSE:');
-        console.error('  Old slots from previous generation are blocking new slots.');
-        console.error('  Database has duplicate entries that prevent insertion.');
-        console.error('\n🔧 SOLUTION:');
-        console.error('  1. Click "Reset Today" to delete old slots');
-        console.error('  2. Then click "Generate Slots" again');
-        console.error('\n⚠️ Backend response:', generateResponse?.data);
-        console.error('========== END CRITICAL ERROR ==========\n');
-        
-        // Show error toast to user
-        if (toast && toast.show) {
-          toast.show('Generation failed: Slots already exist. Click Reset Today first.', { kind: 'error' });
-        }
+        toast?.show?.('Generation failed: Slots already exist. Click Reset Today first.', { kind: 'error' });
       } else if (slotsCreated === 0 && otherErrors > 0) {
-        console.error('\n🚨 CRITICAL ERROR: No slots created!');
-        console.error('❌ Errors encountered:', otherErrors);
-        console.error('📋 This means slot generation FAILED');
-        console.error('🔍 Check backend logs for details');
+        toast?.show?.('Slot generation failed. Check logs.', { kind: 'error' });
       } else if (slotsCreated > 0) {
         console.log(`\n✅ SUCCESS: ${slotsCreated} slot documents created in database!`);
       } else if (slotsCreated === 0 && duplicates === 0 && otherErrors === 0 && skippedNoPrice > 0) {
         console.warn('\n⚠️ WARNING: No slots created because all slots had no price');
-        console.warn('📋 Skipped (no price):', skippedNoPrice);
       }
       
       // Auto-send to dashboard for Today mode
       if (mode === 'today') {
-        console.log('\n📊 Step 4: Auto-sending to dashboard (Today mode)');
         try {
           const sportName = selectedSport || 'football';
-          console.log('🏀 Sport to send:', sportName);
-          console.log('💾 Saving to AsyncStorage...');
           await AsyncStorage.setItem('dashboardSentSport', sportName);
           await AsyncStorage.setItem('dashboardSentDate', new Date().toISOString());
-          console.log('✅ AsyncStorage updated');
-          
           const sportDisplayName = sportName.charAt(0).toUpperCase() + sportName.slice(1);
-          
-          // Show success toast
-          const toastMessage = `${sportDisplayName} slots generated and sent to Dashboard!`;
-          console.log('🔔 Preparing toast message:', toastMessage);
-          console.log('🔔 Preparing toast message:', toastMessage);
-          if (toast && toast.show) {
-            toast.show(toastMessage, { kind: 'success' });
-            console.log('✅ Toast.show called successfully');
-          } else {
-            console.warn('⚠️ Toast object missing or invalid:', toast);
-          }
-          console.log(`✅ ${sportDisplayName} slots sent to dashboard successfully`);
+          toast?.show?.(`${sportDisplayName} slots generated and sent to Dashboard!`, { kind: 'success' });
         } catch (dashboardErr) {
           console.warn('⚠️ Failed to auto-send to dashboard:', dashboardErr);
-          if (toast && toast.show) {
-            toast.show('Slots generated', { kind: 'success' });
-          }
+          toast?.show?.('Slots generated', { kind: 'success' });
         }
-      } else if (mode === 'week') {
-        // Lock only the current sport for this week range, not the entire range
-        setWeekRanges?.((prev: any[]) => prev.map((r) => {
-          const currentLockedSports = r.lockedSports || [];
-          const updatedLockedSports = selectedSport && !currentLockedSports.includes(selectedSport)
-            ? [...currentLockedSports, selectedSport]
-            : currentLockedSports;
-          return { ...r, lockedSports: updatedLockedSports };
-        }));
-        toast?.show?.('Week management saved', { kind: 'success' });
       } else {
         toast?.show?.('Slots generated', { kind: 'success' });
       }
+      } // end else (non-week modes)
       
       // Don't navigate back - stay on page to see results
     } catch (e: any) {

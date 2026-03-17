@@ -72,6 +72,7 @@ router.get('/slots/debug-dump', authenticate, async (req,res)=> {
 });
 
 // Public + booking + payment (reuse here or could be separate router)
+router.get('/slots/public-sports', slotController.listPublicSports);
 router.get('/slots/public', slotController.listPublicSlots);
 router.post('/slots/:id/reserve', verifyToken, slotController.reserveSlot); // user reserve before payment
 router.post('/slots/pay', verifyToken, slotController.payForSlot);

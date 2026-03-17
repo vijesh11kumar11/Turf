@@ -63,6 +63,21 @@ exports.verifyOtpAndRegister = async (req, res) => {
     return res.status(400).json({ error: 'Passwords do not match' });
   }
 
+  // Pre-check for duplicate email/username before attempting save
+  try {
+    const existingByEmail = await User.findOne({ email });
+    if (existingByEmail && role === 'user') {
+      return res.status(400).json({ error: 'Email already taken', field: 'email' });
+    }
+    const lowerUsername = username ? username.toLowerCase() : '';
+    const existingByUsername = await User.findOne({ $or: [{ usernameLower: lowerUsername }, { username }] });
+    if (existingByUsername && role === 'user') {
+      return res.status(400).json({ error: 'Username already taken', field: 'username' });
+    }
+  } catch (preCheckErr) {
+    console.error('Pre-registration check error:', preCheckErr);
+  }
+
   try {
     if (role === 'user') {
       // Generate unique userId (Infinest ID)
@@ -126,11 +141,35 @@ exports.verifyOtpAndRegister = async (req, res) => {
   } catch (err) {
     console.error('Error during registration:', err);
     if (err.code === 11000) {
-      // Handle duplicate key error (username already exists)
-      res.status(400).json({ error: 'Username or phone already taken' });
+      // Identify which field caused the duplicate key error
+      const keyPattern = err.keyPattern || {};
+      let field = 'Account';
+      if (keyPattern.email) field = 'Email';
+      else if (keyPattern.username || keyPattern.usernameLower) field = 'Username';
+      else if (keyPattern.phone) field = 'Phone';
+      else if (keyPattern.userId) field = 'User ID';
+      res.status(400).json({ error: `${field} already taken`, field: field.toLowerCase() });
     } else {
       res.status(500).json({ error: 'Internal server error' });
     }
+  }
+};
+
+// Email availability check (for registration)
+exports.checkEmail = async (req, res) => {
+  const { email } = req.params;
+  if (!email || typeof email !== 'string') {
+    return res.status(400).json({ error: 'Email required' });
+  }
+  try {
+    const existing = await User.findOne({ email: email.toLowerCase() });
+    if (existing) {
+      return res.status(400).json({ error: 'Email already registered', available: false });
+    }
+    return res.status(200).json({ available: true, email });
+  } catch (err) {
+    console.error('checkEmail error', err);
+    return res.status(500).json({ error: 'Error checking email' });
   }
 };
 

@@ -17,6 +17,9 @@ router.post('/register', AuthController.verifyOtpAndRegister);
 // Route for checking if the username is already taken
 router.get('/check-username/:username', AuthController.checkUsername);
 
+// Route for checking if the email is already registered
+router.get('/check-email/:email', AuthController.checkEmail);
+
 // Route for login (via phone/username and password) with rate limiting
 // Rate limit login attempts per IP: 20 per 15 minutes
 router.post('/login', rateLimit({ key: 'login', windowMs: 15*60*1000, max: 20 }), AuthController.login);

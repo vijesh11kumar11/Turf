@@ -3,7 +3,7 @@ const router = express.Router();
 const mongoose = require('mongoose');
 const Owner = require('../models/Owner');
 const User = require('../models/User');
-const { verifyToken } = require('../middleware/auth');
+const authenticate = require('../middleware/authenticate');
 const principalResolver = require('../middleware/principalResolver');
 
 // Helper function to find owner by ownerId (custom string) or _id (MongoDB ObjectId)
@@ -17,7 +17,7 @@ const findOwnerById = async (id) => {
 
 // Follow/unfollow turf owner (for both users and owners)
 // Protected: follow action derives follower from token (user or owner)
-router.post('/:ownerId/follow', verifyToken, principalResolver, async (req, res) => {
+router.post('/:ownerId/follow', authenticate, principalResolver, async (req, res) => {
   try {
     const { ownerId } = req.params;
     // Derive follower identity from auth context
@@ -44,6 +44,10 @@ router.post('/:ownerId/follow', verifyToken, principalResolver, async (req, res)
     if (!isFollowing) {
       follower.following.push(targetOwnerObjectId);
       targetOwner.followers.push(followerObjectId);
+      // Track follower type for polymorphic population
+      if (targetOwner.followerTypes) {
+        targetOwner.followerTypes.push(req.principal.type === 'owner' ? 'Owner' : 'User');
+      }
      
       // Create follow notification
       if (!targetOwner.notifications) {
@@ -73,7 +77,7 @@ router.post('/:ownerId/follow', verifyToken, principalResolver, async (req, res)
 
 
 // Unfollow
-router.post('/:ownerId/unfollow', verifyToken, principalResolver, async (req, res) => {
+router.post('/:ownerId/unfollow', authenticate, principalResolver, async (req, res) => {
   try {
     const { ownerId } = req.params;
   if(!req.principal) return res.status(401).json({ error: 'Unauthorized' });
@@ -89,6 +93,11 @@ router.post('/:ownerId/unfollow', verifyToken, principalResolver, async (req, re
     const targetOwnerObjectId = targetOwner._id;
     const followerObjectId = follower._id;
 
+    // Remove followerType at same index before pulling
+    if (targetOwner.followerTypes) {
+      const idx = targetOwner.followers.indexOf(followerObjectId);
+      if (idx !== -1) targetOwner.followerTypes.splice(idx, 1);
+    }
     follower.following.pull(targetOwnerObjectId);
     targetOwner.followers.pull(followerObjectId);
 
@@ -106,7 +115,7 @@ router.post('/:ownerId/unfollow', verifyToken, principalResolver, async (req, re
 
 
 // Check follow status
-router.get('/:ownerId/status', verifyToken, principalResolver, async (req, res) => {
+router.get('/:ownerId/status', authenticate, principalResolver, async (req, res) => {
   try {
     const { ownerId } = req.params;
   if(!req.principal) return res.status(401).json({ error: 'Unauthorized' });
@@ -129,7 +138,7 @@ router.get('/:ownerId/status', verifyToken, principalResolver, async (req, res) 
 
 
 // Get notifications for an owner
-router.get('/:ownerId/notifications', verifyToken, principalResolver, async (req, res) => {
+router.get('/:ownerId/notifications', authenticate, principalResolver, async (req, res) => {
   try {
     const { ownerId } = req.params;
     const owner = await findOwnerById(ownerId);
@@ -155,7 +164,7 @@ router.get('/:ownerId/notifications', verifyToken, principalResolver, async (req
 
 
 // Mark notification as read
-router.patch('/:ownerId/notifications/:notificationId/read', verifyToken, principalResolver, async (req, res) => {
+router.patch('/:ownerId/notifications/:notificationId/read', authenticate, principalResolver, async (req, res) => {
   try {
     const { ownerId, notificationId } = req.params;
     const owner = await findOwnerById(ownerId);

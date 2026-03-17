@@ -2025,6 +2025,30 @@ const CreateSlotsScreen: React.FC = () => {
         await SlotsService.createRules(finalRules); 
       }
       
+      // Sync Slot documents for each day in the week range so bookable slots are created
+      console.log('🔄 Syncing Slot documents for week range...');
+      try {
+        const weekStartD = new Date(startDate + 'T00:00:00.000Z');
+        const weekEndD = new Date(weekEnd + 'T00:00:00.000Z');
+        const allRulesForSync = finalRules;
+        for (let d = new Date(weekStartD); d <= weekEndD; d.setUTCDate(d.getUTCDate() + 1)) {
+          const dayISO = d.toISOString().slice(0, 10);
+          console.log('  📅 Syncing day:', dayISO);
+          try {
+            await SlotsService.syncSlotsFromRules({
+              date: dayISO,
+              unitIds: filteredUnitIds,
+              rules: allRulesForSync,
+            });
+          } catch (dayErr: any) {
+            console.warn('  ⚠️ Sync failed for', dayISO, dayErr?.response?.data || dayErr?.message);
+          }
+        }
+        console.log('✅ Week slot sync complete');
+      } catch (syncErr: any) {
+        console.error('❌ Week sync error:', syncErr?.message);
+      }
+
       // Reload rules from backend
       console.log('📥 Reloading rules from backend...');
       const res = await SlotsService.listRules();

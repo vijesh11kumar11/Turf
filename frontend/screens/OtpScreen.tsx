@@ -54,7 +54,13 @@ const OtpScreen = () => {
         });
       }
     } catch (err: any) {
-      Alert.alert('Invalid OTP', err.response?.data?.error || 'Please try again');
+      const errorMsg = err.response?.data?.error || 'Please try again';
+      const field = err.response?.data?.field;
+      if (field === 'email' || field === 'username') {
+        Alert.alert('Registration Failed', `${errorMsg}. Please go back and use a different ${field}.`);
+      } else {
+        Alert.alert('Invalid OTP', errorMsg);
+      }
     }
   };
 

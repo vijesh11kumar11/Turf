@@ -176,6 +176,21 @@ const SafeLoginScreen = () => {
 
     try {
       setIsLoading(true)
+
+      // Pre-check if email is already registered
+      try {
+        const emailCheck = await api.get(`/auth/check-email/${encodeURIComponent(email)}`)
+        if (emailCheck.data && !emailCheck.data.available) {
+          setIsLoading(false)
+          return Alert.alert("Email Taken", "This email is already registered. Try logging in instead.")
+        }
+      } catch (emailErr: any) {
+        if (emailErr.response?.status === 400) {
+          setIsLoading(false)
+          return Alert.alert("Email Taken", emailErr.response?.data?.error || "This email is already registered.")
+        }
+      }
+
   const response = await api.post(`/auth/send-otp`, { phone })
       navigation.navigate("Otp", {
         phone,
@@ -252,7 +267,15 @@ const SafeLoginScreen = () => {
 
       navigation.reset({ index: 0, routes: [{ name: "Welcome" }] })
     } catch (err: any) {
-      Alert.alert("Error", err.response?.data?.error || "Failed to login")
+      const status = err.response?.status
+      const msg = err.response?.data?.error || "Failed to login"
+      if (status === 401) {
+        Alert.alert("Login Failed", "Invalid username/phone or password. If you don't have an account, tap 'Join Now' to register.")
+      } else if (status === 429) {
+        Alert.alert("Too Many Attempts", msg)
+      } else {
+        Alert.alert("Error", msg)
+      }
     } finally {
       setIsLoading(false)
     }

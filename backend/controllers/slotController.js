@@ -295,17 +295,41 @@ exports.generateSlots = async (req,res) => {
   }
 };
 
+// Public: get distinct sport types the owner has slots for
+exports.listPublicSports = async (req, res) => {
+  try {
+    const { ownerId } = req.query;
+    if (!ownerId) return res.status(400).json({ error: 'ownerId required' });
+    const ownerDoc = mongoose.Types.ObjectId.isValid(ownerId)
+      ? await Owner.findById(ownerId)
+      : await Owner.findOne({ ownerId });
+    if (!ownerDoc) return res.status(404).json({ error: 'Owner not found' });
+    const sports = await Slot.distinct('sportType', {
+      owner: ownerDoc._id,
+      status: { $in: ['available', 'reserved', 'booked'] },
+      date: { $gte: startOfDay(new Date()) },
+    });
+    res.json({ success: true, sports: sports.filter(Boolean) });
+  } catch (err) {
+    console.error('listPublicSports error', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
 // Public list slots for a turf/date range
 exports.listPublicSlots = async (req,res) => {
   try {
-    const { turfId, ownerId, from, to, date } = req.query;
+    const { turfId, ownerId, from, to, date, sportType } = req.query;
     const ownerView = false; // future flag
   let q = { status: { $in:['available','reserved','booked'] } };
     if(turfId) q.turf = turfId;
     if(ownerId) {
-      const ownerDoc = await Owner.findOne({ ownerId });
+      const ownerDoc = mongoose.Types.ObjectId.isValid(ownerId)
+        ? await Owner.findById(ownerId)
+        : await Owner.findOne({ ownerId });
       if(ownerDoc) q.owner = ownerDoc._id;
     }
+    if(sportType) q.sportType = sportType;
     let fromDate, toDate;
     if(date){
       fromDate = startOfDay(new Date(date));
@@ -314,7 +338,7 @@ exports.listPublicSlots = async (req,res) => {
       fromDate = from? startOfDay(new Date(from)): startOfDay(new Date());
       toDate = to? startOfDay(new Date(to)) : new Date(fromDate); toDate.setDate(toDate.getDate()+7);
     }
-    q.startTime = { $gte: fromDate, $lt: toDate };
+    q.date = { $gte: fromDate, $lt: toDate };
     const slots = await Slot.find(q).sort({ startTime:1 });
     res.json({ success:true, slots });
   } catch(err){

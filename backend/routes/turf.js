@@ -42,6 +42,7 @@ router.get('/:ownerId/profile', async (req, res) => {
 
     const profile = {
       turfName: owner.turfName,
+      username: owner.username,
       logo: owner.turf?.logo ? `${req.protocol}://${req.get('host')}${owner.turf.logo}` : '',
       location: owner.address,
       timings: owner.turf?.timings || '9AM - 9PM',
